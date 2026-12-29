@@ -51,9 +51,9 @@ pub fn paint(layer: &mut Layer, at: Vec2, scale: f32, style: u8) {
         4 => cloud(layer, at, scale),
         5 => leaf(layer, at, scale),
         6 => cardboard(layer, at, scale, false),
-        7 => cat_tree(layer, at, scale, false),
+        7 => cat_tree(layer, at, scale),
         8 => hammock(layer, at, scale, false),
-        9 => igloo(layer, at, scale, false),
+        9 => igloo(layer, at, scale),
         10 => flower(layer, at, scale),
         _ => pad(layer, at, scale),
     }
@@ -64,9 +64,7 @@ pub fn front(layer: &mut Layer, at: Vec2, scale: f32, style: u8) {
         2 => basket(layer, at, scale, true),
         3 => donut(layer, at, scale, true),
         6 => cardboard(layer, at, scale, true),
-        7 => cat_tree(layer, at, scale, true),
         8 => hammock(layer, at, scale, true),
-        9 => igloo(layer, at, scale, true),
         _ => {}
     }
 }
@@ -215,8 +213,8 @@ fn cardboard(layer: &mut Layer, at: Vec2, scale: f32, lip: bool) {
     }
 }
 
-fn cat_tree(layer: &mut Layer, at: Vec2, scale: f32, lip: bool) {
-    if !lip {
+fn cat_tree(layer: &mut Layer, at: Vec2, scale: f32) {
+    {
         shade(layer, at + Vec2::new(-28.0, 4.0) * scale, scale, 22.0, 8.0);
         shade(layer, at + Vec2::new(10.0, 6.0) * scale, scale, 18.0, 7.0);
         shade(layer, at + Vec2::new(36.0, 6.0) * scale, scale, 16.0, 7.0);
@@ -238,10 +236,6 @@ fn cat_tree(layer: &mut Layer, at: Vec2, scale: f32, lip: bool) {
         fill_disc(layer, at + Vec2::new(48.0, -150.0) * scale, 6.2 * scale, 0xF2A0B8);
         fill_disc(layer, at + Vec2::new(46.4, -152.0) * scale, 2.0 * scale, 0xFFD6E4);
         fill_disc(layer, at + Vec2::new(-8.0, -70.0) * scale, 4.6 * scale, 0xF4B6C2);
-    } else {
-        ink_oval(layer, at + Vec2::new(8.0, -194.0) * scale, Vec2::new(58.0, 6.0) * scale, 0xE0B878);
-        fill_oval(layer, at + Vec2::new(8.0, -194.0) * scale, Vec2::new(54.0, 4.4) * scale, 0xF3D7A8);
-        fill_oval(layer, at + Vec2::new(8.0, -195.0) * scale, Vec2::new(40.0, 2.0) * scale, 0xFFF4E4);
     }
 }
 
@@ -274,8 +268,8 @@ fn hammock(layer: &mut Layer, at: Vec2, scale: f32, lip: bool) {
     }
 }
 
-fn igloo(layer: &mut Layer, at: Vec2, scale: f32, lip: bool) {
-    if !lip {
+fn igloo(layer: &mut Layer, at: Vec2, scale: f32) {
+    {
         shade(layer, at, scale, 62.0, 14.0);
         ink_oval(layer, at + Vec2::new(0.0, -16.0) * scale, Vec2::new(64.0, 42.0) * scale, 0xB7C6E4);
         fill_oval(layer, at + Vec2::new(0.0, -18.0) * scale, Vec2::new(58.0, 38.0) * scale, 0xD5E2F6);
@@ -286,7 +280,6 @@ fn igloo(layer: &mut Layer, at: Vec2, scale: f32, lip: bool) {
         fill_oval(layer, at + Vec2::new(0.0, 8.0) * scale, Vec2::new(34.0, 11.0) * scale, 0xFFF9F4);
         fill_disc(layer, at + Vec2::new(-24.0, -34.0) * scale, 2.6 * scale, 0xFFFFFF);
         fill_disc(layer, at + Vec2::new(18.0, -40.0) * scale, 1.8 * scale, 0xFFFFFF);
-    } else {
         ink_oval(layer, at + Vec2::new(0.0, 16.0) * scale, Vec2::new(22.0, 9.0) * scale, 0xB7C6E4);
         fill_oval(layer, at + Vec2::new(0.0, 16.0) * scale, Vec2::new(17.0, 6.5) * scale, 0x8A96B4);
         fill_oval(layer, at + Vec2::new(0.0, 18.0) * scale, Vec2::new(12.0, 3.2) * scale, 0x6E7A98);
