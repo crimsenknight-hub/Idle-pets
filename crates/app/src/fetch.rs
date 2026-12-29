@@ -43,6 +43,7 @@ impl Fetch {
         self.dpi = if dpi.is_finite() && dpi > 0.0 { dpi.clamp(0.5, 8.0) } else { 1.0 };
     }
 
+    #[cfg(test)]
     pub fn busy(&self) -> bool {
         !self.stored || self.held || self.carrying
     }
@@ -254,6 +255,7 @@ impl Fetch {
         self.ball = box_at(settings, self.dpi).map(|at| (at.0, at.1 - 10.0 * f64::from(self.dpi)));
     }
 
+    #[cfg(test)]
     pub fn loose_at(&self) -> Option<(f64, f64)> {
         if self.held || self.stored { None } else { self.ball }
     }
@@ -261,9 +263,7 @@ impl Fetch {
 
 pub fn box_at(settings: &Settings, dpi: f32) -> Option<(f64, f64)> {
     settings.toy_box_at.or_else(|| {
-        settings
-            .shown_home()
-            .map(|home| (home.0 - 156.0 * f64::from(dpi), home.1 + 52.0 * f64::from(dpi)))
+        settings.shown_home().map(|home| (home.0 - 156.0 * f64::from(dpi), home.1 + 52.0 * f64::from(dpi)))
     })
 }
 
