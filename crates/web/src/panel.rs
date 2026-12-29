@@ -256,6 +256,29 @@ fn offer_pets(page: &Shared) {
         });
         let _ = row.append_child(&button);
     }
+    let boxes: Element = find("toy-boxes");
+    for (i, name) in pitterpat_core::toybox::NAMES.iter().enumerate() {
+        let button: HtmlElement = make("button");
+        let _ = button.set_attribute("type", "button");
+        let _ = button.set_attribute("data-box", &i.to_string());
+        button.set_text_content(Some(name));
+        let page = page.clone();
+        on(&button, "click", move |_: web_sys::Event| change(&page, "toy_box_style", i.to_string()));
+        let _ = boxes.append_child(&button);
+    }
+    let colour: web_sys::HtmlInputElement = find("toy-box-colour");
+    let page_colour = page.clone();
+    on(&colour, "input", move |_: web_sys::Event| {
+        let value =
+            find::<web_sys::HtmlInputElement>("toy-box-colour").value().trim_start_matches('#').to_string();
+        change(&page_colour, "toy_box_colour", value);
+    });
+    let reset: HtmlElement = find("toy-box-reset");
+    let page_reset = page.clone();
+    on(&reset, "click", move |_: web_sys::Event| {
+        change(&page_reset, "toy_box_colour", "default".into());
+        refresh(&page_reset);
+    });
     let random: HtmlElement = find("random-outfit");
     let page_random = page.clone();
     on(&random, "click", move |_: web_sys::Event| {
@@ -481,6 +504,27 @@ fn draw(page: &Shared) {
     each("#homes [data-home]", |b| {
         press(&b, b.get_attribute("data-home").as_deref() == Some(p.app.get("home_style")));
     });
+    each("#toy-boxes [data-box]", |b| {
+        let style = p.app.get("toy_box_style");
+        let wanted = if style.is_empty() { "0" } else { style };
+        press(&b, b.get_attribute("data-box").as_deref() == Some(wanted));
+    });
+    let box_colour: web_sys::HtmlInputElement = find("toy-box-colour");
+    if document().active_element().as_ref() != Some(box_colour.unchecked_ref()) {
+        let style = p.app.get("toy_box_style").parse().unwrap_or(0);
+        let fallback = format!("#{:06x}", pitterpat_core::toybox::default_colour(style));
+        let wanted = p.app.get("toy_box_colour");
+        let value = if wanted.is_empty() || wanted == "default" {
+            fallback
+        } else if wanted.starts_with('#') {
+            wanted.to_ascii_lowercase()
+        } else {
+            format!("#{}", wanted.to_ascii_lowercase())
+        };
+        if box_colour.value() != value {
+            box_colour.set_value(&value);
+        }
+    }
     each("#home-ways [data-roam]", |b| {
         let roam = p.app.get("roam");
         let wanted = if roam.is_empty() { "false" } else { roam };

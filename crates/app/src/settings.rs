@@ -41,6 +41,8 @@ pub struct Settings {
     pub toy_size: f32,
     pub toy_box: bool,
     pub toy_box_at: Option<(f64, f64)>,
+    pub toy_box_style: u8,
+    pub toy_box_colour: u32,
     pub bell: bool,
     pub prints: bool,
     pub placing: u8,
@@ -83,6 +85,8 @@ impl Default for Settings {
             toy_size: 1.0,
             toy_box: true,
             toy_box_at: None,
+            toy_box_style: 0,
+            toy_box_colour: 0,
             bell: true,
             prints: true,
             placing: 0,
@@ -249,6 +253,10 @@ impl Settings {
                 "toy_size" => s.toy_size = number(0.5, 2.0, s.toy_size),
                 "toy_box" => s.toy_box = switch,
                 "toy_box_at" => s.toy_box_at = spot(value).or(s.toy_box_at),
+                "toy_box_style" => {
+                    s.toy_box_style = value.parse().unwrap_or(0).min(pitterpat_core::toybox::STYLES as u8 - 1)
+                }
+                "toy_box_colour" => s.toy_box_colour = colour(value),
                 "bell" => s.bell = switch,
                 "prints" => s.prints = switch,
                 "placing" => s.placing = value.parse().unwrap_or(0),
@@ -316,6 +324,8 @@ impl Settings {
              toy_size = {}\n\
              toy_box = {}\n\
              toy_box_at = {}\n\
+             toy_box_style = {}\n\
+             toy_box_colour = {}\n\
              bell = {}\n\
              prints = {}\n\
              placing = {}\n\
@@ -355,6 +365,8 @@ impl Settings {
             self.toy_size,
             self.toy_box,
             show(self.toy_box_at),
+            self.toy_box_style,
+            show_colour(self.toy_box_colour),
             self.bell,
             self.prints,
             self.placing,
@@ -540,6 +552,21 @@ mod tests {
         assert_eq!(Settings::parse(&again.render()).home, Some((-640.5, 900.0)));
         let _ = std::fs::remove_dir_all(folder);
         TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
+    }
+
+    #[test]
+    fn an_old_settings_file_without_a_toy_box_look_still_loads() {
+        let s = Settings::parse("toy_box = true\ntoy_box_at = 120.0,220.0\n");
+        assert!(s.toy_box);
+        assert_eq!(s.toy_box_at, Some((120.0, 220.0)));
+        assert_eq!(s.toy_box_style, 0);
+        assert_eq!(s.toy_box_colour, 0);
+        let dyed = s.with("toy_box_style = 3\ntoy_box_colour = 7EC8E8\n");
+        assert_eq!(dyed.toy_box_style, 3);
+        assert_eq!(dyed.toy_box_colour, 0x7EC8E8);
+        assert_eq!(Settings::parse(&dyed.render()).toy_box_colour, 0x7EC8E8);
+        assert_eq!(s.with("toy_box_style = 99").toy_box_style, pitterpat_core::toybox::STYLES as u8 - 1);
+        assert_eq!(dyed.with("toy_box_colour = default").toy_box_colour, 0);
     }
 
     #[test]
