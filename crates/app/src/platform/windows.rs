@@ -37,6 +37,7 @@ use windows_sys::core::BOOL;
 const TRAY: u32 = WM_APP + 1;
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APP: &str = "Pitterpat";
+const NAME: &str = "Desktop Freeloaders";
 const ALL_BUT_RAW_INPUT: u32 = QS_ALLINPUT & !QS_RAWINPUT;
 
 #[derive(Default)]
@@ -216,7 +217,7 @@ fn hide_every_window() {
 
 pub fn ask(question: &Question) -> Option<bool> {
     let style = MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND | MB_TOPMOST;
-    match unsafe { MessageBoxW(null_mut(), wide(&question.text).as_ptr(), wide(APP).as_ptr(), style) } {
+    match unsafe { MessageBoxW(null_mut(), wide(&question.text).as_ptr(), wide(NAME).as_ptr(), style) } {
         IDYES => Some(true),
         IDNO => Some(false),
         _ => None,
@@ -290,7 +291,7 @@ fn startup_set(on: bool) -> io::Result<()> {
         if matches!(state, StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy) {
             Ok(())
         } else {
-            Err(io::Error::other("Windows did not allow Idle Pets to start with the computer"))
+            Err(io::Error::other("Windows did not allow Desktop Freeloaders to start with the computer"))
         }
     } else {
         task.Disable().map_err(|e| io::Error::other(e.to_string()))
@@ -303,6 +304,7 @@ impl Windows {
             SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             let module = GetModuleHandleW(null());
             let class = wide(APP);
+            let title = wide(NAME);
             let mut kind: WNDCLASSW = zeroed();
             kind.lpfnWndProc = Some(hear);
             kind.hInstance = module;
@@ -315,7 +317,7 @@ impl Windows {
                 CreateWindowExW(
                     style,
                     class.as_ptr(),
-                    class.as_ptr(),
+                    title.as_ptr(),
                     WS_POPUP,
                     0,
                     0,
@@ -606,7 +608,7 @@ fn notice(owner: HWND) -> NOTIFYICONDATAW {
     n.uID = 1;
     n.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     n.uCallbackMessage = TRAY;
-    for (to, from) in n.szTip.iter_mut().zip(wide(APP)) {
+    for (to, from) in n.szTip.iter_mut().zip(wide(NAME)) {
         *to = from;
     }
     n

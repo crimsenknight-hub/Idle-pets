@@ -280,7 +280,9 @@ fn a_release_publishes_the_windows_zip_install_ps1_downloads() {
     assert!(release.contains("workflow_dispatch"), "a manual run can build without a tag");
     assert!(release.contains("if: github.ref_type == 'tag'"), "only a tag publishes");
     assert!(release.contains("IdlePets-windows-x64.zip"));
-    assert!(release.contains("IdlePets-$version-windows-x64.zip"));
+    assert!(release.contains("DesktopFreeloaders-$version-windows-x64.zip"));
+    assert!(release.contains("DesktopFreeloaders-"));
+    assert!(release.contains(".msix"));
     assert!(release.contains("SHA256SUMS"));
     assert!(release.contains("gh release create"));
     let page = read("crates/app/build.rs");
@@ -340,7 +342,7 @@ fn the_windows_installer_fetches_idle_pets_and_leaves_pitterpat_alone() {
         "IdlePets-windows-x64.zip",
         "SHA256SUMS",
         r"Programs\IdlePets",
-        "Idle Pets.lnk",
+        "Desktop Freeloaders.lnk",
         "autostart off",
         "'quit'",
     ] {
@@ -374,23 +376,25 @@ fn the_readme_and_manifest_point_downloads_at_this_fork() {
 }
 
 #[test]
-fn the_store_manifest_is_full_trust_idle_pets_with_partner_center_placeholders() {
+fn the_store_manifest_is_full_trust_desktop_freeloaders() {
     let manifest = read("packaging/msix/AppxManifest.xml");
     for needed in [
-        "DisplayName>Idle Pets<",
-        "Version=\"1.0.0.0\"",
+        "DisplayName>Desktop Freeloaders<",
+        "Name=\"xDylin.DesktopFreeloaders\"",
+        "Publisher=\"CN=0E0D7373-BB64-4AF0-8FBD-03CDA7F7416F\"",
+        "PublisherDisplayName>xDylin<",
+        "Version=\"1.1.0.0\"",
+        "Alias=\"desktopfreeloaders.exe\"",
         "runFullTrust",
         "windows.startupTask",
         "TaskId=\"IdlePetsStartup\"",
         "Enabled=\"false\"",
-        "PLACEHOLDER.PartnerCenter.Identity.Name",
-        "CN=PLACEHOLDER_PARTNER_CENTER_PUBLISHER",
-        "PLACEHOLDER_PARTNER_CENTER_PUBLISHER_DISPLAY_NAME",
         "Windows.FullTrustApplication",
     ] {
         assert!(manifest.contains(needed), "the Store manifest should contain {needed}");
     }
     assert!(!manifest.contains("internetClient"));
+    assert!(!manifest.contains("PLACEHOLDER"));
 }
 
 #[test]

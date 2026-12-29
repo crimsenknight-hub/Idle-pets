@@ -10,7 +10,7 @@
     $file = 'IdlePets-windows-x64.zip'
     $folder = Join-Path $env:LOCALAPPDATA 'Programs\IdlePets'
     $exe = Join-Path $folder 'pitterpat.exe'
-    $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Idle Pets.lnk'
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Desktop Freeloaders.lnk'
     $path = [Environment]::GetEnvironmentVariable('Path', 'User')
     $others = @($path -split ';' | Where-Object { $_ -and $_ -ne $folder })
 
@@ -25,7 +25,7 @@
         }
         Remove-Item $folder, $shortcut, (Join-Path $env:APPDATA 'pitterpat') -Recurse -Force -ErrorAction SilentlyContinue
         [Environment]::SetEnvironmentVariable('Path', ($others -join ';'), 'User')
-        Write-Host 'Idle Pets is gone. Bye!'
+        Write-Host 'Desktop Freeloaders is gone. Bye!'
         return
     }
 
@@ -53,5 +53,5 @@
     $link.Save()
     [Environment]::SetEnvironmentVariable('Path', (($others + $folder) -join ';'), 'User')
     Start-Process $exe
-    Write-Host 'Idle Pets is on its way. Look in your tray to change its animal, or to stop it.'
+    Write-Host 'Desktop Freeloaders is on its way. Look in your tray to change its animal, or to stop it.'
 }

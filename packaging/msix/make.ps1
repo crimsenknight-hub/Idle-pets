@@ -1,6 +1,7 @@
 param(
     [string] $Exe = "",
-    [string] $Out = ""
+    [string] $Out = "",
+    [string] $Version = ""
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,16 +14,21 @@ if (-not $Exe) {
     }
 }
 if (-not (Test-Path $Exe)) { throw "Build pitterpat.exe first, then pass its path." }
-if (-not $Out) { $Out = Join-Path $here 'IdlePets.msix' }
+if (-not $Out) { $Out = Join-Path $here 'DesktopFreeloaders.msix' }
 
 $stage = Join-Path $env:TEMP ('idlepets-msix-' + [guid]::NewGuid().ToString('n'))
 New-Item -ItemType Directory -Path $stage | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $stage 'Assets') | Out-Null
 Copy-Item $Exe (Join-Path $stage 'pitterpat.exe')
 Copy-Item (Join-Path $here 'AppxManifest.xml') (Join-Path $stage 'AppxManifest.xml')
+if ($Version) {
+    $manifest = Join-Path $stage 'AppxManifest.xml'
+    (Get-Content -Raw $manifest) -replace '(<Identity[\s\S]*?)Version="[^"]+"', "`$1Version=`"$Version`"" | Set-Content $manifest
+}
 Copy-Item (Join-Path $here 'Assets\*') (Join-Path $stage 'Assets')
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $stage 'LICENSE')
 Copy-Item (Join-Path $root 'NOTICE.md') (Join-Path $stage 'NOTICE.md')
+Copy-Item (Join-Path $root 'crates\web\fonts\OFL.txt') (Join-Path $stage 'FONT-LICENSE-OFL.txt')
 
 $makeappx = Get-Command makeappx.exe -ErrorAction SilentlyContinue
 if (-not $makeappx) {

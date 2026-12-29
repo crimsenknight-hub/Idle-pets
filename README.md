@@ -1,8 +1,8 @@
-# Idle Pets
+# Desktop Freeloaders
 
-Idle Pets is a free, open-source, unofficial fork of [Pitterpat](https://github.com/RephlexZero/pitterpat) by RephlexZero. It adds a Maine Coon and Maine Coon kitten, a home with bowls, gentle care, a wardrobe, idle coins and chests, and other play extras. It stays offline and is licensed under the GNU GPL, version 3.
+Desktop Freeloaders is a free, open-source, unofficial fork of [Pitterpat](https://github.com/RephlexZero/pitterpat) by RephlexZero. It adds a Maine Coon and Maine Coon kitten, a home with bowls, gentle care, a wardrobe, idle coins and chests, and other play extras. It stays offline and is licensed under the GNU GPL, version 3.
 
-**[Download Idle Pets for Windows](https://github.com/crimsenknight-hub/Idle-pets/releases/latest)**
+**[Download Desktop Freeloaders for Windows](https://github.com/crimsenknight-hub/Idle-pets/releases/latest)**
 
 Build it with:
 
@@ -26,13 +26,13 @@ A small animal that trots after your cursor. It naps when you stop, plays when y
 
 ## Install
 
-**[Download Idle Pets](https://github.com/crimsenknight-hub/Idle-pets/releases/latest)**
+**[Download Desktop Freeloaders](https://github.com/crimsenknight-hub/Idle-pets/releases/latest)**
 
-On Windows, download `IdlePets-windows-x64.zip` from that page, check it against `SHA256SUMS`, unzip it, and run `pitterpat.exe`. You can also run `install.ps1` from this repository. The script installs to `%LOCALAPPDATA%\Programs\IdlePets` with an Idle Pets shortcut, so it does not overwrite an original Pitterpat install. It needs no administrator rights.
+On Windows, download `IdlePets-windows-x64.zip` from that page, check it against `SHA256SUMS`, unzip it, and run `pitterpat.exe`. You can also run `install.ps1` from this repository. The script installs to `%LOCALAPPDATA%\Programs\IdlePets` with a Desktop Freeloaders shortcut, so it does not overwrite an original Pitterpat install. It needs no administrator rights.
 
 There are no Mac or Linux prebuilt downloads. Build from source with `cargo build --release -p pitterpat`.
 
-To remove a Windows install, quit from the tray, run `install.ps1` with the uninstall action, or delete the Idle Pets folder and shortcut, and delete the settings folder named in [SECURITY.md](SECURITY.md).
+To remove a Windows install, quit from the tray, run `install.ps1` with the uninstall action, or delete the IdlePets folder and the Desktop Freeloaders shortcut, and delete the settings folder named in [SECURITY.md](SECURITY.md).
 
 ## Is it safe?
 

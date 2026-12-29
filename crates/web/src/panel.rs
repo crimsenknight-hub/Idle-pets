@@ -114,7 +114,7 @@ pub fn open(page: &Shared) {
     if let Some(body) = document().body() {
         let _ = body.class_list().add_1("connected");
     }
-    document().set_title("Pitterpat settings");
+    document().set_title("Desktop Freeloaders settings");
     let _ = find::<Element>("panel").remove_attribute("hidden");
     offer_numbers(page, "paces", "speed", &PACES);
     offer_numbers(page, "naps", "nap_after", &NAPS);

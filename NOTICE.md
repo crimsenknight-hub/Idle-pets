@@ -1,6 +1,6 @@
 # Notice of changes
 
-Pitterpat was written by RephlexZero and is used here under the GNU General Public License, version 3. This fork, Idle Pets, changes the program. The files below were added, changed or removed on 2026-12-28 and 2026-12-29. The original copyright and the licence stay in LICENSE and README.md.
+Pitterpat was written by RephlexZero and is used here under the GNU General Public License, version 3. This fork, Desktop Freeloaders, changes the program. The files below were added, changed or removed on 2026-12-28 and 2026-12-29. The original copyright and the licence stay in LICENSE and README.md.
 
 ## Added
 

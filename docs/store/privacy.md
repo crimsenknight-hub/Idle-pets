@@ -1,6 +1,6 @@
-# Idle Pets privacy policy
+# Desktop Freeloaders privacy policy
 
-Idle Pets does not collect personal data.
+Desktop Freeloaders does not collect personal data.
 
 The program does not create an account, does not show ads, and does not send analytics, crash reports, or usage statistics. It does not check for updates and does not download anything.
 
