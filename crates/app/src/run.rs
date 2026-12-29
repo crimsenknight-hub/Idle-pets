@@ -273,6 +273,12 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         let down = stage.held();
         let hidden = settings.paused;
         let swallow = carry.tick(&mut settings, pointer, pressed, down, elapsed, dpi, hidden);
+        if carry.placed() {
+            if let Err(e) = settings.save() {
+                eprintln!("pitterpat: could not save settings: {e}");
+            }
+            seen = Settings::changed_at();
+        }
         if settings.paused {
             pet.hide();
             stage.hide_yard();

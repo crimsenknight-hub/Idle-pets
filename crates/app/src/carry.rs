@@ -18,11 +18,16 @@ pub struct Carry {
     ready: bool,
     last: Option<(f32, (f64, f64))>,
     age: f32,
+    placed: bool,
 }
 
 impl Carry {
     pub fn holding(&self) -> bool {
         self.piece.is_some()
+    }
+
+    pub fn placed(&mut self) -> bool {
+        std::mem::take(&mut self.placed)
     }
 
     pub fn cancel(&mut self, settings: &mut Settings) {
@@ -66,6 +71,7 @@ impl Carry {
                 self.from = None;
                 self.ready = false;
                 self.last = None;
+                self.placed = true;
                 return true;
             }
             return clicked;
@@ -86,8 +92,11 @@ impl Carry {
         let Some(piece) = hit(settings, p, dpi) else {
             return false;
         };
+        if piece == Piece::Home && settings.toy_box && settings.toy_box_at.is_none() {
+            settings.toy_box_at = crate::fetch::box_at(settings, dpi);
+        }
         self.piece = Some(piece);
-        self.from = spot(settings, piece);
+        self.from = spot(settings, piece, dpi);
         self.ready = false;
         self.last = None;
         put(settings, piece, p);
@@ -100,17 +109,19 @@ fn still_there(settings: &Settings, piece: Option<Piece>) -> bool {
         Some(Piece::Home) => settings.shown_home().is_some(),
         Some(Piece::Food) => settings.shown_food().is_some(),
         Some(Piece::Water) => settings.shown_water().is_some(),
-        Some(Piece::Box) => settings.toy_box && !settings.paused,
+        Some(Piece::Box) => {
+            settings.toy_box && !settings.paused && crate::fetch::box_at(settings, 1.0).is_some()
+        }
         None => true,
     }
 }
 
-fn spot(settings: &Settings, piece: Piece) -> Option<(f64, f64)> {
+fn spot(settings: &Settings, piece: Piece, dpi: f32) -> Option<(f64, f64)> {
     match piece {
         Piece::Home => settings.home,
         Piece::Food => settings.food,
         Piece::Water => settings.water,
-        Piece::Box => settings.toy_box_at,
+        Piece::Box => crate::fetch::box_at(settings, dpi),
     }
 }
 
@@ -131,7 +142,7 @@ fn hit(settings: &Settings, p: (f64, f64), dpi: f32) -> Option<Piece> {
     let home_scale = pitterpat_core::homes::scale_for(settings.look.pixels_per_unit()) * dpi;
     let home_radius = f64::from(pitterpat_core::homes::half_wide(home_scale).max(72.0 * dpi));
     let choices = [
-        (Piece::Box, settings.toy_box.then_some(settings.toy_box_at).flatten(), 64.0 * scale),
+        (Piece::Box, settings.toy_box.then(|| crate::fetch::box_at(settings, dpi)).flatten(), 64.0 * scale),
         (Piece::Food, settings.shown_food(), 64.0 * scale),
         (Piece::Water, settings.shown_water(), 64.0 * scale),
         (Piece::Home, home, home_radius),
@@ -178,7 +189,27 @@ mod tests {
         assert_eq!(settings.toy_box_at, Some((300.0, 310.0)));
         assert!(carry.tick(&mut settings, Some((300.0, 310.0)), true, true, 0.05, 1.0, false));
         assert!(!carry.holding());
+        assert!(carry.placed());
         assert_eq!(settings.toy_box_at, Some((300.0, 310.0)));
+    }
+
+    #[test]
+    fn the_default_toy_box_can_be_picked_up_and_stays_put_when_the_home_moves() {
+        let mut settings =
+            Settings { toy_box: true, home: Some((200.0, 200.0)), show_home: true, ..Settings::default() };
+        let spot = crate::fetch::box_at(&settings, 1.0).expect("default box");
+        let mut carry = Carry::default();
+        click(&mut carry, &mut settings, spot, false);
+        assert!(click(&mut carry, &mut settings, spot, false));
+        assert!(carry.holding());
+        carry.cancel(&mut settings);
+        let mut carry = Carry::default();
+        click(&mut carry, &mut settings, (200.0, 200.0), false);
+        assert!(click(&mut carry, &mut settings, (200.0, 200.0), false));
+        assert_eq!(settings.toy_box_at, Some(spot));
+        carry.tick(&mut settings, Some((260.0, 240.0)), false, false, 0.05, 1.0, false);
+        assert_eq!(settings.home, Some((260.0, 240.0)));
+        assert_eq!(crate::fetch::box_at(&settings, 1.0), Some(spot));
     }
 
     #[test]
