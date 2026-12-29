@@ -152,9 +152,10 @@ input[type="color"] { width: 2.4rem; height: 2rem; padding: 0; border: 2px solid
 .news button { background: color-mix(in oklab, white 72%, transparent); }
 .news [data-step="update"] { background: var(--ink); color: var(--white); }
 .lost :is(#controls, .choose, .ask) { opacity: .45; }
-.wardrobe, .name-row, #toys, #toy-size, #pet-switches, #random-outfit, #remove-all, #homes, #home-ways, #places, #placing-hint, #care, #needs, #care-block { display: none; }
+.wardrobe, .name-row, #toys, #toy-size, #pet-switches, #random-outfit, #remove-all, #homes, #home-ways, #places, #placing-hint, #care, #needs, #care-block, #bowl-look, #bowl-skins { display: none; }
 .connected #random-outfit, .connected #remove-all { display: inline-flex; }
-.connected #homes, .connected #home-ways, .connected #places { display: flex; }
+.connected #homes, .connected #home-ways, .connected #places, .connected #bowl-skins { display: flex; }
+.connected #bowl-look { display: grid; }
 .connected .wardrobe, .connected .name-row { display: grid; gap: 1rem; }
 .connected .options > .wardrobe, .panel .options > .wardrobe { grid-template-columns: minmax(0, 1fr); }
 .connected .wardrobe { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; }

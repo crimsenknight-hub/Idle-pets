@@ -53,6 +53,8 @@ pub struct Settings {
     pub name_ink: u32,
     pub name_back: u32,
     pub name_edge: u32,
+    pub bowl_skin: u8,
+    pub bowl_colour: u32,
 }
 
 impl Default for Settings {
@@ -95,6 +97,8 @@ impl Default for Settings {
             name_ink: 0,
             name_back: 0,
             name_edge: 0,
+            bowl_skin: 0,
+            bowl_colour: 0,
         }
     }
 }
@@ -258,6 +262,10 @@ impl Settings {
                 "name_ink" => s.name_ink = colour(value),
                 "name_back" => s.name_back = colour(value),
                 "name_edge" => s.name_edge = colour(value),
+                "bowl_skin" => {
+                    s.bowl_skin = value.parse().unwrap_or(0).min(pitterpat_core::bowls::BOWL_SKINS as u8 - 1)
+                }
+                "bowl_colour" => s.bowl_colour = colour(value),
                 "starter" => {
                     if let Some(item) = Item::parse(value) {
                         s.hoard.choose_starter(s.look.species.id(), item);
@@ -324,7 +332,9 @@ impl Settings {
              see_through = {}\n\
              name_ink = {}\n\
              name_back = {}\n\
-             name_edge = {}\n",
+             name_edge = {}\n\
+             bowl_skin = {}\n\
+             bowl_colour = {}\n",
             self.look.code(),
             self.cursor.map_or("off".into(), |c| c.code()),
             self.speed,
@@ -363,7 +373,9 @@ impl Settings {
             self.see_through,
             show_colour(self.name_ink),
             show_colour(self.name_back),
-            show_colour(self.name_edge)
+            show_colour(self.name_edge),
+            self.bowl_skin,
+            show_colour(self.bowl_colour)
         );
         text.push_str(&self.hoard.write_lines());
         for (id, outfit) in &self.outfits {
@@ -427,6 +439,24 @@ mod tests {
         assert_eq!(s.outfit.code(), "1.2.3.4.5.0.0");
         assert!(s.gacha);
         assert_eq!(Settings::parse(&s.render()).outfit, s.outfit);
+        assert_eq!(s.bowl_skin, 0);
+        assert_eq!(s.bowl_colour, 0);
+    }
+
+    #[test]
+    fn bowl_skin_and_colour_survive_a_save_and_old_files_stay_classic() {
+        let old = Settings::parse("home_style = 3\nfood_fill = 0.4\n");
+        assert_eq!(old.home_style, 3);
+        assert_eq!(old.bowl_skin, 0);
+        assert_eq!(old.bowl_colour, 0);
+        let dressed = old.with("bowl_skin = 5\nbowl_colour = A9D4F5\n");
+        assert_eq!(dressed.bowl_skin, 5);
+        assert_eq!(dressed.bowl_colour, 0xA9D4F5);
+        let kept = Settings::parse(&dressed.render());
+        assert_eq!(kept.bowl_skin, 5);
+        assert_eq!(kept.bowl_colour, 0xA9D4F5);
+        assert_eq!(kept.with("bowl_colour = default").bowl_colour, 0);
+        assert_eq!(Settings::parse("bowl_skin = 99").bowl_skin, 5);
     }
 
     #[test]

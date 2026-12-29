@@ -595,10 +595,26 @@ fn show_yard(
         yard::home(&mut layer, at(home), home_scale, settings.home_style);
     }
     if let Some(food) = settings.food {
-        yard::bowl(&mut layer, at(food), 1.0, settings.food_fill, false);
+        yard::bowl_look(
+            &mut layer,
+            at(food),
+            1.0,
+            settings.food_fill,
+            false,
+            settings.bowl_skin,
+            settings.bowl_colour,
+        );
     }
     if let Some(water) = settings.water {
-        yard::bowl(&mut layer, at(water), 1.0, settings.water_fill, true);
+        yard::bowl_look(
+            &mut layer,
+            at(water),
+            1.0,
+            settings.water_fill,
+            true,
+            settings.bowl_skin,
+            settings.bowl_colour,
+        );
     }
     if let Some(cursor) = pointer
         && settings.toy != Toy::None

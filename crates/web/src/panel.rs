@@ -287,6 +287,29 @@ fn offer_pets(page: &Shared) {
         on(&button, "click", move |_: web_sys::Event| change(&page, "home_style", i.to_string()));
         let _ = homes.append_child(&button);
     }
+    let bowls: Element = find("bowl-skins");
+    for (i, name) in pitterpat_core::bowls::BOWLS.iter().enumerate() {
+        let button: HtmlElement = make("button");
+        let _ = button.set_attribute("type", "button");
+        let _ = button.set_attribute("data-bowl", &i.to_string());
+        button.set_text_content(Some(name));
+        let page = page.clone();
+        on(&button, "click", move |_: web_sys::Event| change(&page, "bowl_skin", i.to_string()));
+        let _ = bowls.append_child(&button);
+    }
+    let bowl_colour: web_sys::HtmlInputElement = find("bowl-colour");
+    let page_bowl = page.clone();
+    on(&bowl_colour, "input", move |_: web_sys::Event| {
+        let value =
+            find::<web_sys::HtmlInputElement>("bowl-colour").value().trim_start_matches('#').to_string();
+        change(&page_bowl, "bowl_colour", value);
+    });
+    let bowl_reset: HtmlElement = find("bowl-reset");
+    let page_bowl_reset = page.clone();
+    on(&bowl_reset, "click", move |_: web_sys::Event| {
+        change(&page_bowl_reset, "bowl_colour", "default".into());
+        refresh(&page_bowl_reset);
+    });
     let ways: Element = find("home-ways");
     for (label, roam) in [("Stay home", "false"), ("Follow the cursor", "true")] {
         let button: HtmlElement = make("button");
@@ -481,6 +504,11 @@ fn draw(page: &Shared) {
     each("#homes [data-home]", |b| {
         press(&b, b.get_attribute("data-home").as_deref() == Some(p.app.get("home_style")));
     });
+    each("#bowl-skins [data-bowl]", |b| {
+        let skin = p.app.get("bowl_skin");
+        let wanted = if skin.is_empty() { "0" } else { skin };
+        press(&b, b.get_attribute("data-bowl").as_deref() == Some(wanted));
+    });
     each("#home-ways [data-roam]", |b| {
         let roam = p.app.get("roam");
         let wanted = if roam.is_empty() { "false" } else { roam };
@@ -523,6 +551,20 @@ fn draw(page: &Shared) {
             if input.value() != value {
                 input.set_value(&value);
             }
+        }
+    }
+    let bowl_colour: web_sys::HtmlInputElement = find("bowl-colour");
+    if document().active_element().as_ref() != Some(bowl_colour.unchecked_ref()) {
+        let wanted = p.app.get("bowl_colour");
+        let value = if wanted.is_empty() || wanted == "default" {
+            "#f4e6d8".to_string()
+        } else if wanted.starts_with('#') {
+            wanted.to_ascii_lowercase()
+        } else {
+            format!("#{}", wanted.to_ascii_lowercase())
+        };
+        if bowl_colour.value() != value {
+            bowl_colour.set_value(&value);
         }
     }
     let name: web_sys::HtmlInputElement = find("pet-name");
