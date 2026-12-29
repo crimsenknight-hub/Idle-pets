@@ -57,7 +57,9 @@ impl App {
     }
 
     pub fn hear(&mut self, state: &str) {
-        pairs(state).filter(|(key, _)| *key != MARK).for_each(|(key, value)| self.told.put(key, value));
+        pairs(state).filter(|(key, _)| *key != MARK).for_each(|(key, value)| {
+            self.told.put(key, &pitterpat_core::link::plain(state, value));
+        });
     }
 
     pub fn get(&self, key: &str) -> &str {
@@ -130,6 +132,8 @@ mod tests {
         let app = app("");
         assert!(app.is_on("sound") && app.get("speed") == "1.5" && !app.is_on("paused"));
         assert_eq!(App::parse(&app.render()), Some(app));
+        let named = App::parse("#app=1.5123.00112233445566778899aabbccddeeff&name=Tom %26 Jerry").unwrap();
+        assert_eq!(named.get("name"), "Tom & Jerry");
     }
 
     #[test]

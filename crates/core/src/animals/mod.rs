@@ -307,15 +307,21 @@ impl Species {
         if self.swim().is_some() {
             return None;
         }
-        Some(if self.is_bird() {
+        Some(if matches!(self, Species::Duck | Species::Penguin | Species::Frog | Species::Capybara) {
+            4
+        } else if self.is_bird() {
             2
         } else if matches!(
             self,
             Species::Horse | Species::Donkey | Species::Cow | Species::Goat | Species::Sheep | Species::Pig
         ) {
             1
-        } else if matches!(self, Species::Frog | Species::Tortoise | Species::Gecko | Species::Axolotl) {
+        } else if matches!(self, Species::Tortoise | Species::Gecko | Species::Axolotl) {
             3
+        } else if self == Species::Bunny {
+            5
+        } else if self == Species::Dragon {
+            6
         } else {
             0
         })

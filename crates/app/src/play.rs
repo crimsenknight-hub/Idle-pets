@@ -33,6 +33,7 @@ pub struct Play {
     seek_age: f32,
     dirty: bool,
     hold_chest: bool,
+    dpi: f32,
 }
 
 pub struct Tick<'a> {
@@ -59,7 +60,12 @@ impl Play {
             seek_age: 0.0,
             dirty: false,
             hold_chest: false,
+            dpi: 1.0,
         }
+    }
+
+    pub fn set_dpi(&mut self, dpi: f32) {
+        self.dpi = if dpi.is_finite() && dpi > 0.0 { dpi.clamp(0.5, 8.0) } else { 1.0 };
     }
 
     pub fn dirty(&self) -> bool {
@@ -92,7 +98,7 @@ impl Play {
         let Some(p) = pointer else {
             return false;
         };
-        if self.chest.is_some_and(|at| loot::near(at, p, gacha::CHEST_REACH)) {
+        if self.chest.is_some_and(|at| loot::near(at, p, gacha::CHEST_REACH * self.dpi)) {
             return true;
         }
         self.gift_at(p).is_some()
@@ -128,7 +134,7 @@ impl Play {
                 let kind = self.roll();
                 let wait = self.roll();
                 self.drops.push(Drop {
-                    at: loot::find_spot(pet_at, spot),
+                    at: scaled_from(pet_at, loot::find_spot(pet_at, spot), self.dpi),
                     kind: gacha::roll_find(kind),
                     age: 0.0,
                 });
@@ -156,7 +162,7 @@ impl Play {
         }
         if clicked
             && let Some(p) = pointer
-            && self.chest.is_some_and(|at| loot::near(at, p, gacha::CHEST_REACH))
+            && self.chest.is_some_and(|at| loot::near(at, p, gacha::CHEST_REACH * self.dpi))
             && self.opening <= 0.0
             && self.reveal.is_none()
             && !self.hold_chest
@@ -194,7 +200,7 @@ impl Play {
             return;
         }
         if settings.hoard.bowl > 0 {
-            let bowl = loot::bowl_spot(settings.shown_food(), settings.shown_home(), pet_at);
+            let bowl = bowl_at(settings, pet_at, self.dpi);
             self.seek_age += dt;
             if close(pet_at, bowl, reach) || self.seek_age > gacha::FALLBACK {
                 if settings.hoard.take_bowl() > 0 {
@@ -234,30 +240,32 @@ impl Play {
         let mut spots = Vec::new();
         spots.extend(self.drops.iter().map(|d| d.at));
         if let Some(chest) = self.chest {
+            let dpi = f64::from(self.dpi);
             spots.push(chest);
-            spots.push((chest.0, chest.1 - 36.0));
-            spots.push((chest.0 - 26.0, chest.1 + 18.0));
-            spots.push((chest.0 + 26.0, chest.1 + 18.0));
-            spots.push((chest.0 + 40.0, chest.1 - 12.0));
+            spots.push((chest.0, chest.1 - 36.0 * dpi));
+            spots.push((chest.0 - 26.0 * dpi, chest.1 + 18.0 * dpi));
+            spots.push((chest.0 + 26.0 * dpi, chest.1 + 18.0 * dpi));
+            spots.push((chest.0 + 40.0 * dpi, chest.1 - 12.0 * dpi));
         }
         if settings.hoard.bowl > 0 {
-            spots.push(loot::bowl_spot(settings.shown_food(), settings.shown_home(), pet_at));
+            spots.push(bowl_at(settings, pet_at, self.dpi));
         }
-        let counter = loot::beside_home(settings.shown_home(), pet_at, home_scale(settings));
-        let half = f64::from(loot::counter_half(settings.hoard.coins));
+        let scale = home_scale(settings, self.dpi);
+        let counter = loot::beside_home(settings.shown_home(), pet_at, scale);
+        let half = f64::from(loot::counter_half(settings.hoard.coins) * self.dpi);
         spots.push(counter);
         spots.push((counter.0 - half, counter.1));
         spots.push((counter.0 + half, counter.1));
-        spots.push((counter.0, counter.1 + 12.0));
-        spots.push(loot::chest_spot(settings.shown_home(), pet_at, home_scale(settings)));
+        spots.push((counter.0, counter.1 + 12.0 * f64::from(self.dpi)));
+        spots.push(loot::chest_spot(settings.shown_home(), pet_at, scale));
         if let Some(reveal) = &self.reveal {
             let origin = self.stage.unwrap_or(pet_at);
             for i in 0..reveal.items.len() {
-                let gift = gift_spot(origin, i);
+                let gift = gift_spot(origin, i, self.dpi);
                 spots.push(gift);
-                spots.push((gift.0, gift.1 + 22.0));
-                spots.push((gift.0 - 30.0, gift.1));
-                spots.push((gift.0 + 30.0, gift.1));
+                spots.push((gift.0, gift.1 + 22.0 * f64::from(self.dpi)));
+                spots.push((gift.0 - 30.0 * f64::from(self.dpi), gift.1));
+                spots.push((gift.0 + 30.0 * f64::from(self.dpi), gift.1));
             }
         }
         spots
@@ -269,36 +277,31 @@ impl Play {
         }
         let at = |p: (f64, f64)| Vec2::new((p.0 - origin.0) as f32, (p.1 - origin.1) as f32);
         for drop in &self.drops {
-            loot::coin(layer, at(drop.at), 1.0, drop.kind, loot::bob(drop.age));
+            loot::coin(layer, at(drop.at), self.dpi, drop.kind, loot::bob(drop.age) * self.dpi);
         }
         if settings.hoard.bowl > 0 {
-            loot::pile(
-                layer,
-                at(loot::bowl_spot(settings.shown_food(), settings.shown_home(), pet_at)),
-                1.0,
-                settings.hoard.bowl,
-            );
+            loot::pile(layer, at(bowl_at(settings, pet_at, self.dpi)), self.dpi, settings.hoard.bowl);
         }
         if let Some(chest) = self.chest {
             let open = if self.opening > 0.0 { (self.opening / gacha::OPEN_FOR).min(1.0) } else { 0.0 };
-            loot::chest_ready(layer, at(chest), 1.0, open, settings.hoard.pulls_ready());
+            loot::chest_ready(layer, at(chest), self.dpi, open, settings.hoard.pulls_ready());
         }
         if let Some(reveal) = &self.reveal {
             let origin_gift = self.stage.unwrap_or(pet_at);
             for (i, item) in reveal.items.iter().enumerate() {
-                loot::gift(layer, at(gift_spot(origin_gift, i)), 1.0, *item, reveal.fresh[i]);
+                loot::gift(layer, at(gift_spot(origin_gift, i, self.dpi)), self.dpi, *item, reveal.fresh[i]);
             }
         }
         loot::counter(
             layer,
-            at(loot::beside_home(settings.shown_home(), pet_at, home_scale(settings))),
-            1.0,
+            at(loot::beside_home(settings.shown_home(), pet_at, home_scale(settings, self.dpi))),
+            self.dpi,
             settings.hoard.coins,
         );
     }
 
     fn spawn_chest(&mut self, settings: &mut Settings, pet_at: (f64, f64)) {
-        let at = loot::chest_spot(settings.shown_home(), pet_at, home_scale(settings));
+        let at = loot::chest_spot(settings.shown_home(), pet_at, home_scale(settings, self.dpi));
         let at = (at.0.floor(), at.1.floor());
         self.chest = Some(at);
         self.stage = Some(at);
@@ -354,7 +357,8 @@ impl Play {
         let reveal = self.reveal.as_ref()?;
         let origin = self.stage.or(self.chest).unwrap_or(pointer);
         reveal.items.iter().enumerate().find_map(|(i, item)| {
-            loot::near(gift_spot(origin, i), pointer, loot::gift_reach()).then_some((item.slot, item.design))
+            loot::near(gift_spot(origin, i, self.dpi), pointer, loot::gift_reach() * self.dpi)
+                .then_some((item.slot, item.design))
         })
     }
 
@@ -399,8 +403,24 @@ impl Play {
     }
 }
 
-fn gift_spot(origin: (f64, f64), i: usize) -> (f64, f64) {
-    (origin.0 - 58.0 + i as f64 * 58.0, origin.1 - 52.0)
+fn gift_spot(origin: (f64, f64), i: usize, dpi: f32) -> (f64, f64) {
+    let dpi = f64::from(dpi);
+    (origin.0 - 58.0 * dpi + i as f64 * 58.0 * dpi, origin.1 - 52.0 * dpi)
+}
+
+fn scaled_from(origin: (f64, f64), spot: (f64, f64), dpi: f32) -> (f64, f64) {
+    let dpi = f64::from(dpi);
+    (origin.0 + (spot.0 - origin.0) * dpi, origin.1 + (spot.1 - origin.1) * dpi)
+}
+
+fn bowl_at(settings: &Settings, pet_at: (f64, f64), dpi: f32) -> (f64, f64) {
+    if let Some(food) = settings.shown_food() {
+        food
+    } else if let Some(home) = settings.shown_home() {
+        (home.0 - 48.0 * f64::from(dpi), home.1 + 22.0 * f64::from(dpi))
+    } else {
+        (pet_at.0 - 40.0 * f64::from(dpi), pet_at.1 + 24.0 * f64::from(dpi))
+    }
 }
 
 fn close(pet: (f64, f64), spot: (f64, f64), reach: f64) -> bool {
@@ -414,8 +434,8 @@ fn ground(spot: (f64, f64), pet_at: (f64, f64), reach: f64) -> Vec2 {
     ))
 }
 
-fn home_scale(settings: &Settings) -> f32 {
-    pitterpat_core::homes::scale_for(settings.look.pixels_per_unit())
+fn home_scale(settings: &Settings, dpi: f32) -> f32 {
+    pitterpat_core::homes::scale_for(settings.look.pixels_per_unit()) * dpi
 }
 
 #[cfg(test)]
@@ -458,7 +478,7 @@ mod tests {
         let mut play = Play::new(3);
         play.ask_chest(&mut settings, (80.0, 90.0));
         let chest = play.chest.expect("chest");
-        let near_pet = loot::chest_spot(None, (80.0, 90.0), home_scale(&settings));
+        let near_pet = loot::chest_spot(None, (80.0, 90.0), home_scale(&settings, 1.0));
         assert!((chest.0 - near_pet.0).abs() < 1.0 && (chest.1 - near_pet.1).abs() < 1.0);
         assert_eq!(settings.hoard.coins, gacha::PULL_COST);
     }
@@ -482,5 +502,21 @@ mod tests {
         assert_eq!(settings.hoard.coins, 80);
         assert_eq!(settings.hoard.bowl, 4);
         assert!(play.chest.is_none());
+    }
+
+    #[test]
+    fn a_chest_on_a_hidpi_screen_is_drawn_and_clicked_at_the_larger_size() {
+        let mut play = Play::new(3);
+        play.set_dpi(2.0);
+        let mut settings = Settings { gacha: true, home: Some((200.0, 200.0)), ..Settings::default() };
+        settings.hoard.coins = gacha::PULL_COST;
+        play.ask_chest(&mut settings, (200.0, 200.0));
+        let chest = play.chest.expect("a chest");
+        let far = (chest.0 + 120.0, chest.1);
+        assert!(!play.blocks_click(&settings, Some(far)));
+        play.set_dpi(1.0);
+        assert!(!play.blocks_click(&settings, Some((chest.0 + 60.0, chest.1))));
+        play.set_dpi(2.0);
+        assert!(play.blocks_click(&settings, Some((chest.0 + 60.0, chest.1))));
     }
 }

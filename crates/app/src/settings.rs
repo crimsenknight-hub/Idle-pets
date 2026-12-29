@@ -47,6 +47,7 @@ pub struct Settings {
     pub toy_box_colour: u32,
     pub bell: bool,
     pub prints: bool,
+    pub print_ink: u32,
     pub placing: u8,
     pub roam: bool,
     pub outfits: Vec<(String, Outfit)>,
@@ -95,6 +96,7 @@ impl Default for Settings {
             toy_box_colour: 0,
             bell: true,
             prints: true,
+            print_ink: 0,
             placing: 0,
             roam: false,
             outfits: Vec::new(),
@@ -218,7 +220,9 @@ impl Settings {
 
     pub fn with(&self, text: &str) -> Settings {
         let mut s = self.clone();
-        for (key, value) in pairs(text) {
+        for (key, raw) in pairs(text) {
+            let decoded = pitterpat_core::link::plain(text, raw);
+            let value = decoded.as_ref();
             let number = |lo: f32, hi: f32, old: f32| {
                 value.parse::<f32>().ok().filter(|v| v.is_finite()).map_or(old, |v| v.clamp(lo, hi))
             };
@@ -248,7 +252,7 @@ impl Settings {
                 "outfit" => s.outfit = Outfit::parse(value),
                 "play" => s.play = number(0.0, 1.0e9, s.play),
                 "unlock_minutes" => s.unlock_minutes = number(1.0, 180.0, s.unlock_minutes),
-                "name" => s.name = value.chars().take(20).collect(),
+                "name" => s.name = clean_name(value),
                 "tool" => {
                     s.tool = match value {
                         "brush" => Tool::Brush,
@@ -269,6 +273,7 @@ impl Settings {
                 "toy_box_colour" => s.toy_box_colour = colour(value),
                 "bell" => s.bell = switch,
                 "prints" => s.prints = switch,
+                "print_ink" => s.print_ink = colour(value),
                 "placing" => s.placing = value.parse().unwrap_or(0),
                 "roam" => s.roam = switch,
                 "gacha" => s.gacha = switch,
@@ -297,7 +302,7 @@ impl Settings {
                 }
                 key if key.starts_with("name.") => {
                     let id = key.trim_start_matches("name.").to_string();
-                    let name: String = value.chars().take(20).collect();
+                    let name = clean_name(value);
                     if let Some(slot) = s.names.iter_mut().find(|(who, _)| who == &id) {
                         slot.1 = name;
                     } else {
@@ -344,6 +349,7 @@ impl Settings {
              toy_box_colour = {}\n\
              bell = {}\n\
              prints = {}\n\
+             print_ink = {}\n\
              placing = {}\n\
              roam = {}\n\
              gacha = {}\n\
@@ -389,6 +395,7 @@ impl Settings {
             show_colour(self.toy_box_colour),
             self.bell,
             self.prints,
+            show_colour(self.print_ink),
             self.placing,
             self.roam,
             self.gacha,
@@ -408,6 +415,10 @@ impl Settings {
         }
         text
     }
+}
+
+fn clean_name(value: &str) -> String {
+    value.chars().filter(|c| *c != '#' && *c != '\n' && *c != '\r').take(20).collect()
 }
 
 fn spot(value: &str) -> Option<(f64, f64)> {
@@ -463,9 +474,33 @@ mod tests {
             paused: true,
             obs: true,
             asked_to_start: true,
+            print_ink: 0xC45A78,
             ..Settings::default()
         };
         assert_eq!(Settings::parse(&s.render()), s);
+    }
+
+    #[test]
+    fn a_print_colour_survives_a_save_and_can_go_back_to_default() {
+        let dyed = Settings::parse("print_ink = C45A78\n");
+        assert_eq!(dyed.print_ink, 0xC45A78);
+        assert_eq!(Settings::parse(&dyed.render()).print_ink, 0xC45A78);
+        assert_eq!(dyed.with("print_ink = default").print_ink, 0);
+    }
+
+    #[test]
+    fn a_name_with_an_ampersand_survives_a_save() {
+        let folder = scratch("amp");
+        let mut settings = Settings { name: "Tom & Jerry".into(), ..Settings::default() };
+        settings.remember_name("mainecoon", "Tom & Jerry");
+        settings.save().unwrap();
+        let loaded = Settings::load();
+        assert_eq!(loaded.name, "Tom & Jerry");
+        assert_eq!(loaded.name_for("mainecoon"), "Tom & Jerry");
+        let from_page = loaded.with("name=Tom %26 Jerry");
+        assert_eq!(from_page.name, "Tom & Jerry");
+        let _ = std::fs::remove_dir_all(folder);
+        TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
     }
 
     #[test]

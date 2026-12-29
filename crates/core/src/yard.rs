@@ -708,7 +708,11 @@ pub fn paw(layer: &mut Layer, at: Vec2, scale: f32, fade: f32) {
 }
 
 pub fn track(layer: &mut Layer, at: Vec2, scale: f32, fade: f32, kind: u8) {
-    crate::prints::paint(layer, at, scale, fade, kind);
+    crate::prints::paint(layer, at, scale, fade, kind, 0);
+}
+
+pub fn track_in(layer: &mut Layer, at: Vec2, scale: f32, fade: f32, kind: u8, colour: u32) {
+    crate::prints::paint(layer, at, scale, fade, kind, colour);
 }
 
 fn letters(layer: &mut Layer, at: Vec2, scale: f32, name: &str, ink: u32) {
