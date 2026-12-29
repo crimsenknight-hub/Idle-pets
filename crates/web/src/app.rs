@@ -13,21 +13,6 @@ pub enum Reach {
     Lost,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Outcome {
-    Unknown,
-    Asked,
-    Restarting,
-    Updated,
-    SentToDownloads,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    Look,
-    Update,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct App {
     pub address: Address,
@@ -111,65 +96,19 @@ pub fn status(reach: Reach) -> &'static str {
     }
 }
 
-pub fn news(
-    app: &App,
-    outcome: Outcome,
-    refused: bool,
-    site: Version,
-) -> (String, Option<(&'static str, Step)>) {
+pub fn news(app: &App, refused: bool, site: Version) -> String {
     let mine = app.version();
-    let newest = Version::parse(app.get("newest"));
     let older = app.address.protocol < PROTOCOL || mine < site;
-    let update = Some(("Update Pitterpat", Step::Update));
-    match outcome {
-        Outcome::Asked => {
-            let text =
-                "I’ve asked Pitterpat to update. Once it’s back, choose Settings… from its tray menu again.";
-            return (text.into(), None);
-        }
-        Outcome::Restarting => return ("Pitterpat is starting again with its new version…".into(), None),
-        Outcome::SentToDownloads => {
-            let text =
-                "This copy wasn’t put there by the installer, so I’ve opened its download page for you.";
-            return (text.into(), None);
-        }
-        Outcome::Updated => return (format!("All done. You now have Pitterpat {mine}."), None),
-        Outcome::Unknown => {}
+    if refused {
+        return format!("Your Pitterpat {mine} doesn’t know that one yet.");
     }
-    if app.is_on("store") {
-        return (format!("You have Pitterpat {mine}. The Microsoft Store keeps it up to date."), None);
+    if older {
+        return format!("This page is newer than your Pitterpat {mine}, so a few things may be missing.");
     }
-    match (app.get("update"), newest, app.get("looked")) {
-        ("working", Some(v), _) => {
-            (format!("Updating to {v}. Pitterpat closes for a moment and comes back."), None)
-        }
-        ("failed", Some(v), _) => (
-            format!("Updating to {v} didn’t work. You still have {mine}."),
-            Some(("Try again", Step::Update)),
-        ),
-        (_, _, "looking") => ("Looking for a newer version…".into(), None),
-        (_, _, "unreachable") => {
-            (format!("I couldn’t reach GitHub to look. You have {mine}."), Some(("Try again", Step::Look)))
-        }
-        ("ready", Some(v), _) if !refused => (format!("Pitterpat {v} is out. You have {mine}."), update),
-        (_, None, "newest") if refused || older => (
-            format!("Pitterpat {mine} is still the newest one to install. Please try again in a day or so."),
-            None,
-        ),
-        _ if refused => (format!("Your Pitterpat {mine} doesn’t know that one yet."), update),
-        _ if older => (
-            format!("This page is newer than your Pitterpat {mine}, so a few things may be missing."),
-            update,
-        ),
-        _ if app.address.protocol > PROTOCOL => (
-            format!("Your Pitterpat {mine} is newer than this page. Reload the page to see everything."),
-            None,
-        ),
-        (_, _, "newest") => {
-            (format!("Pitterpat {mine} is the newest version."), Some(("Look again", Step::Look)))
-        }
-        _ => (format!("You have Pitterpat {mine}."), Some(("Look for a newer one", Step::Look))),
+    if app.address.protocol > PROTOCOL {
+        return format!("Your Pitterpat {mine} is newer than this page. Reload the page to see everything.");
     }
+    format!("You have Pitterpat {mine}.")
 }
 
 #[cfg(test)]
@@ -202,34 +141,20 @@ mod tests {
     }
 
     #[test]
-    fn an_older_app_is_offered_an_update_and_a_current_one_is_left_alone() {
-        let step = |app: &App, site| news(app, Outcome::Unknown, false, site).1.map(|(_, step)| step);
+    fn an_older_app_is_explained_and_never_offered_an_update() {
         let mut old = app("looked=not-yet&update=none");
-        assert_eq!(step(&old, HERE), Some(Step::Look));
-        assert_eq!(step(&old, Version([0, 3, 0])), Some(Step::Update));
+        assert!(news(&old, false, HERE).contains("You have Pitterpat"));
+        assert!(news(&old, false, Version([0, 3, 0])).contains("newer than your Pitterpat"));
         old.address.protocol = PROTOCOL - 1;
-        assert_eq!(step(&old, HERE), Some(Step::Update));
-        old.hear("update = working\nnewest = 0.3.0\n");
-        assert_eq!(step(&old, HERE), None);
-        assert!(old.is_busy());
-        old.hear("update = failed\n");
-        assert_eq!(step(&old, HERE), Some(Step::Update));
-    }
-
-    #[test]
-    fn a_copy_from_the_store_is_updated_by_the_store() {
-        for refused in [false, true] {
-            let site = Version([0, 3, 0]);
-            let (text, button) = news(&app("store=true&update=none"), Outcome::Unknown, refused, site);
-            assert!(text.contains("Microsoft Store") && button.is_none());
-        }
+        let text = news(&old, false, HERE);
+        assert!(text.contains("newer than your Pitterpat"));
     }
 
     #[test]
     fn a_look_the_app_does_not_know_is_explained() {
-        let (text, button) = news(&app("looked=not-yet"), Outcome::Unknown, true, HERE);
-        assert!(text.contains("doesn’t know") && button.is_some());
-        let (text, button) = news(&app("looked=newest"), Outcome::Unknown, true, HERE);
-        assert!(text.contains("still the newest") && button.is_none());
+        let text = news(&app("looked=not-yet"), true, HERE);
+        assert!(text.contains("doesn’t know"));
+        let text = news(&app(""), false, HERE);
+        assert!(text.contains("You have Pitterpat"));
     }
 }

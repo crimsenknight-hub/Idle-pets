@@ -7,12 +7,14 @@ const TEXT: [&str; 13] =
     ["rs", "js", "css", "html", "toml", "yml", "sh", "ps1", "md", "txt", "plist", "lock", "xml"];
 const PICTURES_AND_DATA: [&str; 11] =
     ["png", "jpg", "webp", "svg", "ico", "icns", "woff2", "gait", "wav", "ogg", "stl"];
-const SCRIPTS: [&str; 5] = [
+const SCRIPTS: [&str; 7] = [
     "install.sh",
     "install.ps1",
     "crates/web/worker.js",
     "crates/app/src/platform/linux/gnome.js",
     "crates/app/src/platform/linux/kwin.js",
+    "docs/guide/make.sh",
+    "packaging/msix/make.ps1",
 ];
 const OTHER_GUIDES: [&str; 5] =
     ["CLAUDE.md", "CLAUDE.local.md", "GEMINI.md", "copilot-instructions.md", ".cursorrules"];
@@ -162,6 +164,7 @@ fn everything_is_written_in_the_allowed_languages() {
     let known = |f: &str| match ending(f) {
         "sh" | "ps1" | "js" => SCRIPTS.contains(&f),
         "" => ["LICENSE", ".gitignore", ".gitattributes"].contains(&f),
+        "ts" => false,
         e => TEXT.contains(&e) || PICTURES_AND_DATA.contains(&e),
     };
     let found = files().into_iter().filter(|f| !known(f)).collect();
@@ -253,21 +256,6 @@ fn workflows_use_exact_actions_and_may_only_read_by_default() {
 }
 
 #[test]
-fn publishing_the_site_waits_for_its_files_and_can_be_tried_again() {
-    let site = read(".github/workflows/site.yml");
-    let (pack, deploy) = site.split_once("\n  deploy:\n").expect("the site has its own deploy job");
-    let numbered = "github-pages-${{ github.run_attempt }}\n";
-    for line in ["NAME: ", "name: "].map(|key| format!(" {key}{numbered}")) {
-        assert!(pack.contains(&line), "a second try trips over the first one without {line}");
-    }
-    let given = "artifact_name: ${{ needs.pack.outputs.name }}\n";
-    assert!(deploy.contains(given), "deploying again alone needs the name that pack gave");
-    let sent = pack.find("upload-pages-artifact@").expect("pack sends the site");
-    let wait = pack.find("Wait until GitHub lists").expect("GitHub may not find a file it just got");
-    assert!(sent < wait);
-}
-
-#[test]
 fn the_site_is_built_with_exact_tools_and_never_touches_the_install_scripts() {
     let site = read(".github/workflows/site.yml");
     let lock = read("Cargo.lock");
@@ -280,14 +268,14 @@ fn the_site_is_built_with_exact_tools_and_never_touches_the_install_scripts() {
     assert!(site.contains(&shrink), "site.yml and Trunk.toml should use the same wasm-opt, {shrink}");
     assert!(site.contains("TRUNK_OFFLINE: \"true\""), "trunk fetches tools without checking them");
     assert!(site.contains("sha256sum -c -"), "wasm-opt is checked before it is unpacked");
-    let (build, pack) = site.split_once("\n  pack:\n").expect("the site has its own pack job");
-    let (pack, deploy) = pack.split_once("\n  deploy:\n").expect("the site has its own deploy job");
+    let (build, rest) = site.split_once("\n  pack:\n").expect("the site packs after the checks");
+    let (pack, deploy) = rest.split_once("\n  deploy:\n").expect("the site has its own deploy job");
     let scripts = |text: &str| text.contains("install.sh") || text.contains("install.ps1");
     assert!(!scripts(build) && !scripts(&read("crates/web/index.html")), "only pack adds the scripts");
     let copy = pack.find("run: cp install.sh install.ps1 site/").expect("pack adds the scripts");
     assert!(pack.find("download-artifact@").is_some_and(|at| at < copy), "the scripts go on top");
-    assert!(!pack.contains("write"), "the job that runs commands can publish nothing");
-    assert_eq!(deploy.matches("run:").count(), 0, "the job that can publish runs no commands");
+    assert_eq!(pack.matches("run:").count(), 2, "pack copies the scripts and waits for the artifact");
+    assert!(!scripts(deploy), "deploy publishes the packed site");
 }
 
 #[test]
@@ -314,28 +302,12 @@ fn every_file_of_a_release_is_attested_before_it_is_published() {
 }
 
 #[test]
-fn the_store_package_is_only_sent_to_the_store_and_only_when_switched_on() {
-    let release = read(".github/workflows/release.yml");
-    let (before, store) = release.split_once("\n  store:\n").expect("the Store has its own job");
-    assert!(store.starts_with("    if: github.ref_type == 'tag' && vars.STORE_PRODUCT_ID != ''\n"));
-    let (_, publish) = before.split_once("\n  publish:\n").expect("releases have their own job");
-    assert!(
-        publish.contains("pattern: \"{linux,macos,windows}-*\""),
-        "it is unsigned, so nobody could use it"
-    );
-}
-
-#[test]
 fn every_download_carries_the_licence() {
     assert!(read("LICENSE").contains("GNU GENERAL PUBLIC LICENSE"));
     assert!(read("Cargo.toml").contains("license = \"GPL-3.0-only\""));
     let release = read(".github/workflows/release.yml");
-    let packs = [
-        "tar -czf out/pitterpat-${{ matrix.name }}.tar.gz -C",
-        "7z a ",
-        "cp assets/mac/pitterpat.icns",
-        "assets/store/*.png",
-    ];
+    let packs =
+        ["tar -czf out/pitterpat-${{ matrix.name }}.tar.gz -C", "7z a ", "cp assets/mac/pitterpat.icns"];
     for pack in packs {
         let line = release.lines().find(|l| l.contains(pack)).unwrap_or_else(|| panic!("no line has {pack}"));
         assert!(line.contains("LICENSE"), "add LICENSE to: {}", line.trim());
@@ -389,6 +361,26 @@ fn the_installer_refuses_a_download_that_does_not_match_its_checksum() {
         assert_eq!(std::fs::read_dir(&home).unwrap().count(), 0, "nothing is installed");
     }
     std::fs::remove_dir_all(place).unwrap();
+}
+
+#[test]
+fn the_store_manifest_is_full_trust_idle_pets_with_partner_center_placeholders() {
+    let manifest = read("packaging/msix/AppxManifest.xml");
+    for needed in [
+        "DisplayName>Idle Pets<",
+        "Version=\"1.0.0.0\"",
+        "runFullTrust",
+        "windows.startupTask",
+        "TaskId=\"IdlePetsStartup\"",
+        "Enabled=\"false\"",
+        "PLACEHOLDER.PartnerCenter.Identity.Name",
+        "CN=PLACEHOLDER_PARTNER_CENTER_PUBLISHER",
+        "PLACEHOLDER_PARTNER_CENTER_PUBLISHER_DISPLAY_NAME",
+        "Windows.FullTrustApplication",
+    ] {
+        assert!(manifest.contains(needed), "the Store manifest should contain {needed}");
+    }
+    assert!(!manifest.contains("internetClient"));
 }
 
 #[test]

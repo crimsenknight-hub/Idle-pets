@@ -1,0 +1,42 @@
+Idle Pets — quick start
+
+This copy stays on your computer. It does not go online. The settings page is served only on this computer.
+
+Running it
+1. Put pitterpat.exe somewhere easy, such as the Desktop.
+2. Double-click it. A Maine Coon named Mochi appears and follows the mouse. A bed and two bowls sit nearby.
+3. Windows may show a SmartScreen warning because this personal build is not signed. Choose More info, then Run anyway, only if you trust the person who sent you the file.
+4. Look for the Pitterpat icon in the tray, near the clock. Right-click it for the menu.
+
+Settings
+Choose Settings… in the tray. The page opens in your browser and says it is connected. Follow speed, nap delay, frame limit, Sounds, Hide Me!, animal, name, coat, wardrobe, home, toys, size and outline sit on that page. The animal preview updates as you change things. Close settings when you are done. The pet keeps running.
+
+A fresh install starts with the Maine Coon. If you already saved settings, those stay as they were.
+
+Naming
+Type a name in the Name field. Each animal remembers its own name. Rename… in the tray opens Settings on that field. The name shows in the menu, on the settings page, and on the name tag. The program never reads the keyboard. Typing happens only on the settings page.
+
+Wardrobe
+Open the wardrobe groups on the settings page. You can pick a collar, charm, tag, hat, outfit and extra. Random outfit picks a mix. Remove all takes off every wardrobe item and the original accessory for the current pet. The pet redraws at once, even while idle or asleep. When Idle coins is on, wardrobe items stay locked until this pet unlocks them. The animal list is at the bottom of that page, under Pick your animal and just above Close settings.
+
+Coins and chests
+Idle coins are on at first start. The pet earns coins while awake and while asleep. Pick one free starter gift in Settings. Click the chest on the desktop, or press Open a chest. If more than one chest is affordable, a badge such as x2 or x3 sits beside the chest. Chests open one at a time. Turn Idle coins off to unlock every wardrobe item.
+
+Home and bowls
+Home style chooses the look of the bed, including the simple pad, a cat tree, and other homes. Stay home keeps the pet near the bed. Follow the cursor lets it wander after the mouse. Place bed, Place food bowl and Place water bowl, then click the desktop. Drag a bed or bowl to move it. Click a bowl to fill it.
+
+Toys and paw prints
+Pick a toy on the settings page. The toy box is on by default. Drag the ball out of the box and throw it; the pet fetches it. Place toy box moves the box. Turn Toy box off to hide it. Walking animals leave little tracks. Turn Paw prints off if you want a clean desktop. Swimming animals do not leave tracks.
+
+Sounds
+Pet sounds are off by default. Turn Sounds on or off with the switch at the top of the settings page, or with Sounds in the tray. Bell sound is a separate switch by the toys. It starts on, and it only rings when Sounds is on and the Bell toy is chosen.
+
+Hide Me!
+Turn on Hide Me! at the top of the settings page, or tick Hide Me! in the tray. The Maine Coon finds a box, then the pet, bed, bowls, toys and prints disappear. This is the only way the pet hides.
+
+While the pet is hidden, the tray icon is still there. Right-click it and choose Hide Me! again. If the settings page is open, turn the Hide Me! switch off. If the page has closed, run pitterpat settings, or double-click pitterpat.exe again. Starting it a second time brings a hidden pet back.
+
+Quitting
+Choose Quit in the tray. The usual system cursor stays as it is.
+
+The longer picture guide is Pitterpat-Setup-Guide.pdf.

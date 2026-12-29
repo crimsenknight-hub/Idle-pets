@@ -28,21 +28,21 @@ pub struct System {
 pub const SYSTEMS: [System; 3] = [
     System {
         id: "windows",
-        how: "Open PowerShell, paste this and press Enter. Works on Windows 10 and 11, and needs no administrator rights.",
-        command: "irm https://rephlexzero.github.io/pitterpat/install.ps1 | iex",
-        file: "pitterpat-windows-x64.zip",
+        how: "This copy is already on this computer. Run the program you were given. It needs no administrator rights.",
+        command: "pitterpat",
+        file: "pitterpat-windows-x64.exe",
     },
     System {
         id: "mac",
-        how: "Open Terminal, paste this and press Return. Works on Apple silicon and Intel.",
-        command: "curl -fsSL https://rephlexzero.github.io/pitterpat/install.sh | sh",
-        file: "pitterpat-macos-universal.tar.gz",
+        how: "This copy is already on this computer. Run the program you were given.",
+        command: "pitterpat",
+        file: "pitterpat",
     },
     System {
         id: "linux",
-        how: "Paste this into a terminal. Works on Wayland and X11. GNOME asks you to log out and in once, so the pet can see the cursor.",
-        command: "curl -fsSL https://rephlexzero.github.io/pitterpat/install.sh | sh",
-        file: "pitterpat-linux-x64.tar.gz",
+        how: "This copy is already on this computer. GNOME asks you to log out and in once, so the pet can see the cursor.",
+        command: "pitterpat",
+        file: "pitterpat",
     },
 ];
 

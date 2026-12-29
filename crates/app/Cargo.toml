@@ -27,15 +27,14 @@ zruntime = "0.2"
 x11rb = { version = "0.14", features = ["randr", "shape", "xfixes", "resource_manager", "xinput"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.101", default-features = false, features = ["std", "ApplicationModel"] }
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
-    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
     "Win32_Security",
     "Win32_Security_Cryptography",
     "Win32_Storage_Packaging_Appx",
+    "Win32_System_Com",
     "Win32_System_Console",
     "Win32_System_LibraryLoader",
     "Win32_System_Registry",
@@ -46,6 +45,10 @@ windows-sys = { version = "0.101", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
+] }
+windows = { version = "0.61", default-features = false, features = [
+    "ApplicationModel",
+    "Foundation",
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

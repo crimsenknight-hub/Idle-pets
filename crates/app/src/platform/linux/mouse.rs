@@ -43,9 +43,7 @@ impl Mice {
                 rustix::fs::open(p, OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC, Mode::empty()).ok()
             })
             .map(File::from)
-            .inspect(|f| {
-                let _ = leave_out_all_but_left_button_and_wheel(f);
-            })
+            .filter(|f| leave_out_all_but_left_button_and_wheel(f).is_ok())
             .map(|f| (f, Hand::default()))
             .collect();
         Mice { mice }

@@ -1,9 +1,18 @@
+use pitterpat_core::care::Needs;
 use pitterpat_core::cursor::Cursor;
-use pitterpat_core::link::{Version, pairs};
+use pitterpat_core::gacha::{Hoard, Item};
+use pitterpat_core::link::pairs;
 use pitterpat_core::look::Look;
 use pitterpat_core::pet::INSTANT;
+use pitterpat_core::wardrobe::Outfit;
+use pitterpat_core::yard::{Tool, Toy};
 use std::path::PathBuf;
 use std::time::SystemTime;
+
+#[cfg(test)]
+thread_local! {
+    static TEST_FOLDER: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -12,13 +21,38 @@ pub struct Settings {
     pub speed: f32,
     pub nap_after: f32,
     pub max_fps: f32,
-    pub steady: bool,
     pub sound: bool,
     pub paused: bool,
-    pub updates: bool,
     pub obs: bool,
     pub asked_to_start: bool,
-    pub offered: Version,
+    pub home: Option<(f64, f64)>,
+    pub home_style: u8,
+    pub food: Option<(f64, f64)>,
+    pub water: Option<(f64, f64)>,
+    pub food_fill: f32,
+    pub water_fill: f32,
+    pub needs: Needs,
+    pub outfit: Outfit,
+    pub play: f32,
+    pub unlock_minutes: f32,
+    pub name: String,
+    pub tool: Tool,
+    pub toy: Toy,
+    pub toy_size: f32,
+    pub toy_box: bool,
+    pub toy_box_at: Option<(f64, f64)>,
+    pub bell: bool,
+    pub prints: bool,
+    pub placing: u8,
+    pub roam: bool,
+    pub outfits: Vec<(String, Outfit)>,
+    pub names: Vec<(String, String)>,
+    pub gacha: bool,
+    pub hoard: Hoard,
+    pub see_through: f32,
+    pub name_ink: u32,
+    pub name_back: u32,
+    pub name_edge: u32,
 }
 
 impl Default for Settings {
@@ -29,26 +63,58 @@ impl Default for Settings {
             speed: 1.0,
             nap_after: 25.0,
             max_fps: 60.0,
-            steady: false,
             sound: false,
             paused: false,
-            updates: true,
             obs: false,
             asked_to_start: false,
-            offered: Version::default(),
+            home: None,
+            home_style: 0,
+            food: None,
+            water: None,
+            food_fill: 1.0,
+            water_fill: 1.0,
+            needs: Needs::default(),
+            outfit: Outfit::NONE,
+            play: 0.0,
+            unlock_minutes: 25.0,
+            name: String::from("Mochi"),
+            tool: Tool::None,
+            toy: Toy::None,
+            toy_size: 1.0,
+            toy_box: true,
+            toy_box_at: None,
+            bell: true,
+            prints: true,
+            placing: 0,
+            roam: false,
+            outfits: Vec::new(),
+            names: Vec::new(),
+            gacha: true,
+            hoard: Hoard::default(),
+            see_through: 0.0,
+            name_ink: 0,
+            name_back: 0,
+            name_edge: 0,
         }
     }
 }
 
 pub fn folder() -> PathBuf {
-    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let home = || var("HOME").unwrap_or_else(|| PathBuf::from("."));
-    let base = if cfg!(windows) {
-        var("APPDATA").unwrap_or_else(home)
-    } else if cfg!(target_os = "macos") {
-        home().join("Library/Application Support")
-    } else {
-        var("XDG_CONFIG_HOME").unwrap_or_else(|| home().join(".config"))
+    #[cfg(test)]
+    if let Some(folder) = TEST_FOLDER.with(|folder| folder.borrow().clone()) {
+        return folder;
+    }
+    #[cfg(windows)]
+    let base = crate::platform::roaming();
+    #[cfg(not(windows))]
+    let base = {
+        let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let home = || var("HOME").unwrap_or_else(|| PathBuf::from("."));
+        if cfg!(target_os = "macos") {
+            home().join("Library/Application Support")
+        } else {
+            var("XDG_CONFIG_HOME").unwrap_or_else(|| home().join(".config"))
+        }
     };
     base.join("pitterpat")
 }
@@ -57,9 +123,70 @@ fn file() -> PathBuf {
     folder().join("settings.conf")
 }
 
+pub fn claim() -> std::io::Result<Option<std::fs::File>> {
+    std::fs::create_dir_all(folder())?;
+    let lock = std::fs::File::create(folder().join("lock"))?;
+    let taken = matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock));
+    Ok((!taken).then_some(lock))
+}
+
 impl Settings {
     pub fn load() -> Settings {
-        std::fs::read_to_string(file()).map(|t| Settings::parse(&t)).unwrap_or_default()
+        let mut settings = std::fs::read_to_string(file()).map(|t| Settings::parse(&t)).unwrap_or_default();
+        settings.keep_name();
+        settings.settle_wardrobe();
+        settings
+    }
+
+    pub fn settle_wardrobe(&mut self) {
+        let id = self.look.species.id();
+        if self.gacha {
+            self.outfit = self.hoard.welcome(id, self.outfit);
+        }
+    }
+
+    pub fn keep_name(&mut self) {
+        let id = self.look.species.id().to_string();
+        if self.names.iter().all(|(who, _)| who != &id) && !self.name.is_empty() {
+            self.names.push((id, self.name.clone()));
+        } else if let Some((_, kept)) = self.names.iter().find(|(who, _)| who == &id)
+            && self.name.is_empty()
+        {
+            self.name = kept.clone();
+        }
+    }
+
+    pub fn remember_name(&mut self, id: &str, name: &str) {
+        if let Some(slot) = self.names.iter_mut().find(|(who, _)| who == id) {
+            slot.1 = name.to_string();
+        } else {
+            self.names.push((id.to_string(), name.to_string()));
+        }
+    }
+
+    pub fn name_for(&self, id: &str) -> String {
+        self.names.iter().find(|(who, _)| who == id).map(|(_, name)| name.clone()).unwrap_or_else(|| {
+            if id == self.look.species.id() && !self.name.is_empty() {
+                self.name.clone()
+            } else {
+                "Mochi".into()
+            }
+        })
+    }
+
+    pub fn settle(memory: Settings, seen: &mut Option<SystemTime>) -> Settings {
+        let stamp = Self::changed_at();
+        if stamp != *seen {
+            *seen = stamp;
+            return Self::load();
+        }
+        if memory != Self::load() {
+            match memory.save() {
+                Ok(()) => *seen = Self::changed_at(),
+                Err(e) => eprintln!("pitterpat: could not save settings: {e}"),
+            }
+        }
+        memory
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -92,13 +219,69 @@ impl Settings {
                 "speed" => s.speed = number(0.3, INSTANT, s.speed),
                 "nap_after" => s.nap_after = number(3.0, 3600.0, s.nap_after),
                 "max_fps" => s.max_fps = number(10.0, 240.0, s.max_fps),
-                "steady" => s.steady = switch,
                 "sound" => s.sound = switch,
                 "paused" => s.paused = switch,
-                "updates" => s.updates = switch,
                 "obs" => s.obs = switch,
                 "asked_to_start" => s.asked_to_start = switch,
-                "offered" => s.offered = Version::parse(value).unwrap_or_default(),
+                "home" => s.home = spot(value).or(s.home),
+                "home_style" => {
+                    s.home_style =
+                        value.parse().unwrap_or(0).min(pitterpat_core::wardrobe::HOME_STYLES as u8 - 1)
+                }
+                "food" => s.food = spot(value).or(s.food),
+                "water" => s.water = spot(value).or(s.water),
+                "food_fill" => s.food_fill = number(0.0, 1.0, s.food_fill),
+                "water_fill" => s.water_fill = number(0.0, 1.0, s.water_fill),
+                "needs" => s.needs = Needs::parse(&value.replace(';', "\n")),
+                "outfit" => s.outfit = Outfit::parse(value),
+                "play" => s.play = number(0.0, 1.0e9, s.play),
+                "unlock_minutes" => s.unlock_minutes = number(1.0, 180.0, s.unlock_minutes),
+                "name" => s.name = value.chars().take(20).collect(),
+                "tool" => {
+                    s.tool = match value {
+                        "brush" => Tool::Brush,
+                        "treat" => Tool::Treat,
+                        "bath" => Tool::Bath,
+                        _ => Tool::None,
+                    }
+                }
+                "toy" => s.toy = Toy::from_id(value).unwrap_or(s.toy),
+                "toy_size" => s.toy_size = number(0.5, 2.0, s.toy_size),
+                "toy_box" => s.toy_box = switch,
+                "toy_box_at" => s.toy_box_at = spot(value).or(s.toy_box_at),
+                "bell" => s.bell = switch,
+                "prints" => s.prints = switch,
+                "placing" => s.placing = value.parse().unwrap_or(0),
+                "roam" => s.roam = switch,
+                "gacha" => s.gacha = switch,
+                "see_through" => s.see_through = number(0.0, 80.0, s.see_through),
+                "name_ink" => s.name_ink = colour(value),
+                "name_back" => s.name_back = colour(value),
+                "name_edge" => s.name_edge = colour(value),
+                "starter" => {
+                    if let Some(item) = Item::parse(value) {
+                        s.hoard.choose_starter(s.look.species.id(), item);
+                    }
+                }
+                key if s.hoard.read_line(key, value) => {}
+                key if key.starts_with("outfit.") => {
+                    let id = key.trim_start_matches("outfit.").to_string();
+                    let outfit = Outfit::parse(value);
+                    if let Some(slot) = s.outfits.iter_mut().find(|(who, _)| who == &id) {
+                        slot.1 = outfit;
+                    } else {
+                        s.outfits.push((id, outfit));
+                    }
+                }
+                key if key.starts_with("name.") => {
+                    let id = key.trim_start_matches("name.").to_string();
+                    let name: String = value.chars().take(20).collect();
+                    if let Some(slot) = s.names.iter_mut().find(|(who, _)| who == &id) {
+                        slot.1 = name;
+                    } else {
+                        s.names.push((id, name));
+                    }
+                }
                 _ => {}
             }
         }
@@ -106,34 +289,112 @@ impl Settings {
     }
 
     pub fn render(&self) -> String {
-        format!(
+        let mut text = format!(
             "# Pitterpat reloads this file as soon as it changes.\n\
              look = {}\n\
              cursor = {}\n\
              speed = {}\n\
              nap_after = {}\n\
              max_fps = {}\n\
-             steady = {}\n\
              sound = {}\n\
              paused = {}\n\
-             updates = {}\n\
              obs = {}\n\
              asked_to_start = {}\n\
-             offered = {}\n",
+             home = {}\n\
+             home_style = {}\n\
+             food = {}\n\
+             water = {}\n\
+             food_fill = {}\n\
+             water_fill = {}\n\
+             needs = {}\n\
+             outfit = {}\n\
+             play = {}\n\
+             unlock_minutes = {}\n\
+             name = {}\n\
+             tool = {}\n\
+             toy = {}\n\
+             toy_size = {}\n\
+             toy_box = {}\n\
+             toy_box_at = {}\n\
+             bell = {}\n\
+             prints = {}\n\
+             placing = {}\n\
+             roam = {}\n\
+             gacha = {}\n\
+             see_through = {}\n\
+             name_ink = {}\n\
+             name_back = {}\n\
+             name_edge = {}\n",
             self.look.code(),
             self.cursor.map_or("off".into(), |c| c.code()),
             self.speed,
             self.nap_after,
             self.max_fps,
-            self.steady,
             self.sound,
             self.paused,
-            self.updates,
             self.obs,
             self.asked_to_start,
-            self.offered
-        )
+            show(self.home),
+            self.home_style,
+            show(self.food),
+            show(self.water),
+            self.food_fill,
+            self.water_fill,
+            self.needs.render().replace('\n', ";"),
+            self.outfit.code(),
+            self.play,
+            self.unlock_minutes,
+            self.name,
+            match self.tool {
+                Tool::Brush => "brush",
+                Tool::Treat => "treat",
+                Tool::Bath => "bath",
+                Tool::None => "none",
+            },
+            self.toy.id(),
+            self.toy_size,
+            self.toy_box,
+            show(self.toy_box_at),
+            self.bell,
+            self.prints,
+            self.placing,
+            self.roam,
+            self.gacha,
+            self.see_through,
+            show_colour(self.name_ink),
+            show_colour(self.name_back),
+            show_colour(self.name_edge)
+        );
+        text.push_str(&self.hoard.write_lines());
+        for (id, outfit) in &self.outfits {
+            text.push_str(&format!("outfit.{id} = {}\n", outfit.code()));
+        }
+        for (id, name) in &self.names {
+            text.push_str(&format!("name.{id} = {name}\n"));
+        }
+        text
     }
+}
+
+fn spot(value: &str) -> Option<(f64, f64)> {
+    let (x, y) = value.split_once(',')?;
+    Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+}
+
+fn show(at: Option<(f64, f64)>) -> String {
+    at.map_or_else(|| "none".into(), |(x, y)| format!("{x:.1},{y:.1}"))
+}
+
+fn colour(value: &str) -> u32 {
+    let text = value.trim().trim_start_matches('#');
+    if text.is_empty() || text == "0" || text.eq_ignore_ascii_case("default") {
+        return 0;
+    }
+    u32::from_str_radix(text, 16).unwrap_or(0) & 0x00FF_FFFF
+}
+
+fn show_colour(hex: u32) -> String {
+    if hex == 0 { "default".into() } else { format!("{hex:06X}") }
 }
 
 #[cfg(test)]
@@ -149,15 +410,56 @@ mod tests {
             speed: 0.5,
             nap_after: 90.0,
             max_fps: 30.0,
-            steady: true,
             sound: true,
             paused: true,
-            updates: false,
             obs: true,
             asked_to_start: true,
-            offered: Version([1, 20, 3]),
+            ..Settings::default()
         };
         assert_eq!(Settings::parse(&s.render()), s);
+    }
+
+    #[test]
+    fn an_old_settings_file_with_unlock_minutes_still_loads() {
+        let s = Settings::parse("play = 12\nunlock_minutes = 25\noutfit = 1.2.3.4.5\n");
+        assert_eq!(s.play, 12.0);
+        assert_eq!(s.unlock_minutes, 25.0);
+        assert_eq!(s.outfit.code(), "1.2.3.4.5.0.0");
+        assert!(s.gacha);
+        assert_eq!(Settings::parse(&s.render()).outfit, s.outfit);
+    }
+
+    #[test]
+    fn gacha_progress_survives_a_save_and_turning_the_mode_off() {
+        let folder = scratch("gacha");
+        let mut settings = Settings { gacha: true, ..Settings::default() };
+        let gift = pitterpat_core::gacha::catalog()
+            .into_iter()
+            .find(|item| pitterpat_core::gacha::starter_ok(*item))
+            .unwrap();
+        settings.hoard.choose_starter("mainecoon", gift);
+        settings.hoard.coins = 64;
+        settings.hoard.bowl = 5;
+        settings.save().unwrap();
+        let loaded = Settings::load();
+        assert!(loaded.gacha);
+        assert_eq!(loaded.hoard.coins, 64);
+        assert_eq!(loaded.hoard.bowl, 5);
+        assert_eq!(loaded.hoard.starter("mainecoon"), Some(gift));
+        let off = loaded.with("gacha = false");
+        assert!(!off.gacha);
+        assert_eq!(off.hoard.coins, 64);
+        assert!(off.hoard.owns("mainecoon", gift));
+        let locked = pitterpat_core::gacha::catalog()
+            .into_iter()
+            .find(|item| !off.hoard.owns("mainecoon", *item))
+            .unwrap();
+        assert!(off.hoard.unlocked(false, "mainecoon", locked.slot, locked.design));
+        let page = off.with("speed = 1.5\nname = Pip\n");
+        assert_eq!(page.hoard.coins, 64);
+        assert!(!page.gacha);
+        let _ = std::fs::remove_dir_all(folder);
+        TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
     }
 
     #[test]
@@ -166,6 +468,27 @@ mod tests {
         assert_eq!(s.look, Look::default());
         assert_eq!(s.speed, 1.0);
         assert_eq!(s.max_fps, 240.0);
+    }
+
+    #[test]
+    fn a_fresh_install_starts_with_the_maine_coon() {
+        let folder = scratch("fresh");
+        let loaded = Settings::load();
+        assert_eq!(loaded.look.species, pitterpat_core::animals::Species::MaineCoon);
+        assert_eq!(loaded.look, Look::default());
+        let kept = Settings::parse("look = cat.ginger\nname = Pip\n");
+        assert_eq!(kept.look.species, pitterpat_core::animals::Species::Cat);
+        assert_eq!(kept.name, "Pip");
+        let _ = std::fs::remove_dir_all(folder);
+        TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
+    }
+
+    #[test]
+    fn an_old_cursor_key_still_loads() {
+        let loaded = Settings::parse("look = fox.arctic\ncursor = dot.grape\nspeed = 1.5\n");
+        assert_eq!(loaded.look.species, pitterpat_core::animals::Species::Fox);
+        assert_eq!(loaded.speed, 1.5);
+        assert_eq!(loaded.cursor, Cursor::parse("dot.grape").ok());
     }
 
     #[test]
@@ -188,5 +511,143 @@ mod tests {
             assert_eq!(Settings::parse(&format!("speed = {speed}")).speed, speed, "{name}");
         }
         assert_eq!(Settings::parse("speed = 50").speed, INSTANT);
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("pitterpat-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        TEST_FOLDER.with(|slot| *slot.borrow_mut() = Some(folder.clone()));
+        folder
+    }
+
+    #[test]
+    fn a_placed_bed_stays_where_it_was_put() {
+        let folder = scratch("bed");
+        let mut settings = Settings { home: Some((120.0, 80.0)), play: 1.0, ..Settings::default() };
+        settings.save().unwrap();
+        let mut seen = Settings::changed_at();
+        settings.home = Some((-640.5, 900.0));
+        settings.food = Some((-600.0, 940.0));
+        settings.water = Some((-560.0, 940.0));
+        settings.placing = 0;
+        settings.play = 2.0;
+        let kept = Settings::settle(settings.clone(), &mut seen);
+        assert_eq!(kept.home, settings.home);
+        assert_eq!(Settings::load().home, Some((-640.5, 900.0)));
+        let again = Settings::settle(kept, &mut seen);
+        assert_eq!(again.home, Some((-640.5, 900.0)));
+        assert_eq!(Settings::parse(&again.render()).home, Some((-640.5, 900.0)));
+        let _ = std::fs::remove_dir_all(folder);
+        TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
+    }
+
+    #[test]
+    fn an_old_update_key_is_ignored_and_not_written_back() {
+        let folder = scratch("updates");
+        std::fs::write(folder.join("settings.conf"), "updates = true\noffered = 9.9.9\nhome = 10.0,20.0\n")
+            .unwrap();
+        let loaded = Settings::load();
+        assert_eq!(loaded.home, Some((10.0, 20.0)));
+        let written = loaded.render();
+        assert!(!written.contains("updates"));
+        assert!(!written.contains("offered"));
+        let _ = std::fs::remove_dir_all(folder);
+        TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
+    }
+
+    #[test]
+    fn hide_me_stays_put_when_the_click_lands_on_the_save_tick() {
+        let folder = scratch("hide");
+        let settings = Settings { play: 1.0, ..Settings::default() };
+        settings.save().unwrap();
+        let mut fresh = settings.clone();
+        fresh.paused = true;
+        fresh.save().unwrap();
+        let mut seen = Settings::changed_at();
+        for play in 2..8 {
+            fresh.play = play as f32;
+            fresh = Settings::settle(fresh, &mut seen);
+            assert!(fresh.paused);
+            assert!(Settings::load().paused);
+        }
+        let kept = Settings::load();
+        assert!(kept.paused);
+        let mut shown = fresh;
+        shown.paused = false;
+        shown.save().unwrap();
+        seen = Settings::changed_at();
+        for play in 8..14 {
+            shown.play = play as f32;
+            shown = Settings::settle(shown, &mut seen);
+            assert!(!shown.paused);
+            assert!(!Settings::load().paused);
+        }
+        let restarted = Settings::load();
+        assert!(!restarted.paused);
+        let mut hidden = Settings { paused: true, play: 20.0, ..Settings::default() };
+        hidden.save().unwrap();
+        let mut seen = Settings::changed_at();
+        hidden.play = 21.0;
+        let still = Settings::settle(hidden, &mut seen);
+        assert!(still.paused);
+        assert!(Settings::load().paused);
+        let _ = std::fs::remove_dir_all(folder);
+        TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
+    }
+
+    #[test]
+    fn a_restart_can_take_the_lock_after_the_old_copy_lets_go() {
+        let folder = scratch("lock");
+        let first = claim().unwrap().expect("the lock is free");
+        assert!(claim().unwrap().is_none());
+        drop(first);
+        let again = claim().unwrap().expect("the lock is free after the first copy lets go");
+        drop(again);
+        let _ = std::fs::remove_dir_all(folder);
+        TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
+    }
+
+    #[test]
+    fn name_outfit_and_care_survive_a_save() {
+        let folder = scratch("care");
+        let mut settings = Settings::default();
+        settings.save().unwrap();
+        let mut seen = Settings::changed_at();
+        settings.name = "Pip".into();
+        settings.outfit.hat = 20;
+        settings.needs.hunger = 0.4;
+        settings.food_fill = 0.5;
+        let kept = Settings::settle(settings, &mut seen);
+        let loaded = Settings::load();
+        assert_eq!(kept.name, "Pip");
+        assert_eq!(loaded.name, "Pip");
+        assert_eq!(loaded.outfit.hat, 20);
+        assert!((loaded.needs.hunger - 0.4).abs() < 0.001);
+        assert!((loaded.food_fill - 0.5).abs() < 0.001);
+        let _ = std::fs::remove_dir_all(folder);
+        TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
+    }
+
+    #[test]
+    fn each_pet_keeps_the_name_it_was_given() {
+        let folder = scratch("names");
+        let mut settings = Settings::parse("look = mainecoon.butter\nname = Mochi\n");
+        settings.keep_name();
+        settings.remember_name("mainecoon", "Mochi");
+        settings.remember_name("wolf", "Luna");
+        settings.look = Look::parse("wolf").unwrap();
+        settings.name = settings.name_for("wolf");
+        settings.save().unwrap();
+        let loaded = Settings::load();
+        assert_eq!(loaded.name_for("mainecoon"), "Mochi");
+        assert_eq!(loaded.name_for("wolf"), "Luna");
+        assert_eq!(loaded.name, "Luna");
+        let old = Settings::parse("look = cat.ginger\nname = Pip\n");
+        let mut migrated = old;
+        migrated.keep_name();
+        assert_eq!(migrated.name_for("cat"), "Pip");
+        let _ = std::fs::remove_dir_all(folder);
+        TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
     }
 }

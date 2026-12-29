@@ -7,8 +7,7 @@ pub use linux::{ask, browse, open, prepare_console};
 mod windows;
 #[cfg(windows)]
 pub use windows::{
-    ask, autostart_enabled, browse, from_store, open, prepare_console, random, reset_cursor, set_autostart,
-    set_cursor, sha256, system_folder,
+    ask, autostart_enabled, browse, open, prepare_console, random, roaming, set_autostart,
 };
 
 #[cfg(target_os = "macos")]

@@ -1,0 +1,447 @@
+use crate::settings::Settings;
+use pitterpat_core::gacha::{self, Find, Item, Pull};
+use pitterpat_core::glam::Vec2;
+use pitterpat_core::loot;
+use pitterpat_core::moves::Mood;
+use pitterpat_core::pet::Pet;
+use pitterpat_core::wardrobe::Slot;
+use pitterpat_core::yard::Layer;
+
+#[derive(Clone, Copy, Debug)]
+struct Drop {
+    at: (f64, f64),
+    kind: Find,
+    age: f32,
+}
+
+#[derive(Clone, Debug)]
+struct Reveal {
+    items: Vec<Item>,
+    fresh: Vec<bool>,
+    age: f32,
+}
+
+pub struct Play {
+    dice: u32,
+    wait: f32,
+    drops: Vec<Drop>,
+    chest: Option<(f64, f64)>,
+    stage: Option<(f64, f64)>,
+    opening: f32,
+    reveal: Option<Reveal>,
+    sleep_bank: f32,
+    seek_age: f32,
+    dirty: bool,
+    hold_chest: bool,
+}
+
+pub struct Tick<'a> {
+    pub settings: &'a mut Settings,
+    pub pet: &'a mut Pet,
+    pub pet_at: (f64, f64),
+    pub pointer: Option<(f64, f64)>,
+    pub clicked: bool,
+    pub elapsed: f32,
+    pub reach: f64,
+}
+
+impl Play {
+    pub fn new(seed: u32) -> Play {
+        Play {
+            dice: seed | 1,
+            wait: gacha::spawn_wait(seed),
+            drops: Vec::new(),
+            chest: None,
+            stage: None,
+            opening: 0.0,
+            reveal: None,
+            sleep_bank: 0.0,
+            seek_age: 0.0,
+            dirty: false,
+            hold_chest: false,
+        }
+    }
+
+    pub fn dirty(&self) -> bool {
+        self.dirty
+    }
+
+    pub fn saved(&mut self) {
+        self.dirty = false;
+    }
+
+    pub fn ask_chest(&mut self, settings: &mut Settings, pet_at: (f64, f64)) {
+        if !settings.gacha || self.chest.is_some() || self.reveal.is_some() || self.opening > 0.0 {
+            return;
+        }
+        if settings.hoard.can_pull() {
+            self.spawn_chest(settings, pet_at);
+        }
+    }
+
+    pub fn wear_gift(&mut self, settings: &mut Settings, slot: Slot, design: u8) {
+        if settings.hoard.unlocked(settings.gacha, settings.look.species.id(), slot, design) {
+            settings.outfit.set(slot, design);
+        }
+    }
+
+    pub fn blocks_click(&self, settings: &Settings, pointer: Option<(f64, f64)>) -> bool {
+        if !settings.gacha || settings.paused {
+            return false;
+        }
+        let Some(p) = pointer else {
+            return false;
+        };
+        if self.chest.is_some_and(|at| loot::near(at, p, gacha::CHEST_REACH)) {
+            return true;
+        }
+        self.gift_at(p).is_some()
+    }
+
+    pub fn tick(&mut self, tick: Tick<'_>) {
+        self.dirty = false;
+        let Tick { settings, pet, pet_at, pointer, clicked, elapsed, reach } = tick;
+        if !settings.gacha {
+            self.clear_stage(pet);
+            return;
+        }
+        if settings.paused || pet.hidden() {
+            pet.go_for(None);
+            return;
+        }
+        self.welcome(settings);
+        let dt = elapsed.max(0.0);
+        let napping = pet.mood() == Some(Mood::Nap);
+        if napping {
+            self.sleep_bank += gacha::sleep_rate() * dt;
+            let whole = self.sleep_bank.floor() as u32;
+            if whole > 0 {
+                settings.hoard.bowl = settings.hoard.bowl.saturating_add(whole);
+                self.sleep_bank -= whole as f32;
+                self.dirty = true;
+            }
+            pet.go_for(None);
+        } else {
+            self.wait -= dt;
+            if self.wait <= 0.0 && self.drops.len() < 3 {
+                let spot = self.roll();
+                let kind = self.roll();
+                let wait = self.roll();
+                self.drops.push(Drop {
+                    at: loot::find_spot(pet_at, spot),
+                    kind: gacha::roll_find(kind),
+                    age: 0.0,
+                });
+                self.wait = gacha::spawn_wait(wait);
+            }
+            for drop in &mut self.drops {
+                drop.age += dt;
+            }
+        }
+        if self.hold_chest && self.reveal.is_none() && self.opening <= 0.0 {
+            self.hold_chest = false;
+        }
+        if self.chest.is_none()
+            && self.reveal.is_none()
+            && self.opening <= 0.0
+            && !self.hold_chest
+            && (settings.hoard.chest || settings.hoard.can_pull())
+        {
+            self.spawn_chest(settings, pet_at);
+        }
+        if clicked
+            && let Some(p) = pointer
+            && self.chest.is_some_and(|at| loot::near(at, p, gacha::CHEST_REACH))
+            && self.opening <= 0.0
+            && self.reveal.is_none()
+            && !self.hold_chest
+        {
+            self.opening = 0.01;
+            self.seek_age = 0.0;
+            self.hold_chest = true;
+        }
+        if clicked
+            && let Some(p) = pointer
+            && let Some((slot, design)) = self.gift_at(p)
+        {
+            self.wear_gift(settings, slot, design);
+            self.reveal = None;
+            self.hold_chest = true;
+        }
+        if let Some(reveal) = &mut self.reveal {
+            reveal.age += dt;
+            if reveal.age > gacha::REVEAL_FOR {
+                self.reveal = None;
+                self.hold_chest = true;
+            }
+        }
+        let busy = pet.occupied();
+        if busy {
+            pet.go_for(None);
+            self.seek_age = 0.0;
+            return;
+        }
+        if self.opening > 0.0 {
+            self.open_chest(settings, pet, pet_at, reach, dt);
+            return;
+        }
+        if napping {
+            return;
+        }
+        if settings.hoard.bowl > 0 {
+            let bowl = loot::bowl_spot(settings.food, settings.home, pet_at);
+            self.seek_age += dt;
+            if close(pet_at, bowl, reach) || self.seek_age > gacha::FALLBACK {
+                if settings.hoard.take_bowl() > 0 {
+                    pet.start(Mood::Eat);
+                    self.dirty = true;
+                }
+                self.seek_age = 0.0;
+                pet.go_for(None);
+            } else {
+                pet.go_for(Some(ground(bowl, pet_at, reach)));
+            }
+            return;
+        }
+        if let Some(i) = self.nearest_drop(pet_at) {
+            let at = self.drops[i].at;
+            self.seek_age += dt;
+            if close(pet_at, at, reach) || self.seek_age > gacha::FALLBACK {
+                let worth = self.drops.remove(i).kind.worth();
+                settings.hoard.add(worth);
+                pet.start(Mood::Tap);
+                self.dirty = true;
+                self.seek_age = 0.0;
+                pet.go_for(None);
+            } else {
+                pet.go_for(Some(ground(at, pet_at, reach)));
+            }
+        } else {
+            self.seek_age = 0.0;
+            pet.go_for(None);
+        }
+    }
+
+    pub fn spots(&self, settings: &Settings, pet_at: (f64, f64)) -> Vec<(f64, f64)> {
+        if !settings.gacha || settings.paused {
+            return Vec::new();
+        }
+        let mut spots = Vec::new();
+        spots.extend(self.drops.iter().map(|d| d.at));
+        if let Some(chest) = self.chest {
+            spots.push(chest);
+            spots.push((chest.0, chest.1 - 36.0));
+            spots.push((chest.0 - 26.0, chest.1 + 18.0));
+            spots.push((chest.0 + 26.0, chest.1 + 18.0));
+            spots.push((chest.0 + 40.0, chest.1 - 12.0));
+        }
+        if settings.hoard.bowl > 0 {
+            spots.push(loot::bowl_spot(settings.food, settings.home, pet_at));
+        }
+        let counter = loot::beside_home(settings.home, pet_at, home_scale(settings));
+        let half = f64::from(loot::counter_half(settings.hoard.coins));
+        spots.push(counter);
+        spots.push((counter.0 - half, counter.1));
+        spots.push((counter.0 + half, counter.1));
+        spots.push((counter.0, counter.1 + 12.0));
+        spots.push(loot::chest_spot(settings.home, pet_at, home_scale(settings)));
+        if let Some(reveal) = &self.reveal {
+            let origin = self.stage.unwrap_or(pet_at);
+            for i in 0..reveal.items.len() {
+                let gift = gift_spot(origin, i);
+                spots.push(gift);
+                spots.push((gift.0, gift.1 + 22.0));
+                spots.push((gift.0 - 30.0, gift.1));
+                spots.push((gift.0 + 30.0, gift.1));
+            }
+        }
+        spots
+    }
+
+    pub fn draw(&self, layer: &mut Layer, settings: &Settings, pet_at: (f64, f64), origin: (f64, f64)) {
+        if !settings.gacha || settings.paused {
+            return;
+        }
+        let at = |p: (f64, f64)| Vec2::new((p.0 - origin.0) as f32, (p.1 - origin.1) as f32);
+        for drop in &self.drops {
+            loot::coin(layer, at(drop.at), 1.0, drop.kind, loot::bob(drop.age));
+        }
+        if settings.hoard.bowl > 0 {
+            loot::pile(
+                layer,
+                at(loot::bowl_spot(settings.food, settings.home, pet_at)),
+                1.0,
+                settings.hoard.bowl,
+            );
+        }
+        if let Some(chest) = self.chest {
+            let open = if self.opening > 0.0 { (self.opening / gacha::OPEN_FOR).min(1.0) } else { 0.0 };
+            loot::chest_ready(layer, at(chest), 1.0, open, settings.hoard.pulls_ready());
+        }
+        if let Some(reveal) = &self.reveal {
+            let origin_gift = self.stage.unwrap_or(pet_at);
+            for (i, item) in reveal.items.iter().enumerate() {
+                loot::gift(layer, at(gift_spot(origin_gift, i)), 1.0, *item, reveal.fresh[i]);
+            }
+        }
+        loot::counter(
+            layer,
+            at(loot::beside_home(settings.home, pet_at, home_scale(settings))),
+            1.0,
+            settings.hoard.coins,
+        );
+    }
+
+    fn spawn_chest(&mut self, settings: &mut Settings, pet_at: (f64, f64)) {
+        let at = loot::chest_spot(settings.home, pet_at, home_scale(settings));
+        let at = (at.0.floor(), at.1.floor());
+        self.chest = Some(at);
+        self.stage = Some(at);
+        if !settings.hoard.chest {
+            settings.hoard.chest = true;
+            self.dirty = true;
+        }
+    }
+
+    fn open_chest(
+        &mut self,
+        settings: &mut Settings,
+        pet: &mut Pet,
+        pet_at: (f64, f64),
+        reach: f64,
+        dt: f32,
+    ) {
+        let Some(chest) = self.chest else {
+            self.opening = 0.0;
+            return;
+        };
+        self.seek_age += dt;
+        if !(close(pet_at, chest, reach) || self.seek_age > gacha::FALLBACK) {
+            pet.go_for(Some(ground(chest, pet_at, reach)));
+            return;
+        }
+        pet.go_for(None);
+        if self.opening < gacha::OPEN_FOR {
+            if self.opening < 0.05 {
+                pet.start(if pet.species.habits().known(Mood::Leap).is_some() {
+                    Mood::Leap
+                } else {
+                    Mood::Tap
+                });
+            }
+            self.opening += dt;
+            return;
+        }
+        if let Some(pull) = settings.hoard.open(settings.look.species.id(), self.roll()) {
+            self.show(pull);
+            self.dirty = true;
+        }
+        self.chest = None;
+        self.opening = 0.0;
+        self.seek_age = 0.0;
+    }
+
+    fn show(&mut self, pull: Pull) {
+        self.reveal = Some(Reveal { items: pull.items, fresh: pull.fresh, age: 0.0 });
+    }
+
+    fn gift_at(&self, pointer: (f64, f64)) -> Option<(Slot, u8)> {
+        let reveal = self.reveal.as_ref()?;
+        let origin = self.stage.or(self.chest).unwrap_or(pointer);
+        reveal.items.iter().enumerate().find_map(|(i, item)| {
+            loot::near(gift_spot(origin, i), pointer, loot::gift_reach()).then_some((item.slot, item.design))
+        })
+    }
+
+    fn nearest_drop(&self, pet_at: (f64, f64)) -> Option<usize> {
+        self.drops
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| {
+                let da = (a.at.0 - pet_at.0).hypot(a.at.1 - pet_at.1);
+                let db = (b.at.0 - pet_at.0).hypot(b.at.1 - pet_at.1);
+                da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map(|(i, _)| i)
+    }
+
+    fn welcome(&mut self, settings: &mut Settings) {
+        let id = settings.look.species.id();
+        let outfit = settings.outfit;
+        let kept = settings.hoard.welcome(id, outfit);
+        if kept != settings.outfit {
+            settings.outfit = kept;
+            self.dirty = true;
+        }
+        if settings.hoard.starter(id).is_some() {
+            self.dirty |= kept != outfit;
+        }
+    }
+
+    fn clear_stage(&mut self, pet: &mut Pet) {
+        self.drops.clear();
+        self.chest = None;
+        self.stage = None;
+        self.opening = 0.0;
+        self.reveal = None;
+        self.hold_chest = false;
+        pet.go_for(None);
+    }
+
+    fn roll(&mut self) -> u32 {
+        self.dice = self.dice.wrapping_mul(1664525).wrapping_add(1013904223);
+        self.dice
+    }
+}
+
+fn gift_spot(origin: (f64, f64), i: usize) -> (f64, f64) {
+    (origin.0 - 58.0 + i as f64 * 58.0, origin.1 - 52.0)
+}
+
+fn close(pet: (f64, f64), spot: (f64, f64), reach: f64) -> bool {
+    (pet.0 - spot.0).hypot(pet.1 - spot.1) < (reach * 0.7).max(28.0)
+}
+
+fn ground(spot: (f64, f64), pet_at: (f64, f64), reach: f64) -> Vec2 {
+    pitterpat_core::raster::screen_to_ground(Vec2::new(
+        ((spot.0 - pet_at.0) / reach) as f32,
+        ((spot.1 - pet_at.1) / reach) as f32,
+    ))
+}
+
+fn home_scale(settings: &Settings) -> f32 {
+    pitterpat_core::homes::scale_for(settings.look.pixels_per_unit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pitterpat_core::look::Look;
+
+    #[test]
+    fn charging_happens_when_the_chest_opens() {
+        let mut settings = Settings { gacha: true, ..Settings::default() };
+        settings.hoard.coins = gacha::PULL_COST;
+        let mut play = Play::new(3);
+        play.ask_chest(&mut settings, (200.0, 200.0));
+        assert!(play.chest.is_some());
+        assert_eq!(settings.hoard.coins, gacha::PULL_COST);
+        play.ask_chest(&mut settings, (200.0, 200.0));
+        assert_eq!(settings.hoard.coins, gacha::PULL_COST);
+        let pull = settings.hoard.open("mainecoon", 4).unwrap();
+        assert_eq!(pull.items.len(), 3);
+        assert!(settings.hoard.coins < gacha::PULL_COST + pull.refund);
+        assert!(settings.hoard.open("mainecoon", 5).is_none());
+    }
+
+    #[test]
+    fn turning_gacha_off_leaves_the_hoard_alone() {
+        let mut settings = Settings { gacha: true, ..Settings::default() };
+        settings.hoard.coins = 77;
+        settings.gacha = false;
+        let outfit = settings.hoard.keep_worn(false, "mainecoon", settings.outfit);
+        assert_eq!(outfit, settings.outfit);
+        assert_eq!(settings.hoard.coins, 77);
+        let _ = Look::default();
+    }
+}

@@ -27,4 +27,15 @@ pub trait Stage {
     fn orders(&mut self) -> Vec<Order>;
     fn wait(&mut self, time: Duration) -> Result<(), Failure>;
     fn sound(&mut self, wav: Vec<u8>);
+    fn show_yard(
+        &mut self,
+        _pixels: &[u32],
+        _width: usize,
+        _height: usize,
+        _left: i32,
+        _top: i32,
+    ) -> Result<(), Failure> {
+        Ok(())
+    }
+    fn hide_yard(&mut self) {}
 }

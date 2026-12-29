@@ -1,39 +1,44 @@
-use crate::news::Update;
+use crate::autostart;
 use crate::settings::Settings;
 use crate::stage::FILMS;
-use crate::{autostart, news, pointer};
-use pitterpat_core::animals::Species;
-use pitterpat_core::cursor::{Colour, Cursor, Shape};
-use pitterpat_core::link::{PACES, Version};
 use pitterpat_core::look::Look;
-use pitterpat_core::moves::Mood;
 use pitterpat_core::pet::Pet;
-use pitterpat_core::raster::{Canvas, Outline};
-use pitterpat_core::wear::Accessory;
+use pitterpat_core::raster::Canvas;
 
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Order {
     Wear(Look),
-    Point(Option<Cursor>),
+    Point(Option<pitterpat_core::cursor::Cursor>),
     Follow(f32),
-    Steady(bool),
     Sound(bool),
     Pause(bool),
     Film(bool),
     StartWithComputer(bool),
-    Perform(Mood),
-    CheckForUpdates(bool),
-    Found(Version),
-    NothingNewer { reached: bool },
-    LookForUpdate,
-    Update,
-    UpdateNow,
-    UpdateFailed,
+    Perform(pitterpat_core::moves::Mood),
+    Nap(f32),
+    Frames(f32),
+    Quit,
     Restart,
     Settings,
-    Quit,
+    Place(u8),
+    Care(pitterpat_core::yard::Tool),
+    Bathe,
+    Plaything(pitterpat_core::yard::Toy),
+    ToySize(f32),
+    Bell(bool),
+    WearSlot(pitterpat_core::wardrobe::Slot, u8),
+    RandomOutfit,
+    RemoveAll,
+    Prints(bool),
+    HomeStyle(u8),
+    Rename,
+    Gacha(bool),
+    Pull,
+    Starter,
 }
 
+#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub enum Item {
     Line,
@@ -43,102 +48,36 @@ pub enum Item {
     Act(String, Order),
 }
 
-pub fn build(s: &Settings, update: Update) -> Vec<Item> {
-    let mut menu = everything(s, update);
-    if news::from_store() {
-        leave_updates_to_the_store(&mut menu);
-    }
-    menu
-}
-
-fn leave_updates_to_the_store(menu: &mut Vec<Item>) {
-    menu.retain(|item| !matches!(item, Item::Tick(_, _, Order::CheckForUpdates(_))));
-}
-
-fn everything(s: &Settings, update: Update) -> Vec<Item> {
-    let look = s.look;
-    let coats = look.species.blueprint().coats;
-    let animals = Species::ALL
-        .into_iter()
-        .map(|a| {
-            let new = Look { species: a, coat: 0, ..look };
-            Item::Pick(a.habits().name.into(), a == look.species, Order::Wear(new))
-        })
-        .collect();
-    let coat = coats
-        .iter()
-        .enumerate()
-        .map(|(i, c)| {
-            Item::Pick(title(c.name), i == look.coat % coats.len(), Order::Wear(Look { coat: i, ..look }))
-        })
-        .collect();
-    let wear = Accessory::ALL
-        .into_iter()
-        .map(|a| Item::Pick(title(a.id()), a == look.accessory, Order::Wear(Look { accessory: a, ..look })))
-        .collect();
-    let size = [("Tiny", 64), ("Small", 80), ("Medium", 96), ("Large", 128), ("Huge", 176)]
-        .into_iter()
-        .map(|(n, px)| Item::Pick(n.into(), px == look.size, Order::Wear(Look { size: px, ..look })))
-        .collect();
-    let outline = Outline::ALL
-        .into_iter()
-        .map(|o| Item::Pick(title(o.id()), o == look.outline, Order::Wear(Look { outline: o, ..look })))
-        .collect();
-    let paces = PACES
-        .into_iter()
-        .map(|(n, speed)| Item::Pick(n.into(), speed == s.speed, Order::Follow(speed)))
-        .collect();
-    let habits = look.species.habits();
+pub fn build(s: &Settings) -> Vec<Item> {
+    let habits = s.look.species.habits();
     let tricks = habits.moves.iter().map(|m| Item::Act(m.label.into(), Order::Perform(m.mood))).collect();
     let starts = autostart::enabled();
     let mut menu = vec![
         Item::Act("Settings…".into(), Order::Settings),
-        Item::Group(format!("Ask the {} to", habits.name.to_lowercase()), tricks),
+        Item::Group(
+            format!("Ask {} to", if s.name.is_empty() { habits.name.to_lowercase() } else { s.name.clone() }),
+            tricks,
+        ),
         Item::Line,
-        Item::Group("Animal".into(), animals),
-        Item::Group("Coat".into(), coat),
-        Item::Group("Accessory".into(), wear),
-        Item::Group("Size".into(), size),
-        Item::Group("Outline".into(), outline),
-        Item::Group("Follow speed".into(), paces),
+        Item::Act("Rename…".into(), Order::Rename),
         Item::Line,
-        Item::Tick("Ignore dragging and scrolling".into(), s.steady, Order::Steady(!s.steady)),
         Item::Tick("Sounds".into(), s.sound, Order::Sound(!s.sound)),
-        Item::Tick("Start with computer".into(), starts, Order::StartWithComputer(!starts)),
-        Item::Tick("Check for updates".into(), s.updates, Order::CheckForUpdates(!s.updates)),
-        Item::Tick("Pause".into(), s.paused, Order::Pause(!s.paused)),
-        Item::Line,
-        Item::Act("Quit".into(), Order::Quit),
+        Item::Tick("Paw prints".into(), s.prints, Order::Prints(!s.prints)),
     ];
     if FILMS {
-        menu.insert(menu.len() - 3, Item::Tick("OBS mode".into(), s.obs, Order::Film(!s.obs)));
+        menu.push(Item::Tick("OBS mode".into(), s.obs, Order::Film(!s.obs)));
     }
-    if pointer::SUPPORTED {
-        menu.insert(8, Item::Group("Cursor".into(), cursors(s.cursor)));
-    }
-    let news = match update {
-        Update::None => return menu,
-        Update::Ready(v) => format!("Update to {v}"),
-        Update::Working(v) => format!("Updating to {v}…"),
-        Update::Failed(v) => format!("Updating to {v} failed, try again"),
-    };
-    menu.splice(0..0, [Item::Act(news, Order::Update), Item::Line]);
+    menu.extend([
+        Item::Tick("Start with computer".into(), starts, Order::StartWithComputer(!starts)),
+        Item::Tick("Hide Me!".into(), s.paused, Order::Pause(!s.paused)),
+        Item::Line,
+        Item::Act("Restart".into(), Order::Restart),
+        Item::Act("Quit".into(), Order::Quit),
+    ]);
     menu
 }
 
-fn cursors(now: Option<Cursor>) -> Vec<Item> {
-    let mut items = vec![Item::Pick("Normal".into(), now.is_none(), Order::Point(None))];
-    for shape in Shape::ALL {
-        items.push(Item::Line);
-        for colour in Colour::ALL {
-            let c = Cursor { shape, colour };
-            let name = format!("{} {}", title(colour.id()), shape.id());
-            items.push(Item::Pick(name, now == Some(c), Order::Point(Some(c))));
-        }
-    }
-    items
-}
-
+#[cfg(test)]
 pub fn title(id: &str) -> String {
     let mut out = String::new();
     for (i, word) in id.split('-').enumerate() {
@@ -175,35 +114,81 @@ pub fn icon(look: Look, side: usize) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pitterpat_core::animals::Species;
 
-    #[test]
-    fn exactly_one_choice_is_picked_in_every_group() {
-        let s = Settings::default();
-        for item in build(&s, Update::None) {
-            if let Item::Group(name, items) = item
-                && !name.starts_with("Ask")
-            {
-                let picked = items.iter().filter(|i| matches!(i, Item::Pick(_, true, _))).count();
-                assert_eq!(picked, 1, "{name}");
+    fn names_of(items: &[Item], names: &mut Vec<String>) {
+        for item in items {
+            match item {
+                Item::Act(name, _) | Item::Tick(name, _, _) | Item::Pick(name, _, _) => {
+                    names.push(name.clone());
+                }
+                Item::Group(name, nested) => {
+                    names.push(name.clone());
+                    names_of(nested, names);
+                }
+                Item::Line => {}
             }
         }
     }
 
-    #[test]
-    fn news_of_an_update_comes_first() {
-        let v = Version([0, 9, 0]);
-        let first = |update| match build(&Settings::default(), update).swap_remove(0) {
-            Item::Act(name, Order::Update) => name,
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(first(Update::Ready(v)), "Update to 0.9.0");
-        assert_eq!(first(Update::Failed(v)), "Updating to 0.9.0 failed, try again");
+    fn top_names(items: &[Item]) -> Vec<String> {
+        items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Act(name, _) | Item::Tick(name, _, _) | Item::Pick(name, _, _) => Some(name.clone()),
+                Item::Group(name, _) => Some(name.clone()),
+                Item::Line => None,
+            })
+            .collect()
     }
 
     #[test]
-    fn settings_come_first_when_there_is_no_news() {
-        let first = build(&Settings::default(), Update::None).swap_remove(0);
-        assert!(matches!(first, Item::Act(name, Order::Settings) if name == "Settings…"));
+    fn the_tray_keeps_settings_tricks_and_the_short_actions() {
+        let names = top_names(&build(&Settings::default()));
+        assert_eq!(names[0], "Settings…");
+        assert!(names[1].starts_with("Ask "));
+        assert!(names.iter().any(|name| name == "Rename…"));
+        assert!(names.iter().any(|name| name == "Sounds"));
+        assert!(names.iter().any(|name| name == "Paw prints"));
+        assert!(names.iter().any(|name| name == "Start with computer"));
+        assert!(names.iter().any(|name| name == "Hide Me!"));
+        assert!(names.iter().any(|name| name == "Restart"));
+        assert!(names.iter().any(|name| name == "Quit"));
+        for gone in [
+            "Animal",
+            "Coat",
+            "Accessory",
+            "Size",
+            "Outline",
+            "Follow speed",
+            "Nap after",
+            "Frame limit",
+            "Cursor",
+            "Home",
+            "Care",
+            "Wardrobe",
+            "Coins",
+            "Toys",
+            "Ball size",
+            "Bell sound",
+        ] {
+            assert!(!names.iter().any(|name| name == gone), "{gone} is still in the tray");
+        }
+        let restart = names.iter().position(|name| name == "Restart").unwrap();
+        let quit = names.iter().position(|name| name == "Quit").unwrap();
+        assert_eq!(restart + 1, quit);
+    }
+
+    #[test]
+    fn the_tray_has_settings_hide_me_and_restart_and_no_updates() {
+        let mut names = Vec::new();
+        names_of(&build(&Settings::default()), &mut names);
+        assert!(names.iter().all(|name| !name.to_lowercase().contains("update")));
+        assert!(names.iter().any(|name| name == "Settings…"));
+        assert!(names.iter().any(|name| name == "Hide Me!"));
+        assert!(names.iter().any(|name| name == "Sounds"));
+        assert!(names.iter().any(|name| name == "Restart"));
+        assert!(names.iter().all(|name| name != "Pause"));
     }
 
     #[test]
@@ -216,23 +201,54 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_from_the_store_does_not_offer_to_look_for_updates() {
-        let mut menu = everything(&Settings::default(), Update::None);
-        let before = menu.len();
-        leave_updates_to_the_store(&mut menu);
-        assert_eq!(menu.len(), before - 1);
-        assert!(!format!("{menu:?}").contains("updates"));
-    }
-
-    #[test]
     fn titles_read_well() {
         assert_eq!(title("party-hat"), "Party hat");
     }
 
     #[test]
+    fn settings_orders_stay_available_after_the_tray_trim() {
+        use pitterpat_core::cursor::Cursor;
+        use pitterpat_core::moves::Mood;
+        use pitterpat_core::wardrobe::Slot;
+        use pitterpat_core::yard::{Tool, Toy};
+        let kept = [
+            Order::Wear(Look::default()),
+            Order::Point(None::<Cursor>),
+            Order::Follow(1.0),
+            Order::Sound(true),
+            Order::Pause(true),
+            Order::Film(true),
+            Order::StartWithComputer(true),
+            Order::Perform(Mood::Hide),
+            Order::Nap(25.0),
+            Order::Frames(60.0),
+            Order::Quit,
+            Order::Restart,
+            Order::Settings,
+            Order::Place(1),
+            Order::Care(Tool::Brush),
+            Order::Bathe,
+            Order::Plaything(Toy::Ball),
+            Order::ToySize(1.0),
+            Order::Bell(true),
+            Order::WearSlot(Slot::Collar, 1),
+            Order::RandomOutfit,
+            Order::RemoveAll,
+            Order::Prints(true),
+            Order::HomeStyle(0),
+            Order::Rename,
+            Order::Gacha(true),
+            Order::Pull,
+            Order::Starter,
+        ];
+        assert_eq!(kept.len(), 28);
+        let _ = Item::Pick("Hands".into(), true, Order::Care(Tool::None));
+    }
+
+    #[test]
     fn obs_mode_is_offered_only_where_it_works() {
         for obs in [false, true] {
-            let menu = build(&Settings { obs, ..Settings::default() }, Update::None);
+            let menu = build(&Settings { obs, ..Settings::default() });
             let ticks: Vec<_> = menu
                 .into_iter()
                 .filter_map(|item| match item {

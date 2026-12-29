@@ -31,6 +31,8 @@ mod goldfish;
 pub(crate) mod hedgehog;
 mod horse;
 mod jellyfish;
+mod kitten;
+mod mainecoon;
 mod manatee;
 mod manta;
 mod monkey;
@@ -64,6 +66,8 @@ mod wolf;
 pub enum Species {
     #[default]
     Cat,
+    MaineCoon,
+    Kitten,
     Shiba,
     Fox,
     Bunny,
@@ -116,8 +120,10 @@ pub enum Species {
 }
 
 impl Species {
-    pub const ALL: [Species; 50] = [
+    pub const ALL: [Species; 52] = [
         Species::Cat,
+        Species::MaineCoon,
+        Species::Kitten,
         Species::Shiba,
         Species::Fox,
         Species::Bunny,
@@ -172,6 +178,8 @@ impl Species {
     pub fn id(self) -> &'static str {
         match self {
             Species::Cat => "cat",
+            Species::MaineCoon => "mainecoon",
+            Species::Kitten => "kitten",
             Species::Shiba => "shiba",
             Species::Fox => "fox",
             Species::Bunny => "bunny",
@@ -235,6 +243,8 @@ impl Species {
     pub fn blueprint(self) -> Blueprint {
         match self {
             Species::Cat => cat::blueprint(),
+            Species::MaineCoon => mainecoon::blueprint(),
+            Species::Kitten => kitten::blueprint(),
             Species::Shiba => shiba::blueprint(),
             Species::Fox => fox::blueprint(),
             Species::Bunny => bunny::blueprint(),
@@ -291,6 +301,24 @@ impl Species {
 impl Species {
     pub fn is_bird(self) -> bool {
         matches!(self, Species::Duck | Species::Penguin | Species::Birb | Species::Parrot | Species::Chicken)
+    }
+
+    pub fn tracks(self) -> Option<u8> {
+        if self.swim().is_some() {
+            return None;
+        }
+        Some(if self.is_bird() {
+            2
+        } else if matches!(
+            self,
+            Species::Horse | Species::Donkey | Species::Cow | Species::Goat | Species::Sheep | Species::Pig
+        ) {
+            1
+        } else if matches!(self, Species::Frog | Species::Tortoise | Species::Gecko | Species::Axolotl) {
+            3
+        } else {
+            0
+        })
     }
 
     pub fn is_winged(self) -> bool {
@@ -377,6 +405,8 @@ impl Species {
     pub fn habits(self) -> &'static Habits {
         match self {
             Species::Cat => &cat::HABITS,
+            Species::MaineCoon => &mainecoon::HABITS,
+            Species::Kitten => &kitten::HABITS,
             Species::Shiba => &shiba::HABITS,
             Species::Fox => &fox::HABITS,
             Species::Bunny => &bunny::HABITS,

@@ -4,29 +4,23 @@ use crate::desk::{Desk, Screen};
 use crate::menu::{Item, Order};
 use crate::news::Question;
 use crate::stage::{Failure, Frame, Stage};
-use pitterpat_core::cursor::Cursor;
 use std::cell::RefCell;
-use std::ffi::{OsString, c_void};
+use std::ffi::c_void;
 use std::io;
 use std::mem::{size_of, zeroed};
-use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::ptr::{dangling, null, null_mut};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use windows::ApplicationModel::{StartupTask, StartupTaskState};
-use windows::core::HSTRING;
 use windows_sys::Win32::Foundation::*;
-use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
-use windows_sys::Win32::Security::Cryptography::{
-    BCRYPT_SHA256_ALG_HANDLE, BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom, BCryptHash,
-};
 use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+use windows_sys::Win32::System::Com::CoTaskMemFree;
+use windows_sys::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Registry::*;
-use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
@@ -34,6 +28,8 @@ use windows_sys::Win32::UI::Input::{
     GetRawInputBuffer, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RAWMOUSE, RIDEV_INPUTSINK, RIDEV_REMOVE,
     RIM_TYPEMOUSE, RegisterRawInputDevices,
 };
+use windows_sys::Win32::UI::Shell::FOLDERID_RoamingAppData;
+use windows_sys::Win32::UI::Shell::SHGetKnownFolderPath;
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::BOOL;
@@ -41,8 +37,6 @@ use windows_sys::core::BOOL;
 const TRAY: u32 = WM_APP + 1;
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APP: &str = "Pitterpat";
-const STARTUP_TASK: &str = "Pitterpat";
-const STARTUP_PAGE: &str = "ms-settings:startupapps";
 const ALL_BUT_RAW_INPUT: u32 = QS_ALLINPUT & !QS_RAWINPUT;
 
 #[derive(Default)]
@@ -51,11 +45,18 @@ struct Desktop {
     orders: Vec<Order>,
     icon: Option<HICON>,
     taskbar_created: u32,
+    pet: HWND,
+    yard: HWND,
+    owner: HWND,
 }
 
 thread_local! {
     static DESKTOP: RefCell<Desktop> = RefCell::default();
 }
+
+const STARTUP_TASK: &str = "IdlePetsStartup";
+const APPMODEL_ERROR_NO_PACKAGE: u32 = 15700;
+static LEAVING: AtomicBool = AtomicBool::new(false);
 
 pub struct Windows {
     window: HWND,
@@ -68,17 +69,20 @@ pub struct Windows {
     page: Option<Area>,
     drawn: Option<Area>,
     filmed: bool,
-    fullscreen: Vec<Area>,
-    behind: bool,
     timer: HANDLE,
     shown: bool,
-    busy: bool,
     frames: u32,
     held: bool,
     pressed: bool,
     listening: bool,
     scroll: f32,
     sound: Vec<u8>,
+    yard: HWND,
+    yard_dc: HDC,
+    yard_bitmap: HBITMAP,
+    yard_bits: *mut u32,
+    yard_size: (i32, i32),
+    yard_shown: bool,
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -123,21 +127,91 @@ fn make_icon(pixels: &[u32], side: usize, hot: Option<(usize, usize)>) -> Option
     }
 }
 
-pub fn set_cursor(cursor: Cursor) -> std::io::Result<()> {
-    let side = unsafe { GetSystemMetrics(SM_CXCURSOR) }.clamp(24, 256) as usize;
-    let art = cursor.art(side);
-    let made = make_icon(&art.pixels, side, Some(art.hot)).ok_or_else(std::io::Error::last_os_error)?;
-    if unsafe { SetSystemCursor(made, OCR_NORMAL) } == 0 {
-        return Err(std::io::Error::last_os_error());
+pub fn browse(page: &str) -> io::Result<()> {
+    if !page.starts_with("http://127.0.0.1:") {
+        return Err(io::Error::other("the settings page is only opened on this computer"));
     }
-    Ok(())
+    let (open, page) = (wide("open"), wide(page));
+    let done =
+        unsafe { ShellExecuteW(null_mut(), open.as_ptr(), page.as_ptr(), null(), null(), SW_SHOWNORMAL) };
+    if done as isize > 32 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
-pub fn reset_cursor() -> std::io::Result<()> {
-    if unsafe { SystemParametersInfoW(SPI_SETCURSORS, 0, null_mut(), 0) } == 0 {
-        return Err(std::io::Error::last_os_error());
+pub fn random(secret: &mut [u8]) -> io::Result<()> {
+    use windows_sys::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
+    let flags = BCRYPT_USE_SYSTEM_PREFERRED_RNG;
+    match unsafe { BCryptGenRandom(null_mut(), secret.as_mut_ptr(), secret.len() as u32, flags) } {
+        0 => Ok(()),
+        code => Err(io::Error::from_raw_os_error(code)),
     }
-    Ok(())
+}
+
+pub fn packaged() -> bool {
+    let mut len = 0u32;
+    unsafe { GetCurrentPackageFullName(&mut len, null_mut()) != APPMODEL_ERROR_NO_PACKAGE }
+}
+
+pub fn roaming() -> PathBuf {
+    if packaged() {
+        if let Some(base) = known_roaming() {
+            return base;
+        }
+    }
+    std::env::var_os("APPDATA")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn known_roaming() -> Option<PathBuf> {
+    unsafe {
+        let mut wide_path = null_mut();
+        if SHGetKnownFolderPath(&FOLDERID_RoamingAppData, 0, null_mut(), &mut wide_path) != 0
+            || wide_path.is_null()
+        {
+            return None;
+        }
+        let mut len = 0usize;
+        while *wide_path.add(len) != 0 {
+            len += 1;
+        }
+        let text = String::from_utf16_lossy(std::slice::from_raw_parts(wide_path, len));
+        CoTaskMemFree(wide_path.cast());
+        Some(PathBuf::from(text))
+    }
+}
+
+fn watch_exit() {
+    static READY: AtomicBool = AtomicBool::new(false);
+    if !READY.swap(true, Ordering::SeqCst) {
+        unsafe { atexit(leave_now) };
+    }
+}
+
+unsafe extern "C" {
+    fn atexit(done: unsafe extern "C" fn()) -> i32;
+}
+
+unsafe extern "C" fn leave_now() {
+    hide_every_window();
+}
+
+fn hide_every_window() {
+    let (pet, yard, owner) = DESKTOP.with(|desk| {
+        desk.try_borrow().map(|d| (d.pet, d.yard, d.owner)).unwrap_or((null_mut(), null_mut(), null_mut()))
+    });
+    unsafe {
+        if !yard.is_null() {
+            ShowWindow(yard, SW_HIDE);
+        }
+        if !pet.is_null() {
+            ShowWindow(pet, SW_HIDE);
+        }
+        if !owner.is_null() {
+            Shell_NotifyIconW(NIM_DELETE, &notice(owner));
+        }
+    }
 }
 
 pub fn ask(question: &Question) -> Option<bool> {
@@ -149,69 +223,15 @@ pub fn ask(question: &Question) -> Option<bool> {
     }
 }
 
-pub fn browse(page: &str) -> io::Result<()> {
-    let (open, page) = (wide("open"), wide(page));
-    let done =
-        unsafe { ShellExecuteW(null_mut(), open.as_ptr(), page.as_ptr(), null(), null(), SW_SHOWNORMAL) };
-    if done as isize > 32 { Ok(()) } else { Err(io::Error::last_os_error()) }
-}
-
-pub fn system_folder() -> PathBuf {
-    let mut name = [0u16; MAX_PATH as usize];
-    let letters = unsafe { GetSystemDirectoryW(name.as_mut_ptr(), MAX_PATH) } as usize;
-    let name = name.get(..letters).filter(|n| !n.is_empty());
-    name.map_or_else(|| PathBuf::from(r"C:\Windows\System32"), |n| OsString::from_wide(n).into())
-}
-
-pub fn random(secret: &mut [u8]) -> io::Result<()> {
-    let flags = BCRYPT_USE_SYSTEM_PREFERRED_RNG;
-    match unsafe { BCryptGenRandom(null_mut(), secret.as_mut_ptr(), secret.len() as u32, flags) } {
-        0 => Ok(()),
-        code => Err(io::Error::from_raw_os_error(code)),
-    }
-}
-
-pub fn sha256(bytes: &[u8]) -> io::Result<[u8; 32]> {
-    let long = u32::try_from(bytes.len()).map_err(io::Error::other)?;
-    let mut sum = [0; 32];
-    let code = unsafe {
-        BCryptHash(BCRYPT_SHA256_ALG_HANDLE, null(), 0, bytes.as_ptr(), long, sum.as_mut_ptr(), 32)
-    };
-    if code == 0 { Ok(sum) } else { Err(io::Error::from_raw_os_error(code)) }
-}
-
-pub fn from_store() -> bool {
-    let mut letters = 0;
-    unsafe { GetCurrentPackageFullName(&mut letters, null_mut()) == ERROR_INSUFFICIENT_BUFFER }
-}
-
-fn startup_task() -> windows::core::Result<StartupTask> {
-    StartupTask::GetAsync(&HSTRING::from(STARTUP_TASK))?.join()
-}
-
-fn runs_at_startup(state: StartupTaskState) -> bool {
-    matches!(state, StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy)
-}
-
-fn set_startup_task(on: bool) -> io::Result<()> {
-    let task = startup_task()?;
-    if !on {
-        return Ok(task.Disable()?);
-    }
-    let state = task.RequestEnableAsync()?.join()?;
-    if runs_at_startup(state) {
-        return Ok(());
-    }
-    if state == StartupTaskState::DisabledByUser {
-        browse(STARTUP_PAGE)?;
-    }
-    Err(io::Error::other("it is turned off in the startup settings of Windows"))
-}
-
 pub fn autostart_enabled() -> bool {
-    if from_store() {
-        return startup_task().and_then(|task| task.State()).is_ok_and(runs_at_startup);
-    }
+    if packaged() { startup_enabled().unwrap_or(false) } else { registry_enabled() }
+}
+
+pub fn set_autostart(on: bool) -> io::Result<()> {
+    if packaged() { startup_set(on) } else { registry_set(on) }
+}
+
+fn registry_enabled() -> bool {
     unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
@@ -225,10 +245,7 @@ pub fn autostart_enabled() -> bool {
     }
 }
 
-pub fn set_autostart(on: bool) -> io::Result<()> {
-    if from_store() {
-        return set_startup_task(on);
-    }
+fn registry_set(on: bool) -> io::Result<()> {
     let (key, name) = (wide(RUN_KEY), wide(APP));
     let code = if on {
         let line = wide(&format!("\"{}\"", std::env::current_exe()?.display()));
@@ -249,6 +266,35 @@ pub fn set_autostart(on: bool) -> io::Result<()> {
         }
     };
     if code == ERROR_SUCCESS { Ok(()) } else { Err(io::Error::from_raw_os_error(code as i32)) }
+}
+
+fn startup_task() -> io::Result<windows::ApplicationModel::StartupTask> {
+    let _ = unsafe { CoInitializeEx(null(), COINIT_MULTITHREADED as u32) };
+    windows::ApplicationModel::StartupTask::GetAsync(&windows::core::HSTRING::from(STARTUP_TASK))
+        .and_then(|op| op.get())
+        .map_err(|e| io::Error::other(e.to_string()))
+}
+
+fn startup_enabled() -> io::Result<bool> {
+    use windows::ApplicationModel::StartupTaskState;
+    let state = startup_task()?.State().map_err(|e| io::Error::other(e.to_string()))?;
+    Ok(matches!(state, StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy))
+}
+
+fn startup_set(on: bool) -> io::Result<()> {
+    use windows::ApplicationModel::StartupTaskState;
+    let task = startup_task()?;
+    if on {
+        let state =
+            task.RequestEnableAsync().and_then(|op| op.get()).map_err(|e| io::Error::other(e.to_string()))?;
+        if matches!(state, StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy) {
+            Ok(())
+        } else {
+            Err(io::Error::other("Windows did not allow Idle Pets to start with the computer"))
+        }
+    } else {
+        task.Disable().map_err(|e| io::Error::other(e.to_string()))
+    }
 }
 
 impl Windows {
@@ -283,13 +329,18 @@ impl Windows {
             };
             let window = make(manners(false) | WS_EX_TOPMOST);
             let owner = make(WS_EX_TOOLWINDOW);
-            if window.is_null() || owner.is_null() {
+            let yard = make(manners(false) | WS_EX_TOPMOST);
+            if window.is_null() || owner.is_null() || yard.is_null() {
                 return Err(failed("could not open the window"));
             }
             SetPropW(window, wide("NonRudeHWND").as_ptr(), 1 as HANDLE);
             DESKTOP.with_borrow_mut(|d| {
                 d.taskbar_created = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
+                d.pet = window;
+                d.yard = yard;
+                d.owner = owner;
             });
+            watch_exit();
             let mut timer = CreateWaitableTimerExW(
                 null(),
                 null(),
@@ -310,17 +361,20 @@ impl Windows {
                 page: None,
                 drawn: None,
                 filmed: false,
-                fullscreen: Vec::new(),
-                behind: false,
                 timer,
                 shown: false,
-                busy: false,
                 frames: 0,
                 held: false,
                 pressed: false,
                 listening: false,
                 scroll: 0.0,
                 sound: Vec::new(),
+                yard,
+                yard_dc: CreateCompatibleDC(null_mut()),
+                yard_bitmap: null_mut(),
+                yard_bits: null_mut(),
+                yard_size: (0, 0),
+                yard_shown: false,
             })
         }
     }
@@ -378,25 +432,27 @@ impl Windows {
         }
     }
 
-    fn stack(&mut self, screen: &Screen) {
-        let behind = self.filmed && (self.busy || self.fullscreen.contains(&Area::of(screen)));
-        if behind != self.behind || self.frames.is_multiple_of(60) {
-            let after = if behind { HWND_BOTTOM } else { HWND_TOPMOST };
+    fn stack(&mut self) {
+        if self.frames.is_multiple_of(60) {
             let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-            unsafe { SetWindowPos(self.window, after, 0, 0, 0, 0, keep) };
+            unsafe { SetWindowPos(self.window, HWND_TOPMOST, 0, 0, 0, 0, keep) };
         }
-        self.behind = behind;
         self.frames = self.frames.wrapping_add(1);
     }
 }
 
 impl Drop for Windows {
     fn drop(&mut self) {
+        hide_every_window();
         unsafe {
-            Shell_NotifyIconW(NIM_DELETE, &notice(self.owner));
             PlaySoundW(null(), null_mut(), 0);
+            DestroyWindow(self.yard);
             DestroyWindow(self.window);
             DestroyWindow(self.owner);
+            if !self.yard_bitmap.is_null() {
+                DeleteObject(self.yard_bitmap);
+            }
+            DeleteDC(self.yard_dc);
             if !self.bitmap.is_null() {
                 SelectObject(self.dc, self.first);
                 DeleteObject(self.bitmap);
@@ -617,8 +673,15 @@ unsafe extern "system" fn hear(window: HWND, message: u32, w: WPARAM, l: LPARAM)
             }
             0
         }
-        WM_CLOSE | WM_ENDSESSION if message == WM_CLOSE || w != 0 => {
-            DESKTOP.with_borrow_mut(|d| d.orders.push(Order::Quit));
+        WM_CLOSE | WM_QUERYENDSESSION | WM_ENDSESSION if message != WM_ENDSESSION || w != 0 => {
+            hide_every_window();
+            if message != WM_QUERYENDSESSION {
+                DESKTOP.with_borrow_mut(|d| d.orders.push(Order::Quit));
+            }
+            1
+        }
+        WM_ENDSESSION => {
+            LEAVING.store(false, Ordering::SeqCst);
             0
         }
         m if m == taskbar && m != 0 => {
@@ -645,7 +708,6 @@ unsafe extern "system" fn collect(monitor: HMONITOR, _: HDC, _: *mut RECT, list:
                 h: (r.bottom - r.top).into(),
                 scale: f64::from(dx) / 96.0,
                 density: 1.0,
-                covered: false,
             };
             let first = if info.dwFlags & MONITORINFOF_PRIMARY != 0 { 0 } else { screens.len() };
             screens.insert(first, screen);
@@ -654,81 +716,11 @@ unsafe extern "system" fn collect(monitor: HMONITOR, _: HDC, _: *mut RECT, list:
     }
 }
 
-fn rectangle(r: &RECT) -> Screen {
-    Screen {
-        x: r.left.into(),
-        y: r.top.into(),
-        w: (r.right - r.left).into(),
-        h: (r.bottom - r.top).into(),
-        scale: 1.0,
-        density: 1.0,
-        covered: false,
-    }
-}
-
-fn fills(window: &Screen, screen: &Screen) -> bool {
-    window.x <= screen.x
-        && window.y <= screen.y
-        && window.x + window.w >= screen.x + screen.w
-        && window.y + window.h >= screen.y + screen.h
-}
-
-struct Fronts<'a> {
-    screens: &'a mut Vec<Screen>,
-    settled: Vec<bool>,
-}
-
-unsafe extern "system" fn inspect(window: HWND, fronts: LPARAM) -> BOOL {
-    unsafe {
-        let fronts = &mut *(fronts as *mut Fronts);
-        let extra = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32;
-        let passive = extra & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) != 0;
-        if passive || IsWindowVisible(window) == 0 || IsIconic(window) != 0 {
-            return 1;
-        }
-        let mut cloaked = 0u32;
-        DwmGetWindowAttribute(window, DWMWA_CLOAKED as u32, (&raw mut cloaked).cast(), 4);
-        let mut r: RECT = zeroed();
-        if cloaked != 0 || GetWindowRect(window, &mut r) == 0 {
-            return 1;
-        }
-        let mut name = [0u16; 32];
-        let letters = GetClassNameW(window, name.as_mut_ptr(), name.len() as i32).max(0) as usize;
-        let name = String::from_utf16_lossy(&name[..letters]);
-        let desktop = name == "Progman" || name == "WorkerW";
-        let framed = GetWindowLongPtrW(window, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION;
-        let area = rectangle(&r);
-        for (screen, settled) in fronts.screens.iter_mut().zip(&mut fronts.settled) {
-            let (x, y) = screen.middle();
-            if !*settled && area.contains(x, y) {
-                *settled = true;
-                screen.covered = !desktop && !framed && fills(&area, screen);
-            }
-        }
-        fronts.settled.iter().any(|s| !s).into()
-    }
-}
-
 impl Stage for Windows {
     fn desk(&mut self) -> Desk {
         let mut screens: Vec<Screen> = Vec::new();
         unsafe {
             EnumDisplayMonitors(null_mut(), null(), Some(collect), &raw mut screens as LPARAM);
-            let mut fronts = Fronts { settled: vec![false; screens.len()], screens: &mut screens };
-            EnumWindows(Some(inspect), &raw mut fronts as LPARAM);
-            let mut state = 0;
-            self.busy =
-                SHQueryUserNotificationState(&mut state) == S_OK && state == QUNS_RUNNING_D3D_FULL_SCREEN;
-        }
-        self.fullscreen.clear();
-        if self.filmed {
-            let covered = screens.iter_mut().filter(|s| s.covered);
-            self.fullscreen.extend(covered.map(|s| {
-                s.covered = false;
-                Area::of(s)
-            }));
-        } else if self.busy {
-            self.hide();
         }
         Desk::new(screens)
     }
@@ -758,9 +750,6 @@ impl Stage for Windows {
     }
 
     fn show(&mut self, f: &Frame) -> Result<(), Failure> {
-        if self.busy && !self.filmed {
-            return Ok(());
-        }
         let pet = Area::at(f.left, f.top, f.canvas.width as i32, f.canvas.height as i32);
         let page = if self.filmed { Area::of(&f.screen) } else { pet };
         let (w, h) = page.size();
@@ -799,7 +788,7 @@ impl Stage for Windows {
             self.frames = 0;
             self.listen_to_wheel(true);
         }
-        self.stack(&f.screen);
+        self.stack();
         Ok(())
     }
 
@@ -866,6 +855,69 @@ impl Stage for Windows {
             PlaySoundW(self.sound.as_ptr().cast(), null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
         }
     }
+
+    fn show_yard(
+        &mut self,
+        pixels: &[u32],
+        width: usize,
+        height: usize,
+        left: i32,
+        top: i32,
+    ) -> Result<(), Failure> {
+        let size = (width as i32, height as i32);
+        if self.yard_size != size {
+            let (bitmap, bits) = picture(size)?;
+            unsafe {
+                SelectObject(self.yard_dc, bitmap);
+                if !self.yard_bitmap.is_null() {
+                    DeleteObject(self.yard_bitmap);
+                }
+            }
+            self.yard_bitmap = bitmap;
+            self.yard_bits = bits;
+            self.yard_size = size;
+        }
+        let dest = unsafe { std::slice::from_raw_parts_mut(self.yard_bits, width * height) };
+        for (to, from) in dest.iter_mut().zip(pixels) {
+            *to = bgra(*from);
+        }
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        let at = POINT { x: left, y: top };
+        let from = POINT { x: 0, y: 0 };
+        let extent = SIZE { cx: size.0, cy: size.1 };
+        let update = UPDATELAYEREDWINDOWINFO {
+            cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
+            hdcDst: null_mut(),
+            pptDst: &at,
+            psize: &extent,
+            hdcSrc: self.yard_dc,
+            pptSrc: &from,
+            crKey: 0,
+            pblend: &blend,
+            dwFlags: ULW_ALPHA,
+            prcDirty: null(),
+        };
+        unsafe {
+            UpdateLayeredWindowIndirect(self.yard, &update);
+            if !self.yard_shown {
+                ShowWindow(self.yard, SW_SHOWNOACTIVATE);
+                self.yard_shown = true;
+            }
+        }
+        Ok(())
+    }
+
+    fn hide_yard(&mut self) {
+        if self.yard_shown {
+            unsafe { ShowWindow(self.yard, SW_HIDE) };
+            self.yard_shown = false;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -879,23 +931,6 @@ mod tests {
         record.data.mouse.Anonymous.Anonymous.usButtonFlags = flags as u16;
         record.data.mouse.Anonymous.Anonymous.usButtonData = data as u16;
         record
-    }
-
-    #[test]
-    fn the_store_package_declares_the_startup_task_that_the_program_asks_for() {
-        let manifest = include_str!("../../../../assets/store/AppxManifest.xml");
-        assert!(manifest.contains(&format!("TaskId=\"{STARTUP_TASK}\"")));
-    }
-
-    #[test]
-    fn a_program_outside_a_package_is_not_from_the_store() {
-        assert!(!from_store());
-    }
-
-    #[test]
-    fn checksums_are_sha256() {
-        let sum = sha256(b"abc").unwrap().map(|b| format!("{b:02x}")).concat();
-        assert_eq!(sum, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 
     #[test]
@@ -921,6 +956,31 @@ mod tests {
     fn a_moving_mouse_never_wakes_the_program() {
         assert_eq!(ALL_BUT_RAW_INPUT & QS_RAWINPUT, 0);
         assert_eq!(ALL_BUT_RAW_INPUT | QS_RAWINPUT, QS_ALLINPUT);
+    }
+
+    #[test]
+    fn the_windows_build_does_not_replace_the_system_cursor() {
+        let src = include_str!("windows.rs");
+        assert!(!src.contains(concat!("SetSystem", "Cursor(")));
+        assert!(!src.contains(concat!("SPI_SET", "CURSORS")));
+    }
+
+    #[test]
+    fn a_packaged_copy_uses_the_startup_task_and_not_the_run_key() {
+        let src = include_str!("windows.rs");
+        assert!(src.contains("IdlePetsStartup"));
+        assert!(src.contains("GetCurrentPackageFullName"));
+        assert!(src.contains("SHGetKnownFolderPath"));
+        let packaged = src
+            .split("pub fn autostart_enabled")
+            .nth(1)
+            .unwrap()
+            .split("fn registry_enabled")
+            .next()
+            .unwrap();
+        assert!(packaged.contains("startup_enabled"));
+        assert!(packaged.contains("startup_set"));
+        assert!(!packaged.contains("RegSetKeyValueW"));
     }
 
     #[test]
@@ -961,15 +1021,6 @@ mod tests {
         let spot = Area::at(0, 0, 2, 2);
         let (new, dirty) = Page { pixels: &mut pixels, size: (2, 2) }.redraw(None, spot, &[1, 2, 3, 4]);
         assert_eq!((new, dirty, pixels), (spot, spot, [1, 2, 3, 4].map(bgra)));
-    }
-
-    #[test]
-    fn a_window_must_reach_every_edge_to_fill_a_screen() {
-        let area = |left, top, right, bottom| rectangle(&RECT { left, top, right, bottom });
-        let screen = area(1920, 0, 3840, 1080);
-        assert!(fills(&area(1920, 0, 3840, 1080), &screen));
-        assert!(!fills(&area(1920, 0, 3840, 1032), &screen));
-        assert!(!fills(&area(0, 0, 1920, 1080), &screen));
     }
 
     #[test]

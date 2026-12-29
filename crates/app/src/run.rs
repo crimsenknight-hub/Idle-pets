@@ -1,17 +1,21 @@
 use crate::desk::Desk;
-use crate::link::{self, Link, Status, Wish};
+use crate::fetch::Fetch;
+use crate::link::{Link, Status, Wish};
 use crate::menu::{self, Order};
-use crate::news::{self, News, Update, Wanted};
+use crate::news::News;
+use crate::play::{self, Play};
 use crate::settings::{Settings, folder};
 use crate::stage::{Failure, Frame, Stage};
 use crate::{autostart, pointer};
-use pitterpat_core::cursor::Cursor;
 use pitterpat_core::glam::{Vec2, vec2};
 use pitterpat_core::look::Look;
-use pitterpat_core::pet::{Input, Pet, Temper};
+use pitterpat_core::moves::Mood;
+use pitterpat_core::pet::{House, Input, Pet, Temper};
 use pitterpat_core::raster::{Canvas, ground_to_screen, screen_to_ground};
 use pitterpat_core::rig::Pose;
 use pitterpat_core::voice;
+use pitterpat_core::wardrobe::Outfit;
+use pitterpat_core::yard::{self, Layer, Toy};
 use std::time::{Duration, Instant};
 
 const ICON: usize = 32;
@@ -40,9 +44,7 @@ pub enum Ending {
 pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
     let mut settings = Settings::load();
     let _guard = Borrowed;
-    if settings.cursor.is_some() {
-        point(settings.cursor);
-    }
+    let _ = pointer::recover(None);
     let mut seen = Settings::changed_at();
     let _ = asked_with(quit_file());
     let _ = asked_with(settings_file());
@@ -50,20 +52,29 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(1, |d| d.subsec_nanos() | 1);
     let mut pet = hatch(&settings, seed);
-    let mut news = News::new();
+    if settings.paused {
+        pet.hide();
+        pet.tuck_away();
+    }
+    let news = News::new();
+    let mut link: Option<Link> = None;
     let mut canvas = Canvas::default();
     stage.film(settings.obs);
     let mut desk = stage.desk();
     let mut at = start(&desk, stage.pointer());
-    let mut link = Link::resume(status(&settings, &news));
-    refresh_tray(stage, &settings, &news);
+    refresh_tray(stage, &settings);
     let mut last = Instant::now();
     let mut next = last;
     let mut chores = last;
     let ask_at = last + GOOD_MANNERS;
     let mut shown: Option<Picture> = None;
+    let mut prints: Vec<(f64, f64, u8)> = Vec::new();
+    let mut planted = [false; 4];
+    let mut play = Play::new(seed);
+    let mut fetch = Fetch::new();
 
     loop {
+        let placing_before = settings.placing;
         let now = Instant::now();
         if next > now {
             stage.wait(next - now)?;
@@ -86,7 +97,6 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 Order::Wear(look) => fresh.look = look,
                 Order::Point(cursor) => fresh.cursor = cursor,
                 Order::Follow(speed) => fresh.speed = speed,
-                Order::Steady(on) => fresh.steady = on,
                 Order::Sound(on) => fresh.sound = on,
                 Order::Pause(on) => fresh.paused = on,
                 Order::Film(on) => fresh.obs = on,
@@ -98,46 +108,78 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 }
                 Order::Perform(mood) if !pet.hidden() => pet.start(mood),
                 Order::Perform(_) => {}
-                Order::CheckForUpdates(on) => fresh.updates = on,
-                Order::Found(version) => {
-                    changed |= news.found(version);
-                    let wanted = news.wanted();
-                    if wanted == Wanted::Offer && fresh.offered < version {
-                        news.offer(version);
+                Order::Nap(after) => fresh.nap_after = after,
+                Order::Frames(fps) => fresh.max_fps = fps,
+                Order::Settings => link = open_settings(status(&fresh), None),
+                Order::Rename => link = open_settings(status(&fresh), Some("name")),
+                Order::Restart => {
+                    if let Err(e) = fresh.save() {
+                        eprintln!("pitterpat: could not save settings: {e}");
                     }
-                    fresh.offered = fresh.offered.max(version);
-                    if wanted == Wanted::Install {
-                        install(&mut news, link.as_ref());
+                    let _ = pointer::take_off();
+                    stage.hide_yard();
+                    stage.hide();
+                    return Ok(Ending::Restart);
+                }
+                Order::Quit => {
+                    if let Err(e) = fresh.save() {
+                        eprintln!("pitterpat: could not save settings: {e}");
+                    }
+                    let _ = pointer::take_off();
+                    stage.hide_yard();
+                    stage.hide();
+                    return Ok(Ending::Quit);
+                }
+                Order::Place(what) => {
+                    if what == 4 {
+                        fresh.roam = true;
+                    } else if what == 0 {
+                        fresh.roam = false;
+                        if fresh.home.is_none() {
+                            fresh.placing = 1;
+                        }
+                    } else {
+                        fresh.placing = what;
+                        fresh.roam = false;
                     }
                 }
-                Order::NothingNewer { reached } => {
-                    news.nothing_newer(reached);
-                    changed |= link.is_some();
+                Order::Care(tool) => fresh.tool = tool,
+                Order::Bathe => {
+                    pet.bathe();
+                    fresh.needs = pet.needs;
                 }
-                Order::LookForUpdate => {
-                    news.look_for(Wanted::Show, now);
-                    changed = true;
+                Order::Plaything(toy) => fresh.toy = toy,
+                Order::ToySize(size) => fresh.toy_size = size,
+                Order::Bell(on) => fresh.bell = on,
+                Order::WearSlot(slot, design) => {
+                    if fresh.hoard.unlocked(fresh.gacha, fresh.look.species.id(), slot, design) {
+                        fresh.outfit.set(slot, design);
+                    }
                 }
-                Order::Update => {
-                    install(&mut news, link.as_ref());
-                    changed = true;
+                Order::RandomOutfit => {
+                    let seed = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(1, |d| d.subsec_nanos() | 1);
+                    fresh.outfit = pitterpat_core::gacha::random_outfit(
+                        &fresh.hoard,
+                        fresh.gacha,
+                        fresh.look.species.id(),
+                        seed,
+                    );
                 }
-                Order::UpdateNow => {
-                    news.install_newest(now);
-                    keep_link(&news, link.as_ref());
-                    changed = true;
+                Order::RemoveAll => {
+                    fresh.outfit = Outfit::NONE;
+                    fresh.look.accessory = pitterpat_core::wear::Accessory::None;
                 }
-                Order::UpdateFailed => {
-                    news.failed();
-                    link::forget_the_update();
-                    changed = true;
-                }
-                Order::Settings => link = open_settings(status(&fresh, &news)),
-                Order::Restart => return Ok(Ending::Restart),
-                Order::Quit => return Ok(Ending::Quit),
+                Order::Prints(on) => fresh.prints = on,
+                Order::HomeStyle(style) => fresh.home_style = style,
+                Order::Gacha(on) => fresh.gacha = on,
+                Order::Pull => play.ask_chest(&mut fresh, at),
+                Order::Starter => link = open_settings(status(&fresh), Some("starter")),
             }
         }
         if fresh != settings {
+            fresh.settle_wardrobe();
             if let Err(e) = fresh.save() {
                 eprintln!("pitterpat: could not save settings: {e}");
             }
@@ -148,25 +190,20 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         if now >= chores {
             chores = now + Duration::from_secs(1);
             if asked_with(quit_file()) {
+                let _ = pointer::take_off();
+                stage.hide_yard();
+                stage.hide();
                 return Ok(Ending::Quit);
             }
             if asked_with(settings_file()) {
-                link = open_settings(status(&fresh, &news));
+                link = open_settings(status(&fresh), None);
             }
             if link.as_ref().is_some_and(Link::idle) {
                 link = None;
             }
-            let stamp = Settings::changed_at();
-            if stamp != seen {
-                seen = stamp;
-                fresh = Settings::load();
-            }
-            if !settings.paused {
-                desk = stage.desk();
-            }
-            if settings.updates {
-                news.look(now);
-            }
+            fresh = Settings::settle(fresh, &mut seen);
+            desk = stage.desk();
+            pointer::hold(fresh.cursor);
             if !settings.asked_to_start && now >= ask_at {
                 fresh.asked_to_start = true;
                 if !autostart::enabled() {
@@ -178,56 +215,179 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 seen = Settings::changed_at();
             }
         }
+        if fresh.look.species != settings.look.species {
+            remember_outfit(&mut fresh, settings.look.species.id(), settings.outfit);
+            fresh.remember_name(settings.look.species.id(), &settings.name);
+            fresh.outfit = outfit_for(&fresh, fresh.look.species.id());
+            fresh.name = fresh.name_for(fresh.look.species.id());
+            fresh.settle_wardrobe();
+        } else {
+            let id = fresh.look.species.id();
+            let outfit = fresh.outfit;
+            remember_outfit(&mut fresh, id, outfit);
+            let name = fresh.name.clone();
+            fresh.remember_name(id, &name);
+        }
         if fresh != settings {
-            adopt(&mut pet, &settings, &fresh, seed);
-            if settings.cursor != fresh.cursor {
-                point(fresh.cursor);
+            if settings.look.species != fresh.look.species {
+                prints.clear();
+                planted = [false; 4];
             }
+            adopt(&mut pet, &settings, &fresh, seed);
             if settings.obs != fresh.obs {
                 stage.film(fresh.obs);
                 desk = stage.desk();
+                shown = None;
+            }
+            if settings.outfit != fresh.outfit
+                || settings.name != fresh.name
+                || settings.see_through != fresh.see_through
+            {
                 shown = None;
             }
             settings = fresh;
             changed = true;
         }
         if changed {
-            refresh_tray(stage, &settings, &news);
-            if let Some(l) = &link {
-                l.tell(status(&settings, &news));
+            refresh_tray(stage, &settings);
+            if let Some(open) = &link {
+                open.tell(status(&settings));
             }
         }
 
         let elapsed = (now - last).as_secs_f32();
         last = now;
         let pointer = stage.pointer();
-        let goal = pointer.filter(|p| !desk.covered(*p));
+        let goal = pointer;
         at = desk.settle(at.0, at.1);
-        if pet.hidden()
-            && desk.covered(at)
-            && let Some(p) = goal
-        {
-            at = beside(&desk, p);
-        }
         let Some(screen) = desk.at(at.0, at.1).map(|i| desk.screens[i]) else {
             next = now + HIDDEN_POLL;
             continue;
         };
         let reach = settings.look.pixels_per_unit() as f64 * screen.scale;
-        if settings.paused || screen.covered {
+        if settings.paused {
             pet.hide();
+            stage.hide_yard();
         } else {
             pet.emerge();
         }
         let toward = goal
             .map(|p| screen_to_ground(vec2(((p.0 - at.0) / reach) as f32, ((p.1 - at.1) / reach) as f32)));
-        let felt =
-            Input { pointer: toward, clicked: stage.clicked(), held: stage.held(), scroll: stage.scrolled() };
+        let clicked = stage.clicked();
+        let held = stage.held();
+        let loot_click = play.blocks_click(&settings, pointer) || fetch.blocks_click(&settings, pointer);
+        let mut kept = settings.clone();
+        if settings.placing != 0
+            && placing_before == settings.placing
+            && clicked
+            && let Some(p) = pointer
+        {
+            match settings.placing {
+                1 => kept.home = Some(p),
+                2 => kept.food = Some(p),
+                3 => kept.water = Some(p),
+                4 => kept.toy_box_at = Some(p),
+                _ => {}
+            }
+            kept.placing = 0;
+        }
+        if let Some(p) = pointer {
+            let near = |spot: Option<(f64, f64)>| spot.is_some_and(|s| (s.0 - p.0).hypot(s.1 - p.1) < 36.0);
+            if held && near(settings.home) {
+                kept.home = Some(p);
+            } else if held && near(settings.food) {
+                kept.food = Some(p);
+            } else if held && near(settings.water) {
+                kept.water = Some(p);
+            }
+            if clicked && near(settings.food) {
+                kept.food_fill = 1.0;
+            }
+            if clicked && near(settings.water) {
+                kept.water_fill = 1.0;
+            }
+        }
+        let local = |spot: Option<(f64, f64)>| {
+            spot.map(|p| screen_to_ground(vec2(((p.0 - at.0) / reach) as f32, ((p.1 - at.1) / reach) as f32)))
+        };
+        if kept.home.is_none()
+            && let Some(home_screen) =
+                desk.at(0.0, 0.0).map(|i| desk.screens[i]).or_else(|| desk.screens.first().copied())
+        {
+            kept.home = Some((home_screen.x + home_screen.w * 0.5, home_screen.y + home_screen.h * 0.72));
+            kept.food = kept
+                .food
+                .or(Some((home_screen.x + home_screen.w * 0.42, home_screen.y + home_screen.h * 0.78)));
+            kept.water = kept
+                .water
+                .or(Some((home_screen.x + home_screen.w * 0.58, home_screen.y + home_screen.h * 0.78)));
+        }
+        pet.host(House {
+            live: kept.home.is_some() && !kept.roam,
+            home: local(kept.home),
+            home_style: kept.home_style,
+            food: local(kept.food),
+            water: local(kept.water),
+            food_fill: kept.food_fill,
+            water_fill: kept.water_fill,
+            hour: hour_now(),
+            tool: kept.tool,
+            toy: kept.toy,
+            toy_size: kept.toy_size,
+        });
+        pet.outfit = kept.outfit;
+        pet.called = kept.name.clone();
+        pet.needs = kept.needs;
+        let on_pet = toward.is_some_and(|p| p.length() < 0.8);
+        if clicked && !loot_click {
+            pet.note_click(on_pet);
+        }
+        let bounds = desk.at(at.0, at.1).map(|i| {
+            let s = desk.screens[i];
+            (s.x, s.y, s.w, s.h)
+        });
+        fetch.tick(&mut kept, &mut pet, at, pointer, held, elapsed, reach, bounds);
+        if !fetch.busy() {
+            play.tick(play::Tick {
+                settings: &mut kept,
+                pet: &mut pet,
+                pet_at: at,
+                pointer,
+                clicked,
+                elapsed,
+                reach,
+            });
+        }
+        let felt = Input { pointer: toward, clicked: clicked && !loot_click, held, scroll: stage.scrolled() };
         let travel = pet.update(elapsed, felt);
+        kept.needs = pet.needs;
+        kept.food_fill = pet.house.food_fill;
+        kept.water_fill = pet.house.water_fill;
+        kept.play = settings.play + elapsed.max(0.0);
+        let moved = kept.home != settings.home
+            || kept.food != settings.food
+            || kept.water != settings.water
+            || kept.placing != settings.placing
+            || kept.food_fill != settings.food_fill
+            || kept.water_fill != settings.water_fill
+            || play.dirty()
+            || kept.hoard != settings.hoard
+            || kept.gacha != settings.gacha
+            || kept.toy_box != settings.toy_box
+            || kept.toy_box_at != settings.toy_box_at
+            || kept.outfit != settings.outfit;
+        settings = kept;
+        if moved {
+            if let Err(e) = settings.save() {
+                eprintln!("pitterpat: could not save settings: {e}");
+            }
+            seen = Settings::changed_at();
+        }
         let step: Vec2 = ground_to_screen(travel.extend(0.0));
         if travel != Vec2::ZERO {
             let wanted = (at.0 + step.x as f64 * reach, at.1 + step.y as f64 * reach);
-            at = desk.walk(at, (step.x as f64 * reach, step.y as f64 * reach), goal);
+            let walk_goal = if pet.walking_to_bed() { settings.home.or(goal) } else { goal };
+            at = desk.walk(at, (step.x as f64 * reach, step.y as f64 * reach), walk_goal);
             let short = vec2(((at.0 - wanted.0) / reach) as f32, ((at.1 - wanted.1) / reach) as f32);
             pet.nudge(screen_to_ground(short));
         }
@@ -243,6 +403,8 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             let heard = pet.sounds().next();
             if let Some(s) = heard {
                 stage.sound(voice::wav(&voice::speak(pet.species, s)));
+            } else if settings.bell && settings.toy == Toy::Bell && clicked {
+                stage.sound(voice::wav(&voice::chime()));
             }
         } else {
             pet.sounds();
@@ -250,8 +412,15 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
 
         let scale = (reach * screen.density) as f32;
         canvas.fit(scale);
-        let left = at.0 - canvas.anchor.x as f64 / screen.density;
-        let top = at.1 - canvas.anchor.y as f64 / screen.density;
+        let mut draw_at = at;
+        let home_scale = pitterpat_core::homes::scale_for(scale / screen.density as f32);
+        let near_bed =
+            settings.home.is_some_and(|home| (home.0 - at.0).hypot(home.1 - at.1) < 56.0 * home_scale as f64);
+        if pet.mood() == Some(Mood::Nap) && near_bed {
+            draw_at.1 -= (pitterpat_core::homes::rest_lift(settings.home_style) * home_scale) as f64;
+        }
+        let left = draw_at.0 - canvas.anchor.x as f64 / screen.density;
+        let top = draw_at.1 - canvas.anchor.y as f64 / screen.density;
         canvas.nudge = vec2(
             ((left - left.floor()) * screen.density) as f32,
             ((top - top.floor()) * screen.density) as f32,
@@ -259,21 +428,70 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         let picture = Picture {
             pose: pet.pose(),
             look: settings.look,
+            outfit: settings.outfit,
+            name: settings.name.clone(),
             left,
             top,
             scale,
             puffs: pet.has_puffs(),
             second: chores,
         };
-        if shown.as_ref().is_none_or(|s| picture.differs(s)) {
+        if shown.as_ref().is_none_or(|s| picture.differs(s)) || (pet.mood() == Some(Mood::Nap) && near_bed) {
             pet.draw(&mut canvas, scale, settings.look.outline, true);
-            stage.show(&Frame {
+            if pet.mood() == Some(Mood::Nap)
+                && let Some(home) = settings.home
+                && near_bed
+            {
+                let lip = vec2(
+                    canvas.anchor.x + ((home.0 - draw_at.0) * screen.density) as f32,
+                    canvas.anchor.y + ((home.1 - draw_at.1) * screen.density) as f32,
+                );
+                pitterpat_core::homes::cover_pet(
+                    &mut canvas.pixels,
+                    canvas.width,
+                    canvas.height,
+                    lip,
+                    home_scale * screen.density as f32,
+                    settings.home_style,
+                );
+            }
+            let kept = canvas.pixels.clone();
+            see_through(&mut canvas.pixels, settings.see_through);
+            let shown_ok = stage.show(&Frame {
                 canvas: &canvas,
                 left: left.floor() as i32,
                 top: top.floor() as i32,
                 screen,
-            })?;
+            });
+            canvas.pixels = kept;
+            shown_ok?;
             shown = Some(picture);
+        }
+        if settings.prints
+            && let Some(kind) = settings.look.species.tracks()
+            && !settings.paused
+        {
+            let pose = pet.pose();
+            for (leg, foot) in pose.feet.iter().enumerate() {
+                let down = foot.z <= 0.045;
+                if down && !planted[leg] {
+                    let screen = ground_to_screen(*foot);
+                    prints.push((at.0 + screen.x as f64 * reach, at.1 + screen.y as f64 * reach, kind));
+                    if prints.len() > 6 {
+                        prints.remove(0);
+                    }
+                }
+                planted[leg] = down;
+            }
+        } else if settings.paused || !settings.prints {
+            prints.clear();
+            planted = [false; 4];
+        }
+        if settings.paused {
+            stage.hide_yard();
+        } else {
+            show_yard(stage, &settings, &pet, pointer, at, &prints, &play, &fetch)?;
+            play.saved();
         }
         let pace = Duration::from_secs_f32(1.0 / pet.wanted_fps().min(settings.max_fps));
         next = (next + pace).max(now);
@@ -288,15 +506,11 @@ impl Drop for Borrowed {
     }
 }
 
-fn point(cursor: Option<Cursor>) {
-    if let Err(e) = cursor.map_or_else(pointer::forget, pointer::put_on) {
-        eprintln!("pitterpat: {e}");
-    }
-}
-
 struct Picture {
     pose: Pose,
     look: Look,
+    outfit: pitterpat_core::wardrobe::Outfit,
+    name: String,
     left: f64,
     top: f64,
     scale: f32,
@@ -308,7 +522,9 @@ impl Picture {
     fn differs(&self, from: &Picture) -> bool {
         self.puffs
             || from.puffs
-            || (self.look, self.scale, self.second) != (from.look, from.scale, from.second)
+            || (self.look, self.outfit, self.scale, self.second)
+                != (from.look, from.outfit, from.scale, from.second)
+            || self.name != from.name
             || (self.left - from.left).abs() + (self.top - from.top).abs() > 0.1
             || self.pose.apart(&from.pose) * self.scale > VISIBLE_PIXELS
     }
@@ -317,20 +533,138 @@ impl Picture {
 fn hatch(s: &Settings, seed: u32) -> Pet {
     let mut pet = Pet::new(s.look.species, s.look.coat, s.look.accessory, seed);
     pet.temper = temper(s);
+    pet.outfit = s.outfit;
+    pet.needs = s.needs;
+    pet.called = s.name.clone();
+    pet.dress(s.look.coat, s.look.accessory);
     pet.tuck_away();
     pet
 }
 
+fn hour_now() -> f32 {
+    crate::clock::hour()
+}
+
+fn remember_outfit(settings: &mut Settings, id: &str, outfit: pitterpat_core::wardrobe::Outfit) {
+    if let Some(slot) = settings.outfits.iter_mut().find(|(who, _)| who == id) {
+        slot.1 = outfit;
+    } else {
+        settings.outfits.push((id.to_string(), outfit));
+    }
+}
+
+fn outfit_for(settings: &Settings, id: &str) -> pitterpat_core::wardrobe::Outfit {
+    settings.outfits.iter().find(|(who, _)| who == id).map(|(_, outfit)| *outfit).unwrap_or_default()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn show_yard(
+    stage: &mut dyn Stage,
+    settings: &Settings,
+    pet: &Pet,
+    pointer: Option<(f64, f64)>,
+    pet_at: (f64, f64),
+    prints: &[(f64, f64, u8)],
+    play: &Play,
+    fetch: &Fetch,
+) -> Result<(), Failure> {
+    let mut spots = Vec::new();
+    spots.push(pet_at);
+    spots.extend(settings.home);
+    spots.extend(settings.food);
+    spots.extend(settings.water);
+    spots.extend(prints.iter().map(|p| (p.0, p.1)));
+    spots.extend(play.spots(settings, pet_at));
+    spots.extend(fetch.spots(settings, pet_at));
+    if settings.toy != Toy::None {
+        spots.extend(pointer);
+    }
+    if spots.is_empty() {
+        stage.hide_yard();
+        return Ok(());
+    }
+    let (left, top, width, height) = yard_layout(&spots);
+    let mut layer = Layer::new(width, height);
+    let at = |p: (f64, f64)| vec2((p.0 - left) as f32, (p.1 - top) as f32);
+    for (i, print) in prints.iter().enumerate() {
+        let fade = (i + 1) as f32 / prints.len().max(1) as f32;
+        yard::track(&mut layer, at((print.0, print.1)), 1.0, fade, print.2);
+    }
+    if let Some(home) = settings.home {
+        let home_scale = pitterpat_core::homes::scale_for(settings.look.pixels_per_unit());
+        yard::home(&mut layer, at(home), home_scale, settings.home_style);
+    }
+    if let Some(food) = settings.food {
+        yard::bowl(&mut layer, at(food), 1.0, settings.food_fill, false);
+    }
+    if let Some(water) = settings.water {
+        yard::bowl(&mut layer, at(water), 1.0, settings.water_fill, true);
+    }
+    if let Some(cursor) = pointer
+        && settings.toy != Toy::None
+    {
+        yard::toy(&mut layer, at(cursor) + vec2(18.0, 16.0), 1.0, settings.toy, settings.toy_size);
+    }
+    if !settings.name.is_empty() {
+        yard::plate(
+            &mut layer,
+            at(pet_at) + vec2(0.0, 36.0),
+            1.0,
+            yard::Plate {
+                name: &settings.name,
+                design: 0,
+                border: settings.outfit.border,
+                ink: settings.name_ink,
+                back: settings.name_back,
+                edge: settings.name_edge,
+            },
+        );
+    }
+    if let Some(mark) = pet.emote() {
+        yard::emote(&mut layer, at(pet_at) + vec2(16.0, -36.0), 1.0, mark);
+    }
+    play.draw(&mut layer, settings, pet_at, (left, top));
+    fetch.draw(&mut layer, settings, (left, top));
+    see_through(&mut layer.pixels, settings.see_through);
+    stage.show_yard(&layer.pixels, layer.width, layer.height, left as i32, top as i32)
+}
+
+fn see_through(pixels: &mut [u32], percent: f32) {
+    let keep = ((100.0 - percent.clamp(0.0, 80.0)) * 2.55).round() as u32;
+    if keep >= 255 {
+        return;
+    }
+    for pixel in pixels {
+        let scale = |shift: u32| (((*pixel >> shift) & 255) * keep / 255) << shift;
+        *pixel = scale(0) | scale(8) | scale(16) | scale(24);
+    }
+}
+
+fn yard_layout(spots: &[(f64, f64)]) -> (f64, f64, usize, usize) {
+    let pad = 640.0;
+    let left = (spots.iter().map(|p| p.0).fold(f64::MAX, f64::min) - pad).floor();
+    let top = (spots.iter().map(|p| p.1).fold(f64::MAX, f64::min) - pad).floor();
+    let right = spots.iter().map(|p| p.0).fold(f64::MIN, f64::max) + pad;
+    let bottom = spots.iter().map(|p| p.1).fold(f64::MIN, f64::max) + pad;
+    let width = (right - left).ceil().max(8.0) as usize;
+    let height = (bottom - top).ceil().max(8.0) as usize;
+    (left, top, width, height)
+}
+
 fn temper(s: &Settings) -> Temper {
-    Temper { speed: s.speed, nap_after: s.nap_after, steady: s.steady }
+    Temper { speed: s.speed, nap_after: s.nap_after }
 }
 
 fn adopt(pet: &mut Pet, old: &Settings, new: &Settings, seed: u32) {
     if old.look.species != new.look.species {
         *pet = hatch(new, seed);
-    } else if (old.look.coat, old.look.accessory) != (new.look.coat, new.look.accessory) {
+    } else if (old.look.coat, old.look.accessory, old.outfit)
+        != (new.look.coat, new.look.accessory, new.outfit)
+    {
+        pet.outfit = new.outfit;
         pet.dress(new.look.coat, new.look.accessory);
     }
+    pet.called = new.name.clone();
     pet.temper = temper(new);
 }
 
@@ -347,22 +681,25 @@ fn start(desk: &Desk, pointer: Option<(f64, f64)>) -> (f64, f64) {
     }
 }
 
-fn status(s: &Settings, news: &News) -> Status {
-    Status {
-        settings: s.clone(),
-        starts: autostart::enabled(),
-        installed: news::installed_here(),
-        store: news::from_store(),
-        cursors: pointer::SUPPORTED,
-        update: news.update,
-        looked: news.looked,
-    }
+fn refresh_tray(stage: &mut dyn Stage, s: &Settings) {
+    stage.tray(menu::build(s), menu::icon(s.look, ICON), ICON);
 }
 
-fn open_settings(status: Status) -> Option<Link> {
+fn status(s: &Settings) -> Status {
+    Status { settings: s.clone(), starts: autostart::enabled(), cursors: pointer::SUPPORTED }
+}
+
+fn open_settings(status: Status, focus: Option<&str>) -> Option<Link> {
     match Link::open(status) {
         Ok(link) => {
-            news::open_page(link.page());
+            let mut page = link.page();
+            if let Some(focus) = focus {
+                page.push_str("&focus=");
+                page.push_str(focus);
+            }
+            if let Err(e) = crate::platform::browse(&page) {
+                eprintln!("pitterpat: could not open the settings page: {e}");
+            }
             Some(link)
         }
         Err(e) => {
@@ -372,19 +709,38 @@ fn open_settings(status: Status) -> Option<Link> {
     }
 }
 
-fn install(news: &mut News, link: Option<&Link>) {
-    news.install();
-    keep_link(news, link);
-}
-
-fn keep_link(news: &News, link: Option<&Link>) {
-    if let (Update::Working(_), Some(link)) = (news.update, link)
-        && let Err(e) = link.keep_for_after_the_update()
-    {
-        eprintln!("pitterpat: the settings page will not reconnect by itself: {e}");
+#[cfg(test)]
+mod tests {
+    fn yard_origin(spots: &[(f64, f64)]) -> (f64, f64) {
+        let (left, top, _, _) = super::yard_layout(spots);
+        (left, top)
     }
-}
 
-fn refresh_tray(stage: &mut dyn Stage, s: &Settings, news: &News) {
-    stage.tray(menu::build(s, news.update), menu::icon(s.look, ICON), ICON);
+    fn on_screen(spot: (f64, f64), origin: (f64, f64)) -> (f64, f64) {
+        let local = ((spot.0 - origin.0) as f32, (spot.1 - origin.1) as f32);
+        (origin.0 + local.0 as f64, origin.1 + local.1 as f64)
+    }
+
+    fn same(a: (f64, f64), b: (f64, f64)) -> bool {
+        (a.0 - b.0).abs() < 1e-4 && (a.1 - b.1).abs() < 1e-4
+    }
+
+    #[test]
+    fn home_and_bowls_keep_their_screen_place_while_the_pet_walks() {
+        let home = (412.37, 288.61);
+        let food = (380.2, 310.4);
+        let water = (444.8, 310.9);
+        let pets = [(100.1, 200.2), (250.7, 180.3), (412.0, 288.0), (500.9, 400.1), (-40.25, 90.8)];
+        for pet in pets {
+            let origin = yard_origin(&[pet, home, food, water]);
+            assert!(same(on_screen(home, origin), home));
+            assert!(same(on_screen(food, origin), food));
+            assert!(same(on_screen(water, origin), water));
+        }
+        let first = yard_origin(&[pets[0], home, food, water]);
+        let later = yard_origin(&[pets[3], home, food, water]);
+        assert!(same(on_screen(home, first), on_screen(home, later)));
+        assert!(same(on_screen(food, first), on_screen(food, later)));
+        assert!(same(on_screen(water, first), on_screen(water, later)));
+    }
 }

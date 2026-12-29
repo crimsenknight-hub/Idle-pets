@@ -17,7 +17,7 @@ pub struct Look {
 impl Default for Look {
     fn default() -> Self {
         Look {
-            species: Species::Cat,
+            species: Species::MaineCoon,
             coat: 0,
             accessory: Accessory::None,
             size: 96,
@@ -101,6 +101,7 @@ mod tests {
     fn short_codes_keep_the_defaults() {
         let look = Look::parse("fox.arctic").unwrap();
         assert_eq!((look.species, look.coat, look.size), (Species::Fox, 1, 96));
+        assert_eq!(Look::default().species, Species::MaineCoon);
     }
 
     #[test]

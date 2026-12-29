@@ -8,6 +8,7 @@ use pitterpat_core::moves::Mood;
 use pitterpat_core::pet::{Input, Pet};
 use pitterpat_core::policy::Policy;
 use pitterpat_core::raster::{Canvas, Outline};
+use pitterpat_core::wardrobe::Outfit as Worn;
 use pitterpat_core::wear::Accessory;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
@@ -22,7 +23,7 @@ const CELL_PIXELS: f32 = 9.0;
 const REMEMBERED: usize = 4;
 const AWAY: f32 = 1.4;
 
-type Outfit = (Species, usize, Accessory, u32);
+type Outfit = (Species, usize, Accessory, Worn, u32);
 
 struct Actor {
     id: u32,
@@ -70,14 +71,20 @@ impl Hand {
         match m.get(0).as_string()?.as_str() {
             "dress" => {
                 let look = Look::parse(&m.get(2).as_string()?).ok()?;
-                let model =
-                    self.model(look, (CELL_PIXELS / (number(m, 3) * self.pace.sharp)).clamp(FINEST, CELL));
+                let worn = Worn::parse(&m.get(6).as_string().unwrap_or_default());
+                let model = self.model(
+                    look,
+                    worn,
+                    (CELL_PIXELS / (number(m, 3) * self.pace.sharp)).clamp(FINEST, CELL),
+                );
                 let known = self.actors.iter_mut().find(|a| a.id == id);
                 if let Some(actor) = known.filter(|a| a.pet.species == look.species) {
+                    actor.pet.outfit = worn;
                     actor.pet.wear(model);
                     return None;
                 }
                 let mut pet = Pet::with_model(look.species, model, number(m, 4) as u32);
+                pet.outfit = worn;
                 if let Ok(gait) = m.get(5).dyn_into::<Uint8Array>() {
                     pet.race_with(Policy::decode(&gait.to_vec())?);
                     pet.set_off();
@@ -110,12 +117,12 @@ impl Hand {
         Some(())
     }
 
-    fn model(&mut self, look: Look, grain: f32) -> Arc<Model> {
-        let outfit = (look.species, look.coat, look.accessory, (grain * 1e4) as u32);
+    fn model(&mut self, look: Look, worn: Worn, grain: f32) -> Arc<Model> {
+        let outfit = (look.species, look.coat, look.accessory, worn, (grain * 1e4) as u32);
         if let Some((_, model)) = self.models.iter().find(|(o, _)| *o == outfit) {
             return model.clone();
         }
-        let model = Arc::new(Model::build_at(look.species, look.coat, look.accessory, grain));
+        let model = Arc::new(Model::dressed(look.species, look.coat, look.accessory, worn, grain));
         self.models.truncate(REMEMBERED - 1);
         self.models.insert(0, (outfit, model.clone()));
         model

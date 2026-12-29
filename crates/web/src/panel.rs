@@ -1,8 +1,11 @@
-use crate::app::{App, FRAMES, IDLE, NAPS, Outcome, Pairs, Reach, Step, news, status};
+use crate::app::{App, FRAMES, IDLE, NAPS, Pairs, Reach, news, status};
 use crate::page::{Shared, document, find, make, on, press, refresh, window};
 use pitterpat_core::cursor::Cursor;
-use pitterpat_core::link::{NOW, PACES, Version};
+use pitterpat_core::gacha::{self, Item};
+use pitterpat_core::link::{PACES, Version};
 use pitterpat_core::look::Look;
+use pitterpat_core::wardrobe::{Outfit, Slot};
+use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{Element, HtmlElement, RequestCache, RequestCredentials, RequestInit, Storage};
@@ -11,11 +14,9 @@ const KEPT: &str = "pitterpat-app";
 const KEPT_DIRECT: &str = "pitterpat-app-direct";
 const SETTLE: i32 = 900;
 const LONGEST_UPDATE: f64 = 90_000.0;
-const SWITCHES: [(&str, &str); 6] = [
-    ("steady", "Ignore dragging and scrolling"),
+const SWITCHES: [(&str, &str); 4] = [
     ("sound", "Sounds"),
-    ("paused", "Paused"),
-    ("updates", "Look for updates"),
+    ("paused", "Hide Me!"),
     ("starts", "Start with this computer"),
     ("obs", "OBS mode"),
 ];
@@ -23,14 +24,13 @@ const SWITCHES: [(&str, &str); 6] = [
 pub struct Panel {
     app: App,
     reach: Reach,
-    outcome: Outcome,
     refused: bool,
     changed: Pairs,
     look: Look,
     cursor: Option<Cursor>,
+    outfit: Outfit,
     turn: u32,
     watching: bool,
-    wants_update: bool,
     last_told: f64,
 }
 
@@ -51,25 +51,36 @@ impl Panel {
         }
         let look = Look::parse(app.get("look")).unwrap_or_default();
         let cursor = cursor_of(&app);
+        let outfit = Outfit::parse(app.get("outfit"));
         let mut panel = Panel {
             app,
             reach: Reach::Trying,
-            outcome: Outcome::Unknown,
             refused: false,
             changed: Pairs::default(),
             look,
             cursor,
+            outfit,
             turn: 0,
             watching: false,
-            wants_update: false,
             last_told: js_sys::Date::now(),
         };
         panel.keep();
+        if panel.app.get("focus") == "name" {
+            let field: web_sys::HtmlInputElement = find("pet-name");
+            let _ = field.focus();
+        }
+        if panel.app.get("focus") == "starter" {
+            find::<HtmlElement>("hoard").scroll_into_view();
+        }
         Some(panel)
     }
 
-    pub fn wears(&self) -> (Look, Option<Cursor>) {
-        (self.look, self.cursor)
+    pub fn wears(&self) -> (Look, Option<Cursor>, Outfit) {
+        (self.look, self.cursor, self.outfit)
+    }
+
+    pub fn app_name(&self) -> String {
+        self.app.get("name").to_string()
     }
 
     fn keep(&mut self) {
@@ -92,9 +103,8 @@ fn keep(key: &str, value: &str) {
     }
 }
 
-fn cursor_of(app: &App) -> Option<Cursor> {
-    let code = app.get("cursor");
-    Cursor::parse(code).ok().filter(|_| app.is_on("cursors") && !["", "off"].contains(&code))
+fn cursor_of(_: &App) -> Option<Cursor> {
+    None
 }
 
 pub fn open(page: &Shared) {
@@ -110,11 +120,10 @@ pub fn open(page: &Shared) {
     offer_numbers(page, "naps", "nap_after", &NAPS);
     offer_numbers(page, "frames", "max_fps", &FRAMES);
     offer_switches(page);
-    let p = page.clone();
-    on(&find::<HtmlElement>("step"), "click", move |_: web_sys::Event| {
-        let step = next_step(&p);
-        take(&p, step);
-    });
+    offer_wardrobe(page);
+    offer_hoard(page);
+    offer_pets(page);
+    offer_looks(page);
     let p = page.clone();
     on(&find::<HtmlElement>("retry"), "click", move |_: web_sys::Event| connect(&p));
     on(&find::<HtmlElement>("leave"), "click", move |_: web_sys::Event| {
@@ -148,6 +157,255 @@ fn offer_numbers(page: &Shared, row: &str, key: &'static str, options: &[(&'stat
         on(&button, "click", move |_: web_sys::Event| change(&page, key, value.to_string()));
         let _ = row.append_child(&button);
     }
+}
+
+fn offer_looks(page: &Shared) {
+    let slider: web_sys::HtmlInputElement = find("see-through");
+    let page_slide = page.clone();
+    on(&slider, "input", move |_: web_sys::Event| {
+        let value = find::<web_sys::HtmlInputElement>("see-through").value();
+        change(&page_slide, "see_through", value);
+    });
+    for (id, key) in [("name-ink", "name_ink"), ("name-back", "name_back"), ("name-edge", "name_edge")] {
+        let input: web_sys::HtmlInputElement = find(id);
+        let page = page.clone();
+        on(&input, "input", move |_: web_sys::Event| {
+            let value = find::<web_sys::HtmlInputElement>(id).value().trim_start_matches('#').to_string();
+            change(&page, key, value);
+        });
+    }
+    let reset: HtmlElement = find("name-reset");
+    let page_reset = page.clone();
+    on(&reset, "click", move |_: web_sys::Event| {
+        change(&page_reset, "name_ink", "default".into());
+        change(&page_reset, "name_back", "default".into());
+        change(&page_reset, "name_edge", "default".into());
+        refresh(&page_reset);
+    });
+}
+
+fn offer_pets(page: &Shared) {
+    let name: web_sys::HtmlInputElement = find("pet-name");
+    let page_name = page.clone();
+    on(&name, "input", move |_: web_sys::Event| {
+        let value =
+            find::<web_sys::HtmlInputElement>("pet-name").value().chars().take(20).collect::<String>();
+        change(&page_name, "name", value);
+        refresh(&page_name);
+    });
+    let care: Element = find("care");
+    for (label, tool) in [("Hands", "none"), ("Brush", "brush"), ("Treat", "treat")] {
+        let button: HtmlElement = make("button");
+        let _ = button.set_attribute("type", "button");
+        let _ = button.set_attribute("data-tool", tool);
+        button.set_text_content(Some(label));
+        let page = page.clone();
+        on(&button, "click", move |_: web_sys::Event| change(&page, "tool", tool.into()));
+        let _ = care.append_child(&button);
+    }
+    let bath: HtmlElement = make("button");
+    let _ = bath.set_attribute("type", "button");
+    let _ = bath.set_attribute("id", "bath");
+    bath.set_text_content(Some("Bath"));
+    let page_bath = page.clone();
+    on(&bath, "click", move |_: web_sys::Event| ask_for(&page_bath, "bath", "now"));
+    let _ = care.append_child(&bath);
+    let toys: Element = find("toys");
+    for toy in pitterpat_core::yard::Toy::ALL {
+        let button: HtmlElement = make("button");
+        let _ = button.set_attribute("type", "button");
+        let _ = button.set_attribute("data-toy", toy.id());
+        button.set_text_content(Some(if toy == pitterpat_core::yard::Toy::None {
+            "None"
+        } else {
+            match toy.id() {
+                "ball" => "Ball",
+                "bell" => "Bell",
+                "feather" => "Feather",
+                "laser" => "Laser",
+                "mouse" => "Mouse",
+                other => other,
+            }
+        }));
+        let page = page.clone();
+        on(&button, "click", move |_: web_sys::Event| change(&page, "toy", toy.id().into()));
+        let _ = toys.append_child(&button);
+    }
+    let sizes: Element = find("toy-size");
+    for (label, value) in [("Small", "0.7"), ("Medium", "1"), ("Large", "1.5")] {
+        let button: HtmlElement = make("button");
+        let _ = button.set_attribute("type", "button");
+        let _ = button.set_attribute("data-key", "toy_size");
+        let _ = button.set_attribute("data-value", value);
+        button.set_text_content(Some(label));
+        let page = page.clone();
+        on(&button, "click", move |_: web_sys::Event| change(&page, "toy_size", value.into()));
+        let _ = sizes.append_child(&button);
+    }
+    let row: Element = find("pet-switches");
+    for (key, label) in [("bell", "Bell sound"), ("prints", "Paw prints"), ("toy_box", "Toy box")] {
+        let button: HtmlElement = make("button");
+        let _ = button.set_attribute("type", "button");
+        let _ = button.set_attribute("role", "switch");
+        let _ = button.set_attribute("data-key", key);
+        button.set_text_content(Some(label));
+        let page = page.clone();
+        on(&button, "click", move |_: web_sys::Event| {
+            let on = !with(&page, |p| p.app.is_on(key)).unwrap_or(key == "prints" || key == "toy_box");
+            change(&page, key, on.to_string());
+        });
+        let _ = row.append_child(&button);
+    }
+    let random: HtmlElement = find("random-outfit");
+    let page_random = page.clone();
+    on(&random, "click", move |_: web_sys::Event| {
+        let seed = js_sys::Date::now() as u32 | 1;
+        let outfit = random_unlocked(&page_random, seed);
+        with(&page_random, |p| p.outfit = outfit);
+        change(&page_random, "outfit", outfit.code());
+        refresh(&page_random);
+    });
+    let clear: HtmlElement = find("remove-all");
+    let page_clear = page.clone();
+    on(&clear, "click", move |_: web_sys::Event| {
+        with(&page_clear, |p| {
+            p.outfit = Outfit::NONE;
+            p.look.accessory = pitterpat_core::wear::Accessory::None;
+        });
+        change(&page_clear, "outfit", Outfit::NONE.code());
+        let look = with(&page_clear, |p| p.look.code()).unwrap_or_default();
+        change(&page_clear, "look", look);
+        refresh(&page_clear);
+    });
+    let homes: Element = find("homes");
+    for (i, name) in pitterpat_core::wardrobe::HOMES.iter().enumerate() {
+        let button: HtmlElement = make("button");
+        let _ = button.set_attribute("type", "button");
+        let _ = button.set_attribute("data-home", &i.to_string());
+        button.set_text_content(Some(name));
+        let page = page.clone();
+        on(&button, "click", move |_: web_sys::Event| change(&page, "home_style", i.to_string()));
+        let _ = homes.append_child(&button);
+    }
+    let ways: Element = find("home-ways");
+    for (label, roam) in [("Stay home", "false"), ("Follow the cursor", "true")] {
+        let button: HtmlElement = make("button");
+        let _ = button.set_attribute("type", "button");
+        let _ = button.set_attribute("data-roam", roam);
+        button.set_text_content(Some(label));
+        let page = page.clone();
+        on(&button, "click", move |_: web_sys::Event| change(&page, "roam", roam.into()));
+        let _ = ways.append_child(&button);
+    }
+    let places: Element = find("places");
+    for (label, placing) in
+        [("Place bed", "1"), ("Place food bowl", "2"), ("Place water bowl", "3"), ("Place toy box", "4")]
+    {
+        let button: HtmlElement = make("button");
+        let _ = button.set_attribute("type", "button");
+        let _ = button.set_attribute("data-placing", placing);
+        button.set_text_content(Some(label));
+        let page = page.clone();
+        on(&button, "click", move |_: web_sys::Event| {
+            change(&page, "placing", placing.into());
+            change(&page, "roam", "false".into());
+        });
+        let _ = places.append_child(&button);
+    }
+}
+
+fn offer_wardrobe(page: &Shared) {
+    for slot in Slot::ALL {
+        let row: Element = find(slot.id());
+        let mut choices = vec![0];
+        choices.extend(1..=slot.most());
+        for design in choices {
+            let button: HtmlElement = make("button");
+            let _ = button.set_attribute("type", "button");
+            let _ = button.set_attribute("data-slot", slot.id());
+            let _ = button.set_attribute("data-design", &design.to_string());
+            let name = if design == 0 { "None" } else { Outfit::names(slot)[(design - 1) as usize] };
+            button.set_text_content(Some(name));
+            if design > 0 {
+                let item = Item { slot, design };
+                let _ = button.set_attribute("data-rarity", item.rarity().id());
+            }
+            let page = page.clone();
+            on(&button, "click", move |_: web_sys::Event| {
+                if design > 0 && locked(&page, slot, design) {
+                    return;
+                }
+                let mut outfit = with(&page, |p| p.outfit).unwrap_or(Outfit::NONE);
+                outfit.set(slot, design);
+                with(&page, |p| p.outfit = outfit);
+                change(&page, "outfit", outfit.code());
+                refresh(&page);
+            });
+            let _ = row.append_child(&button);
+        }
+    }
+}
+
+fn offer_hoard(page: &Shared) {
+    let _ = find::<Element>("hoard").remove_attribute("hidden");
+    let row: Element = find("gacha-switch");
+    let button: HtmlElement = make("button");
+    let _ = button.set_attribute("type", "button");
+    let _ = button.set_attribute("role", "switch");
+    let _ = button.set_attribute("data-key", "gacha");
+    button.set_text_content(Some("Idle coins"));
+    let page_switch = page.clone();
+    on(&button, "click", move |_: web_sys::Event| {
+        let on = !with(&page_switch, |p| p.app.is_on("gacha")).unwrap_or(true);
+        change(&page_switch, "gacha", on.to_string());
+    });
+    let _ = row.append_child(&button);
+    let starters: Element = find("starters");
+    for item in gacha::catalog().into_iter().filter(|item| gacha::starter_ok(*item)) {
+        let pick: HtmlElement = make("button");
+        let _ = pick.set_attribute("type", "button");
+        let _ = pick.set_attribute("data-starter", &item.code());
+        let _ = pick.set_attribute("data-rarity", item.rarity().id());
+        pick.set_text_content(Some(item.name()));
+        let page_pick = page.clone();
+        on(&pick, "click", move |_: web_sys::Event| {
+            if with(&page_pick, |p| !p.app.get("starter").is_empty()).unwrap_or(false) {
+                return;
+            }
+            change(&page_pick, "starter", item.code());
+        });
+        let _ = starters.append_child(&pick);
+    }
+    let buy: HtmlElement = find("buy-chest");
+    let page_buy = page.clone();
+    on(&buy, "click", move |_: web_sys::Event| {
+        ask_for(&page_buy, "pull", "now");
+    });
+}
+
+fn locked(page: &Shared, slot: Slot, design: u8) -> bool {
+    with(page, |p| {
+        if !p.app.is_on("gacha") {
+            return false;
+        }
+        let owned = p.app.get("owned");
+        !owned.split(',').any(|code| code == format!("{}.{}", slot.id(), design))
+    })
+    .unwrap_or(false)
+}
+
+fn random_unlocked(page: &Shared, seed: u32) -> Outfit {
+    with(page, |p| {
+        if !p.app.is_on("gacha") {
+            return Outfit::random(seed);
+        }
+        let mut hoard = gacha::Hoard::default();
+        for item in gacha::Hoard::parse_owned(p.app.get("owned")) {
+            hoard.grant("pet", item);
+        }
+        gacha::random_outfit(&hoard, true, "pet", seed)
+    })
+    .unwrap_or_else(|| Outfit::random(seed))
 }
 
 fn offer_switches(page: &Shared) {
@@ -197,34 +455,136 @@ fn draw(page: &Shared) {
     };
     p.keep();
     let lost = p.reach == Reach::Lost;
-    let restarting = p.outcome == Outcome::Restarting && !lost;
-    say("reach", if restarting { "One moment, this page reconnects by itself." } else { status(p.reach) });
+    say("reach", status(p.reach));
     show("retry", matches!(p.reach, Reach::OneWay | Reach::Lost));
-    show("news", !lost);
-    let (text, step) = news(&p.app, p.outcome, p.refused, Version::running());
-    say("news-text", &text);
-    show("step", step.is_some());
-    if let Some((label, step)) = step {
-        say("step", label);
-        let kind = if step == Step::Update { "update" } else { "look" };
-        let _ = find::<Element>("step").set_attribute("data-step", kind);
-    }
+    show("news", false);
+    say("news-text", &news(&p.app, p.refused, Version::running()));
+    show("step", false);
     if let Some(body) = document().body() {
         let _ = body.class_list().toggle_with_force("lost", lost);
     }
-    each("#controls, .choose, .ask", |part| {
+    each("#controls, .choose, .ask, #hoard", |part| {
         let _ = part.toggle_attribute_with_force("inert", lost);
     });
-    each("#controls [data-value]", |b| {
+    each("#controls [data-value], #toy-size [data-value]", |b| {
         let (key, value) = (b.get_attribute("data-key"), b.get_attribute("data-value"));
         press(&b, value.as_deref() == Some(p.app.get(&key.unwrap_or_default())));
     });
+    each("#care [data-tool]", |b| {
+        let tool = p.app.get("tool");
+        let wanted = if tool.is_empty() { "none" } else { tool };
+        press(&b, b.get_attribute("data-tool").as_deref() == Some(wanted));
+    });
+    each("#toys [data-toy]", |b| {
+        press(&b, b.get_attribute("data-toy").as_deref() == Some(p.app.get("toy")));
+    });
+    each("#homes [data-home]", |b| {
+        press(&b, b.get_attribute("data-home").as_deref() == Some(p.app.get("home_style")));
+    });
+    each("#home-ways [data-roam]", |b| {
+        let roam = p.app.get("roam");
+        let wanted = if roam.is_empty() { "false" } else { roam };
+        press(&b, b.get_attribute("data-roam").as_deref() == Some(wanted));
+    });
+    each("#places [data-placing]", |b| {
+        press(&b, b.get_attribute("data-placing").as_deref() == Some(p.app.get("placing")));
+    });
+    show("placing-hint", matches!(p.app.get("placing"), "1" | "2" | "3"));
+    each("#pet-switches [role=switch]", |b| {
+        let key = b.get_attribute("data-key").unwrap_or_default();
+        let _ = b.set_attribute("aria-checked", if p.app.is_on(&key) { "true" } else { "false" });
+    });
+    let slider: web_sys::HtmlInputElement = find("see-through");
+    if document().active_element().as_ref() != Some(slider.unchecked_ref()) {
+        let wanted = p.app.get("see_through");
+        if !wanted.is_empty() && slider.value() != wanted {
+            slider.set_value(wanted);
+        }
+    }
+    say(
+        "see-through-value",
+        &format!("{}%", p.app.get("see_through").parse::<f32>().unwrap_or(0.0).round() as i32),
+    );
+    for (id, key, fallback) in [
+        ("name-ink", "name_ink", "#5a4638"),
+        ("name-back", "name_back", "#f7f1ea"),
+        ("name-edge", "name_edge", "#c4a574"),
+    ] {
+        let input: web_sys::HtmlInputElement = find(id);
+        if document().active_element().as_ref() != Some(input.unchecked_ref()) {
+            let wanted = p.app.get(key);
+            let value = if wanted.is_empty() || wanted == "default" {
+                fallback.to_string()
+            } else if wanted.starts_with('#') {
+                wanted.to_ascii_lowercase()
+            } else {
+                format!("#{}", wanted.to_ascii_lowercase())
+            };
+            if input.value() != value {
+                input.set_value(&value);
+            }
+        }
+    }
+    let name: web_sys::HtmlInputElement = find("pet-name");
+    if document().active_element().as_ref() != Some(name.unchecked_ref()) {
+        let wanted = p.app.get("name");
+        if name.value() != wanted {
+            name.set_value(wanted);
+        }
+    }
     each("#controls [role=switch]", |b| {
         let key = b.get_attribute("data-key").unwrap_or_default();
         let _ = b.set_attribute("aria-checked", if p.app.is_on(&key) { "true" } else { "false" });
         let _ = b.toggle_attribute_with_force("hidden", !p.app.knows(&key));
     });
-    show("no-cursors", !p.app.is_on("cursors"));
+    each("#wardrobe [data-slot]", |b| {
+        let slot = Slot::ALL.into_iter().find(|s| Some(s.id()) == b.get_attribute("data-slot").as_deref());
+        let design = b.get_attribute("data-design").and_then(|d| d.parse().ok()).unwrap_or(0);
+        if let Some(slot) = slot {
+            press(&b, p.outfit.get(slot) == design);
+            let locked = design > 0
+                && p.app.is_on("gacha")
+                && !p.app.get("owned").split(',').any(|code| code == format!("{}.{}", slot.id(), design));
+            let _ = b.toggle_attribute_with_force("disabled", locked);
+            if locked {
+                b.set_attribute("title", "Locked").ok();
+            } else {
+                b.remove_attribute("title").ok();
+            }
+        }
+    });
+    each("#gacha-switch [role=switch]", |b| {
+        let _ = b.set_attribute("aria-checked", if p.app.is_on("gacha") { "true" } else { "false" });
+    });
+    let coins = p.app.get("coins");
+    let balance = if coins.is_empty() { "0 coins".into() } else { format!("{coins} coins") };
+    say("coin-balance", &balance);
+    let complete = p.app.is_on("complete");
+    say(
+        "collection",
+        if !p.app.is_on("gacha") {
+            "Idle coins are off, so every item is unlocked."
+        } else if complete {
+            "Collection complete"
+        } else if p.app.get("starter").is_empty() {
+            "Choose a free starter gift to begin."
+        } else {
+            ""
+        },
+    );
+    let need_starter = p.app.is_on("gacha") && p.app.get("starter").is_empty();
+    show("starters", need_starter);
+    show("starter-help", need_starter);
+    show("buy-chest", p.app.is_on("gacha"));
+    each("#starters [data-starter]", |b| {
+        let chosen = b.get_attribute("data-starter").as_deref() == Some(p.app.get("starter"));
+        press(&b, chosen);
+        let _ = b.toggle_attribute_with_force("disabled", !p.app.get("starter").is_empty() && !chosen);
+    });
+    let hunger = p.app.get("hunger").parse::<f32>().unwrap_or(0.0) * 100.0;
+    let thirst = p.app.get("thirst").parse::<f32>().unwrap_or(0.0) * 100.0;
+    let energy = p.app.get("energy").parse::<f32>().unwrap_or(0.0) * 100.0;
+    say("needs", &format!("Hunger {hunger:.0}%  thirst {thirst:.0}%  energy {energy:.0}%"));
 }
 
 fn change(page: &Shared, key: &str, value: String) {
@@ -261,9 +621,7 @@ pub fn dress(page: &Shared) {
     if look != old_look {
         change(page, "look", look.code());
     }
-    if cursor != old_cursor && cursors {
-        change(page, "cursor", cursor.map_or("off".into(), |c| c.code()));
-    }
+    let _ = (cursor, old_cursor, cursors);
 }
 
 fn tell(page: &Shared, what: &'static str, text: String) {
@@ -309,17 +667,19 @@ fn adopt(page: &Shared, state: &str) {
         p.refused |= changed.get("look").is_some_and(|look| look != p.app.get("look"));
         p.look = Look::parse(p.app.get("look")).unwrap_or(p.look);
         p.cursor = if p.app.is_on("cursors") { cursor_of(&p.app) } else { p.cursor };
+        p.outfit = Outfit::parse(p.app.get("outfit"));
         p.wears()
     });
-    let Some((look, cursor)) = worn else {
+    let Some((look, cursor, outfit)) = worn else {
         return;
     };
-    let differs = (page.borrow().look, page.borrow().cursor) != (look, cursor);
+    let differs = (page.borrow().look, page.borrow().cursor, page.borrow().outfit) != (look, cursor, outfit);
     if differs {
         {
             let mut page = page.borrow_mut();
             page.look = look;
             page.cursor = cursor;
+            page.outfit = outfit;
         }
         refresh(page);
     }
@@ -329,7 +689,6 @@ fn adopt(page: &Shared, state: &str) {
 fn connect(page: &Shared) {
     let Some(url) = with(page, |p| {
         p.reach = Reach::Trying;
-        p.outcome = Outcome::Unknown;
         p.app.address.url("state")
     }) else {
         return;
@@ -355,25 +714,9 @@ fn connect(page: &Shared) {
             Some(changes) => tell(&page, "set", changes),
             None => adopt(&page, &state),
         }
+        watch(&page, SETTLE);
         draw(&page);
     });
-}
-
-fn next_step(page: &Shared) -> Option<Step> {
-    with(page, |p| news(&p.app, p.outcome, p.refused, Version::running()).1.map(|(_, step)| step))?
-}
-
-fn take(page: &Shared, step: Option<Step>) {
-    let Some(step) = step else {
-        return;
-    };
-    let elsewhere = with(page, |p| p.reach != Reach::Direct).unwrap_or_default();
-    with(page, |p| {
-        p.wants_update = step == Step::Update;
-        p.outcome = if p.wants_update && elsewhere { Outcome::Asked } else { Outcome::Unknown };
-        p.app.hear("looked=looking");
-    });
-    ask_for(page, if step == Step::Update { "update" } else { "look_for_update" }, NOW);
 }
 
 fn watch(page: &Shared, first: i32) {
@@ -383,7 +726,6 @@ fn watch(page: &Shared, first: i32) {
     let page = page.clone();
     spawn_local(async move {
         let until = js_sys::Date::now() + LONGEST_UPDATE;
-        let before = with(&page, |p| p.app.version()).unwrap_or_default();
         let mut wait = first;
         loop {
             sleep(wait).await;
@@ -393,26 +735,18 @@ fn watch(page: &Shared, first: i32) {
             };
             let state = talk(&url, None).await;
             let late = js_sys::Date::now() > until;
-            let updating = with(&page, |p| p.wants_update || p.app.get("update") == "working");
             match state {
                 Some(state) => {
                     if with(&page, |p| p.turn) == Some(turn) {
                         adopt(&page, &state);
                     }
-                    with(&page, |p| {
-                        if p.app.version() > before {
-                            p.outcome = Outcome::Updated;
-                            p.refused = false;
-                        } else if p.outcome == Outcome::Restarting {
-                            p.outcome = Outcome::Unknown;
-                        }
-                    });
-                    if late || !with(&page, |p| p.app.is_busy()).unwrap_or_default() {
+                    let direct = with(&page, |p| p.reach) == Some(Reach::Direct);
+                    if !direct && (late || !with(&page, |p| p.app.is_busy()).unwrap_or_default()) {
                         break;
                     }
-                }
-                None if updating == Some(true) && !late => {
-                    with(&page, |p| p.outcome = Outcome::Restarting);
+                    if direct && late && !with(&page, |p| p.app.is_busy()).unwrap_or_default() {
+                        wait = SETTLE;
+                    }
                 }
                 None => {
                     with(&page, |p| p.reach = Reach::Lost);
@@ -421,13 +755,7 @@ fn watch(page: &Shared, first: i32) {
             }
             draw(&page);
         }
-        with(&page, |p| {
-            p.watching = false;
-            let asked = std::mem::take(&mut p.wants_update);
-            if asked && p.app.get("update") == "ready" && !p.app.is_on("installed") {
-                p.outcome = Outcome::SentToDownloads;
-            }
-        });
+        with(&page, |p| p.watching = false);
         draw(&page);
     });
 }

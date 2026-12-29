@@ -34,7 +34,7 @@ body {
   color: var(--ink);
   font: 500 1.125rem/1.5 Grandstander, ui-rounded, system-ui, sans-serif;
   transition: --ground .5s;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 h1, h2, h3, p, ol, dl, dd { margin: 0; padding: 0; }
@@ -110,6 +110,8 @@ section { padding: calc(var(--gap) * 1.3) var(--gap); display: grid; gap: 2rem; 
 .options { display: grid; gap: 1.5rem; }
 .options > div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 1rem; align-items: baseline; }
 .row { display: flex; flex-wrap: wrap; gap: .6rem; }
+input[type="range"] { width: min(100%, 16rem); }
+input[type="color"] { width: 2.4rem; height: 2rem; padding: 0; border: 2px solid var(--ink); background: none; }
 .row button { display: inline-flex; align-items: center; gap: .5rem; padding: .5rem 1rem .4rem; }
 .stack { display: grid; gap: .6rem; }
 .row:empty { display: none; }
@@ -150,9 +152,43 @@ section { padding: calc(var(--gap) * 1.3) var(--gap); display: grid; gap: 2rem; 
 .news button { background: color-mix(in oklab, white 72%, transparent); }
 .news [data-step="update"] { background: var(--ink); color: var(--white); }
 .lost :is(#controls, .choose, .ask) { opacity: .45; }
-.connected .hero { min-height: 0; align-items: start; }
+.wardrobe, .name-row, #toys, #toy-size, #pet-switches, #random-outfit, #remove-all, #homes, #home-ways, #places, #placing-hint, #care, #needs, #care-block { display: none; }
+.connected #random-outfit, .connected #remove-all { display: inline-flex; }
+.connected #homes, .connected #home-ways, .connected #places { display: flex; }
+.connected .wardrobe, .connected .name-row { display: grid; gap: 1rem; }
+.connected .options > .wardrobe, .panel .options > .wardrobe { grid-template-columns: minmax(0, 1fr); }
+.connected .wardrobe { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+.wardrobe details { background: color-mix(in oklab, white 55%, transparent); border-radius: 1rem; padding: .4rem .8rem .7rem; }
+.wardrobe summary { font-weight: 800; cursor: pointer; }
+.wardrobe .row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.wardrobe .row button { white-space: nowrap; }
+.connected #toys, .connected #toy-size, .connected #care { display: flex; }
+.connected #needs { display: block; }
+.connected #care-block { display: grid; }
+.connected #pet-switches, .panel .options > #pet-switches, .options > #pet-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+.connected #placing-hint:not([hidden]) { display: block; }
+.connected .hero { min-height: 0; align-items: start; overflow: visible; }
+.connected #stage {
+  position: sticky;
+  top: 1rem;
+  align-self: start;
+  width: min(100%, 28rem);
+  max-height: calc(100svh - 2rem);
+  margin: 0;
+  justify-self: center;
+}
+.name-row input { font: inherit; font-weight: 750; color: var(--ink); background: var(--chip); border: 0; border-radius: 999px; padding: .55rem 1rem; min-width: 12rem; }
 .connected .panel-end { display: grid; gap: .5rem; }
 .connected .ask { max-width: none; }
+.hoard { display: none; gap: .75rem; max-width: 42rem; }
+.connected .hoard { display: grid; }
+.hoard h2 { font-size: 1.125rem; font-weight: 800; letter-spacing: 0; }
+#wardrobe [data-rarity="common"] { box-shadow: inset 0 0 0 2px #b7e4c7; }
+#wardrobe [data-rarity="rare"] { box-shadow: inset 0 0 0 2px #a9d4f5; }
+#wardrobe [data-rarity="epic"] { box-shadow: inset 0 0 0 2px #cdb4f0; }
+#wardrobe [data-rarity="legendary"] { box-shadow: inset 0 0 0 2px #f0d36a; }
+#wardrobe button[disabled], #starters button[disabled] { opacity: .45; }
+#starters button[data-rarity="legendary"] { display: none; }
 .connected h1 { font-size: clamp(2.6rem, 5vw, 4.5rem); }
 
 .race { border-radius: 50% / clamp(1.5rem, 5vw, 5rem); padding-block: calc(var(--gap) * 1.8); }
@@ -164,6 +200,13 @@ footer { border-radius: 50% 50% 0 0 / clamp(1.5rem, 5vw, 5rem) clamp(1.5rem, 5vw
   .hero::after { bottom: auto; top: 11.25rem; left: -60%; width: 220%; height: 150%; border-radius: 50% 50% 0 0 / 9rem 9rem 0 0; }
   .hero .row button { background: var(--chip); }
   #stage { order: -1; width: 110%; margin: -22% -5% -14%; }
+  .connected #stage {
+    position: relative;
+    order: -1;
+    width: min(100%, 16rem);
+    max-height: 12rem;
+    margin: .4rem auto 0;
+  }
   h1 { font-size: 21vw; }
   .options > div, .panel .options > div, .facts div { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
   .panel .options > .switches { gap: .6rem; }

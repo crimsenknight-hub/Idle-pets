@@ -18,7 +18,7 @@ js-sys = "0.3"
 web-sys = { version = "0.3", features = [
     "CanvasRenderingContext2d", "Clipboard", "CssStyleDeclaration", "Document", "DomRect",
     "DomTokenList", "Element", "Event", "History", "HtmlAnchorElement", "HtmlButtonElement",
-    "HtmlCanvasElement", "HtmlElement", "ImageData", "Location", "MediaQueryList", "Navigator",
+    "HtmlCanvasElement", "HtmlElement", "HtmlInputElement", "ImageData", "InputEvent", "Location", "MediaQueryList", "Navigator",
     "Node", "NodeList", "PageTransitionEvent", "PointerEvent", "Response", "Window", "Blob", "Url", "Worker", "WorkerOptions", "WorkerType",
     "MessageEvent", "DedicatedWorkerGlobalScope", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d",
     "ImageBitmap", "Performance", "RequestInit", "RequestCache", "RequestCredentials", "Storage",

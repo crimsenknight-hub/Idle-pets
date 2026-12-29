@@ -48,10 +48,7 @@ impl Accessory {
 
     pub fn parts(self, b: &Blueprint) -> Vec<Part> {
         let crown = b.head_centre + vec3(-0.02, 0.0, b.head_radius.z * 0.94);
-        let neck = b.spine.neck.lerp(b.spine.atlas, 0.32);
-        let along = b.spine.atlas - b.spine.neck;
-        let level = b.swim.is_some() && along.x > along.z.abs();
-        let lean = Quat::from_euler(EulerRot::ZYX, 0.0, if level { 1.30 } else { 0.42 }, 0.0);
+        let (neck, lean) = neck_lean(b);
         let bare = trunk(b);
         let collar = snug(&bare, neck, lean, b.neck_ring);
         let part = |bone, shape, hex: u32| Part { bone, shape, paint: Paint::Fixed(rgb(hex)), k: 0.022 };
@@ -151,23 +148,41 @@ impl Accessory {
     }
 }
 
-const AROUND: usize = 16;
+pub(crate) const AROUND: usize = 16;
 
-fn trunk(b: &Blueprint) -> Vec<Part> {
+pub(crate) fn trunk(b: &Blueprint) -> Vec<Part> {
     let loose = |p: &&Part| p.paint != Paint::Quill && p.bone < LIMBS;
     b.parts.iter().filter(loose).copied().collect()
 }
 
-fn turned(i: usize) -> Vec3 {
+pub(crate) fn turned(i: usize) -> Vec3 {
     let (y, x) = (i as f32 / AROUND as f32 * TAU).sin_cos();
     vec3(x, y, 0.0)
 }
 
-fn wrap(a: Vec3, b: Vec3, thick: f32) -> Shape {
+pub(crate) fn wrap(a: Vec3, b: Vec3, thick: f32) -> Shape {
     Shape::Cone { a, b, ra: thick, rb: thick, flat: Vec3::X, squash: 1.0 }
 }
 
-fn snug(parts: &[Part], neck: Vec3, lean: Quat, usual: f32) -> [f32; AROUND] {
+pub(crate) fn neck_lean(b: &Blueprint) -> (Vec3, Quat) {
+    let along = b.spine.atlas - b.spine.neck;
+    let odd = b.swim.is_some() || along.length() > 0.16;
+    let short = (b.spine.atlas - b.spine.neck).length() < 0.09;
+    let neck = if b.swim.is_some() {
+        b.spine.waist.lerp(b.spine.neck, 0.35)
+    } else if short {
+        b.spine.neck.lerp(b.spine.atlas, 0.22)
+    } else if odd {
+        b.spine.neck.lerp(b.spine.atlas, 0.08)
+    } else {
+        b.spine.neck.lerp(b.spine.atlas, 0.32)
+    };
+    let level = b.swim.is_some() && along.x > along.z.abs();
+    let lean = Quat::from_euler(EulerRot::ZYX, 0.0, if level { 1.05 } else { 0.42 }, 0.0);
+    (neck, lean)
+}
+
+pub(crate) fn snug(parts: &[Part], neck: Vec3, lean: Quat, usual: f32) -> [f32; AROUND] {
     let reach: [f32; AROUND] = std::array::from_fn(|i| {
         let way = lean * turned(i);
         let mut r = usual * 0.5;

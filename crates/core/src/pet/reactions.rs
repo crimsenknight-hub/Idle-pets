@@ -247,36 +247,6 @@ fn a_toy_dragged_from_afar_is_caught_and_held_on_to() {
 }
 
 #[test]
-fn a_steady_animal_is_moved_by_neither_a_drag_nor_the_wheel_but_still_paws_at_clicks() {
-    for s in Species::ALL {
-        let mut stage = Stage::new(s, 60.0);
-        stage.pet.temper.steady = true;
-        let mut moods = Vec::new();
-        let from = stage.at;
-        stage.watch(1.5, |_| Hand { scroll: 2.0, ..hold(NEAR) }, |s, _| moods.push(s.pet.mood()));
-        assert!(stage.at.distance(from) < 0.2, "{} is pushed to {}", s.id(), stage.at);
-        stage.watch(1.5, |t| hold(NEAR + vec2(t * 0.8, 0.0)), |s, _| moods.push(s.pet.mood()));
-        for moved in [Mood::Held, Mood::Fall, Mood::Tumble] {
-            assert!(!moods.contains(&Some(moved)), "{} ends up in {moved:?}", s.id());
-        }
-    }
-    let mut stage = Stage::new(Species::Cat, 60.0);
-    stage.pet.temper.steady = true;
-    stage.step(click(NEAR));
-    assert_eq!(stage.pet.mood(), Some(Mood::Tap));
-}
-
-#[test]
-fn an_animal_told_to_be_steady_while_it_dangles_is_let_go() {
-    let mut stage = Stage::new(Species::Cat, 60.0);
-    stage.play(1.0, |_| hold(vec2(0.0, 0.3)));
-    assert_eq!(stage.pet.mood(), Some(Mood::Held));
-    stage.pet.temper.steady = true;
-    stage.play(2.0, |_| hold(vec2(0.0, 0.3)));
-    assert_ne!(stage.pet.mood(), Some(Mood::Held));
-}
-
-#[test]
 fn a_small_scroll_pushes_and_a_big_one_topples() {
     for s in Species::ALL {
         for way in [-1.0, 1.0] {

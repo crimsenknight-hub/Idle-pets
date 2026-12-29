@@ -6,22 +6,11 @@ pub struct Screen {
     pub h: f64,
     pub scale: f64,
     pub density: f64,
-    pub covered: bool,
 }
 
 impl Screen {
     pub fn contains(&self, x: f64, y: f64) -> bool {
         x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
-    }
-
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
-    pub fn middle(&self) -> (f64, f64) {
-        (self.x + self.w * 0.5, self.y + self.h * 0.5)
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn covered_at(self, full: &[(f64, f64)]) -> Screen {
-        Screen { covered: self.covered || full.iter().any(|(x, y)| self.contains(*x, *y)), ..self }
     }
 
     pub fn nearest(&self, x: f64, y: f64) -> (f64, f64) {
@@ -59,10 +48,6 @@ impl Desk {
             (0..self.screens.len())
                 .min_by(|a, b| self.screens[*a].distance(x, y).total_cmp(&self.screens[*b].distance(x, y)))
         })
-    }
-
-    pub fn covered(&self, at: (f64, f64)) -> bool {
-        self.at(at.0, at.1).is_some_and(|i| self.screens[i].covered)
     }
 
     pub fn settle(&self, x: f64, y: f64) -> (f64, f64) {
@@ -146,7 +131,7 @@ mod tests {
     use super::*;
 
     fn screen(x: f64, y: f64, w: f64, h: f64, scale: f64) -> Screen {
-        Screen { x, y, w, h, scale, density: 1.0, covered: false }
+        Screen { x, y, w, h, scale, density: 1.0 }
     }
 
     fn journey(desk: &Desk, from: (f64, f64), goal: (f64, f64)) -> (f64, f64) {

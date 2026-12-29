@@ -9,7 +9,6 @@ use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::*;
-use objc2_core_graphics::{CGWindowListCopyWindowInfo, CGWindowListOption};
 use objc2_foundation::*;
 use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
@@ -19,7 +18,16 @@ use std::time::{Duration, Instant};
 pub fn prepare_console() {}
 
 pub fn browse(page: &str) -> std::io::Result<()> {
-    crate::news::finish(crate::news::quiet("open").arg(page))
+    if !page.starts_with("http://127.0.0.1:") {
+        return Err(std::io::Error::other("the settings page is only opened on this computer"));
+    }
+    std::process::Command::new("open")
+        .arg(page)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    Ok(())
 }
 
 pub fn ask(question: &Question) -> Option<bool> {
@@ -73,7 +81,6 @@ pub struct Mac {
     main: MainThreadMarker,
     app: Retained<NSApplication>,
     window: Retained<NSWindow>,
-    lookouts: Vec<Retained<NSWindow>>,
     view: Retained<NSImageView>,
     status: Retained<NSStatusItem>,
     picker: Retained<Picker>,
@@ -94,7 +101,27 @@ impl Mac {
             app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
             app.finishLaunching();
             let area = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1.0, 1.0));
-            let window = glass(main, area, NSWindowCollectionBehavior::FullScreenAuxiliary);
+            let window = unsafe {
+                NSWindow::initWithContentRect_styleMask_backing_defer(
+                    NSWindow::alloc(main),
+                    area,
+                    NSWindowStyleMask::Borderless,
+                    NSBackingStoreType::Buffered,
+                    false,
+                )
+            };
+            unsafe { window.setReleasedWhenClosed(false) };
+            window.setOpaque(false);
+            window.setBackgroundColor(Some(&NSColor::clearColor()));
+            window.setHasShadow(false);
+            window.setIgnoresMouseEvents(true);
+            window.setLevel(NSStatusWindowLevel);
+            window.setCollectionBehavior(
+                NSWindowCollectionBehavior::CanJoinAllSpaces
+                    | NSWindowCollectionBehavior::Stationary
+                    | NSWindowCollectionBehavior::IgnoresCycle
+                    | NSWindowCollectionBehavior::FullScreenAuxiliary,
+            );
             let view = NSImageView::initWithFrame(NSImageView::alloc(main), area);
             view.setImageScaling(NSImageScaling::ScaleAxesIndependently);
             window.setContentView(Some(&view));
@@ -107,7 +134,6 @@ impl Mac {
                 main,
                 app,
                 window,
-                lookouts: Vec::new(),
                 view,
                 status,
                 picker: Picker::new(main),
@@ -174,51 +200,6 @@ impl Mac {
     }
 }
 
-fn glass(
-    main: MainThreadMarker,
-    area: NSRect,
-    in_full_screen: NSWindowCollectionBehavior,
-) -> Retained<NSWindow> {
-    let window = unsafe {
-        NSWindow::initWithContentRect_styleMask_backing_defer(
-            NSWindow::alloc(main),
-            area,
-            NSWindowStyleMask::Borderless,
-            NSBackingStoreType::Buffered,
-            false,
-        )
-    };
-    unsafe { window.setReleasedWhenClosed(false) };
-    window.setOpaque(false);
-    window.setBackgroundColor(Some(&NSColor::clearColor()));
-    window.setHasShadow(false);
-    window.setIgnoresMouseEvents(true);
-    window.setLevel(NSStatusWindowLevel);
-    window.setCollectionBehavior(
-        NSWindowCollectionBehavior::CanJoinAllSpaces
-            | NSWindowCollectionBehavior::Stationary
-            | NSWindowCollectionBehavior::IgnoresCycle
-            | in_full_screen,
-    );
-    window
-}
-
-fn lookout(main: MainThreadMarker) -> Retained<NSWindow> {
-    let speck = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1.0, 1.0));
-    let window = glass(main, speck, NSWindowCollectionBehavior::FullScreenNone);
-    window.orderFrontRegardless();
-    window
-}
-
-fn is_sent_away(lookout: &NSWindow, screen: NSRect) -> bool {
-    let post = NSPoint::new(screen.origin.x + 10.0, screen.origin.y + 300.0);
-    if lookout.frame().origin != post {
-        lookout.setFrameOrigin(post);
-        return false;
-    }
-    !lookout.isOnActiveSpace() && !lookout.occlusionState().contains(NSWindowOcclusionState::Visible)
-}
-
 fn image(pixels: &[u32], width: usize, height: usize, size: NSSize) -> Option<Retained<NSImage>> {
     let rep = unsafe {
         NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
@@ -256,76 +237,24 @@ fn notches(content_down: f64, precise: bool) -> f32 {
     }
 }
 
-const MENU_BAR_LAYER: f64 = 24.0;
-
-#[derive(Clone, Copy, Debug)]
-struct Pane {
-    layer: f64,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-}
-
-fn panes() -> Vec<Pane> {
-    let options = CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
-    let Some(list) = CGWindowListCopyWindowInfo(options, 0) else {
-        return Vec::new();
-    };
-    let list = unsafe { &*(&raw const *list).cast::<NSArray<NSDictionary<NSString, NSObject>>>() };
-    let number = |of: &NSDictionary<NSString, NSObject>, key: &str| {
-        let value = of.objectForKey(&NSString::from_str(key))?;
-        value.downcast_ref::<NSNumber>().map(|n| n.doubleValue())
-    };
-    let pane = |window: Retained<NSDictionary<NSString, NSObject>>| {
-        let bounds = window.objectForKey(&NSString::from_str("kCGWindowBounds"))?;
-        let bounds = unsafe { &*(&raw const *bounds).cast::<NSDictionary<NSString, NSObject>>() };
-        Some(Pane {
-            layer: number(&window, "kCGWindowLayer")?,
-            x: number(bounds, "X")?,
-            y: number(bounds, "Y")?,
-            w: number(bounds, "Width")?,
-            h: number(bounds, "Height")?,
-        })
-    };
-    list.iter().filter_map(pane).collect()
-}
-
-fn covered(screen: &Screen, panes: &[Pane]) -> bool {
-    const NOTCH: f64 = 40.0;
-    let on = |p: &&Pane| (p.x - screen.x).abs() < 1.0 && p.w >= screen.w - 1.0;
-    let bar = panes.iter().filter(on).any(|p| p.layer == MENU_BAR_LAYER && (p.y - screen.y).abs() < 1.0);
-    let full_below = |edge: f64| {
-        let reaches = |p: &Pane| p.y <= screen.y + edge && p.y + p.h >= screen.y + screen.h - 1.0;
-        panes.iter().filter(on).any(|p| p.layer == 0.0 && reaches(p))
-    };
-    full_below(1.0) || (full_below(NOTCH) && !bar)
-}
-
 impl Stage for Mac {
     fn desk(&mut self) -> Desk {
         autoreleasepool(|_| {
             let screens = NSScreen::screens(self.main);
             self.top = screens.iter().next().map_or(0.0, |s| s.frame().size.height);
-            let panes = panes();
-            self.lookouts.resize_with(screens.len(), || lookout(self.main));
             Desk::new(
                 screens
                     .iter()
-                    .zip(&self.lookouts)
-                    .map(|(s, lookout)| {
+                    .map(|s| {
                         let f = s.frame();
-                        let screen = Screen {
+                        Screen {
                             x: f.origin.x,
                             y: self.top - f.origin.y - f.size.height,
                             w: f.size.width,
                             h: f.size.height,
                             scale: 1.0,
                             density: s.backingScaleFactor(),
-                            covered: false,
-                        };
-                        let covered = is_sent_away(lookout, f) || covered(&screen, &panes);
-                        Screen { covered, ..screen }
+                        }
                     })
                     .collect(),
             )
@@ -432,25 +361,5 @@ mod tests {
     fn a_click_of_the_wheel_is_one_notch_however_fast_and_touchpads_scroll_in_parts() {
         assert_eq!([0.1, -0.1, -12.0, 0.0].map(|d| notches(d, false)), [-1.0, 1.0, 1.0, 0.0]);
         assert_eq!([-20.0, 40.0, 0.0].map(|d| notches(d, true)), [0.5, -1.0, 0.0]);
-    }
-
-    #[test]
-    fn a_full_screen_window_has_no_menu_bar_above_it() {
-        let screen = Screen { x: 0.0, y: 0.0, w: 1512.0, h: 982.0, scale: 1.0, density: 2.0, covered: false };
-        let film = Pane { layer: 0.0, x: 0.0, y: 38.0, w: 1512.0, h: 944.0 };
-        let bar = Pane { layer: MENU_BAR_LAYER, x: 0.0, y: 0.0, w: 1512.0, h: 38.0 };
-        assert!(covered(&screen, &[film]));
-        assert!(!covered(&screen, &[bar, film]));
-        assert!(!covered(&screen, &[Pane { w: 900.0, ..film }]));
-    }
-
-    #[test]
-    fn a_window_over_the_menu_bar_covers_the_screen_even_while_the_bar_is_still_listed() {
-        let screen =
-            Screen { x: 0.0, y: 0.0, w: 1710.0, h: 1112.0, scale: 1.0, density: 2.0, covered: false };
-        let film = Pane { layer: 0.0, x: 0.0, y: 0.0, w: 1710.0, h: 1112.0 };
-        let bar = Pane { layer: MENU_BAR_LAYER, h: 38.0, ..film };
-        assert!(covered(&screen, &[bar, film]));
-        assert!(!covered(&screen, &[bar, Pane { y: 38.0, h: 1074.0, ..film }]));
     }
 }

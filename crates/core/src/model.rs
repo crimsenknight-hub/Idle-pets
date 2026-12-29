@@ -3,6 +3,7 @@ use crate::animals::Species;
 use crate::den::Den;
 use crate::rig::Pose;
 use crate::sdf::{Points, Shape, smooth_min};
+use crate::wardrobe::Outfit;
 use crate::wear::Accessory;
 use glam::{Vec3, vec2, vec3};
 use std::ops::Range;
@@ -88,14 +89,20 @@ impl Model {
     }
 
     pub fn build_at(species: Species, coat: usize, accessory: Accessory, cell: f32) -> Model {
+        Model::dressed(species, coat, accessory, Outfit::NONE, cell)
+    }
+
+    pub fn dressed(species: Species, coat: usize, accessory: Accessory, outfit: Outfit, cell: f32) -> Model {
         let blueprint = species.blueprint();
         let coat = blueprint.coats[coat % blueprint.coats.len()];
         let painter = Painter::new(&blueprint, coat);
         let mut parts = blueprint.parts.clone();
         parts.extend(accessory.parts(&blueprint));
+        parts.extend(outfit.parts(&blueprint));
         let (skin, extra) = parts.split_at(blueprint.parts.len());
         let mut body = surface(skin, cell);
         finish(&mut body, &parts, 0..skin.len(), &painter);
+        paint_under_cloth(&mut body, &outfit.cloth_parts(&blueprint), &blueprint, outfit.clothes);
         let mut worn = Mesh::default();
         let mut from = skin.len();
         for piece in extra.chunk_by(|a, b| a.paint == b.paint) {
@@ -104,6 +111,7 @@ impl Model {
             join(&mut worn, mesh);
             from += piece.len();
         }
+        pattern_cloth(&mut worn, &blueprint, outfit.clothes);
         let mut layers = face_layers(&blueprint, &coat);
         layers.extend(prop_layers(species, &blueprint, &coat));
         let meshes = [&mut body, &mut worn].into_iter().chain(layers.iter_mut().map(|l| &mut l.mesh));
@@ -149,6 +157,214 @@ impl Model {
 
 pub fn field(parts: &[Part], p: Vec3) -> f32 {
     fields(parts, &Points::<1>::new(|_| p))[0]
+}
+
+fn paint_under_cloth(mesh: &mut Mesh, cloth: &[Part], b: &Blueprint, design: u8) {
+    if cloth.is_empty() {
+        return;
+    }
+    let wrap =
+        cloth.iter().any(|p| p.bone == LUMBAR) && cloth.iter().any(|p| matches!(p.bone, THORAX | PELVIS));
+    let eyes = [1.0, -1.0].map(|side| {
+        let az = (b.face.eye_az * side).to_radians();
+        let el = b.face.eye_el.to_radians();
+        let dir = vec3(el.cos() * az.cos(), el.cos() * az.sin(), el.sin());
+        b.head_centre + vec3(dir.x * b.head_radius.x, dir.y * b.head_radius.y, dir.z * b.head_radius.z)
+    });
+    let eye_r = b.face.eye_size.max_element().max(0.03) * 2.4;
+    let quills: Vec<Part> = b.parts.iter().copied().filter(|p| p.paint == Paint::Quill).collect();
+    let bird = b.wing.is_some() && b.swim.is_none();
+    let sea = b.swim.is_some();
+    let mantle = b.swim.is_some_and(|s| matches!(s.stroke, crate::swim::Stroke::Jet));
+    for v in &mut mesh.vertices {
+        let head = v
+            .bones
+            .iter()
+            .zip(v.weights)
+            .filter(|(bone, _)| matches!(**bone, b if b == HEAD as u8 || b == JAW as u8 || b == EAR_L as u8 || b == EAR_R as u8))
+            .map(|(_, w)| w)
+            .sum::<f32>();
+        let limb = v
+            .bones
+            .iter()
+            .zip(v.weights)
+            .filter(|(bone, _)| **bone >= LIMBS as u8)
+            .map(|(_, w)| w)
+            .sum::<f32>();
+        let tail = v
+            .bones
+            .iter()
+            .zip(v.weights)
+            .filter(|(bone, _)| **bone >= TAIL as u8 && **bone < LIMBS as u8)
+            .map(|(_, w)| w)
+            .sum::<f32>();
+        let torso = v
+            .bones
+            .iter()
+            .zip(v.weights)
+            .filter(|(bone, _)| matches!(**bone, b if b == PELVIS as u8 || b == LUMBAR as u8 || b == THORAX as u8 || b == NECK as u8))
+            .map(|(_, w)| w)
+            .sum::<f32>();
+        if head > 0.34 || limb > 0.52 || tail > 0.38 {
+            continue;
+        }
+        if eyes.into_iter().any(|e| (v.pos - e).length() < eye_r) {
+            continue;
+        }
+        let local = v.pos - b.head_centre;
+        let in_head = (local.x / b.head_radius.x.max(0.02)).powi(2)
+            + (local.y / b.head_radius.y.max(0.02)).powi(2)
+            + (local.z / b.head_radius.z.max(0.02)).powi(2)
+            < 1.08;
+        if in_head && (bird || sea || local.z > -b.head_radius.z * 0.18 || local.x > b.head_radius.x * 0.02) {
+            continue;
+        }
+        if bird && (local.x > -b.head_radius.x * 0.05 || local.z > -b.head_radius.z * 0.35) {
+            continue;
+        }
+        if quills.iter().any(|q| q.shape.distance(v.pos) < 0.062) {
+            continue;
+        }
+        let t = body_t(b, v.pos);
+        if sea {
+            let (lo, hi) = if mantle { (0.42, 0.78) } else { (0.34, 0.68) };
+            if t < lo || t > hi {
+                continue;
+            }
+        }
+        let near = cloth.iter().map(|part| part.shape.distance(v.pos)).fold(f32::MAX, f32::min);
+        let under = field(cloth, v.pos) <= 0.12 || near <= 0.11;
+        if wrap {
+            if torso < 0.38 && !under {
+                continue;
+            }
+        } else if !under {
+            continue;
+        }
+        let nearest = cloth
+            .iter()
+            .min_by(|a, c| a.shape.distance(v.pos).partial_cmp(&c.shape.distance(v.pos)).unwrap())
+            .unwrap();
+        if let Paint::Fixed(colour) = nearest.paint {
+            v.colour = pattern_colour(design, b, v.pos, colour);
+        }
+    }
+}
+
+fn pattern_cloth(mesh: &mut Mesh, b: &Blueprint, design: u8) {
+    if design == 0 {
+        return;
+    }
+    for v in &mut mesh.vertices {
+        v.colour = pattern_colour(design, b, v.pos, v.colour);
+    }
+}
+
+fn body_t(b: &Blueprint, p: Vec3) -> f32 {
+    let axis = b.spine.sacrum - b.spine.neck;
+    let len2 = axis.length_squared().max(1e-6);
+    ((p - b.spine.neck).dot(axis) / len2).clamp(0.0, 1.0)
+}
+
+fn body_spin(b: &Blueprint, p: Vec3) -> (f32, f32) {
+    let t = body_t(b, p);
+    let mid = b.spine.neck.lerp(b.spine.sacrum, t);
+    let d = p - mid;
+    (d.y.atan2(d.z.max(-d.z) + 1e-4), d.z - mid.z)
+}
+
+fn pattern_colour(design: u8, b: &Blueprint, p: Vec3, base: Vec3) -> Vec3 {
+    let t = body_t(b, p);
+    let (ang, lift) = body_spin(b, p);
+    let belly = lift < -0.01;
+    let ink = rgb(0x41335A);
+    let cream = rgb(0xFFF6EA);
+    let gold = rgb(0xF0D36A);
+    match design {
+        14 | 44 => {
+            if belly && t < 0.48 {
+                cream
+            } else {
+                base
+            }
+        }
+        15 | 42 | 43 => {
+            if (0.40..0.52).contains(&t) {
+                if design == 43 { rgb(0xE4576A) } else { rgb(0xF6E27A) }
+            } else if t > 0.82 {
+                cream
+            } else {
+                base
+            }
+        }
+        18 => {
+            if belly && t < 0.62 {
+                cream
+            } else if ang.abs() > 1.15 {
+                base
+            } else {
+                rgb(0xF7F1EA)
+            }
+        }
+        21 => {
+            if belly {
+                cream
+            } else {
+                base
+            }
+        }
+        28 => {
+            let quilt = ((t * 7.0).fract() < 0.12) || ((ang * 2.2).sin().abs() < 0.18);
+            if quilt { cream } else { base }
+        }
+        29 | 34 | 45 => {
+            if belly {
+                if design == 45 { cream } else { base }
+            } else {
+                base * 0.92 + cream * 0.08
+            }
+        }
+        46 => {
+            let band = (t * 6.0).floor() as i32 % 3;
+            match band {
+                0 => rgb(0xF2A0B8),
+                1 => rgb(0xA9D4F5),
+                _ => rgb(0xF6E27A),
+            }
+        }
+        48 => {
+            let cell = ((t * 5.0).floor() as i32 + (ang * 2.4).floor() as i32) & 1;
+            if cell == 0 && ((t * 5.0).fract() - 0.5).hypot((ang * 2.4).fract() - 0.5) < 0.28 {
+                cream
+            } else {
+                base
+            }
+        }
+        49 => {
+            let check = ((t * 6.0).floor() as i32 + (ang * 2.6).floor() as i32) & 1;
+            if check == 0 { cream } else { base }
+        }
+        58 => {
+            if ((t * 8.0).floor() as i32) & 1 == 0 {
+                gold
+            } else {
+                ink
+            }
+        }
+        59 => {
+            let spot = ((t * 4.2).fract() - 0.5).hypot((ang * 1.8).fract() - 0.5) < 0.22;
+            if spot { ink } else { base }
+        }
+        _ => {
+            if t > 0.86 {
+                base * 0.78 + cream * 0.22
+            } else if t < 0.10 {
+                base * 0.88 + cream * 0.12
+            } else {
+                base
+            }
+        }
+    }
 }
 
 fn fields<const N: usize>(parts: &[Part], p: &Points<N>) -> [f32; N] {

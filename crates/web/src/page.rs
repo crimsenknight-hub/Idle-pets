@@ -4,11 +4,12 @@ use crate::view::{Helper, View, move_to};
 use crate::words::{SIZES, STAGES, SYSTEMS, hiding, label, short_code, wear_command};
 use pitterpat_core::anatomy::rgb;
 use pitterpat_core::animals::Species;
-use pitterpat_core::cursor::{Colour, Cursor, Shape};
+use pitterpat_core::cursor::Cursor;
 use pitterpat_core::glam::{Vec2, Vec3, vec2};
 use pitterpat_core::link::{HIDE, slug};
 use pitterpat_core::look::Look;
 use pitterpat_core::raster::{Outline, ground_to_screen, screen_to_ground};
+use pitterpat_core::wardrobe::Outfit as Worn;
 use pitterpat_core::wear::Accessory;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -31,7 +32,7 @@ const NOTCH: f64 = 100.0;
 const BODY: f64 = 0.45;
 const BEYOND: f64 = 1.3;
 
-type Outfit = (Species, usize, Accessory);
+type Outfit = (Species, usize, Accessory, Worn);
 
 struct Actor {
     id: u32,
@@ -77,12 +78,12 @@ impl Actor {
         self.view.stale = true;
     }
 
-    fn step(&mut self, helpers: &[Helper], look: Look, now: f64, step: Step) -> bool {
+    fn step(&mut self, helpers: &[Helper], look: Look, worn: Worn, now: f64, step: Step) -> bool {
         let helper = &helpers[self.helper];
         if self.waiting || !helper.ready || now + 2.0 < self.due {
             return false;
         }
-        let outfit = (look.species, look.coat, look.accessory);
+        let outfit = (look.species, look.coat, look.accessory, worn);
         if self.wears != Some(outfit) {
             let gait = self.gait.clone().map_or(JsValue::NULL, JsValue::from);
             let pixels = step.scale * step.density;
@@ -93,6 +94,7 @@ impl Actor {
                 pixels.into(),
                 (self.id * 2 + 7).into(),
                 gait,
+                worn.code().into(),
             ]);
             self.wears = Some(outfit);
         }
@@ -138,6 +140,7 @@ struct Runner {
 pub struct Page {
     pub look: Look,
     pub cursor: Option<Cursor>,
+    pub outfit: Worn,
     pub panel: Option<Panel>,
     helpers: Vec<Helper>,
     small: Actor,
@@ -203,7 +206,13 @@ pub fn open() {
     let hash = window().location().hash().unwrap_or_default();
     let panel = Panel::arrive(&hash);
     let chosen = || (Look::parse(hash.trim_start_matches('#')).unwrap_or_default(), None);
-    let (look, cursor) = panel.as_ref().map_or_else(chosen, Panel::wears);
+    let (look, cursor, outfit) = panel.as_ref().map_or_else(
+        || {
+            let (look, cursor) = chosen();
+            (look, cursor, Worn::NONE)
+        },
+        Panel::wears,
+    );
     let (Some(small), Some(big)) = (Actor::new(0, 0, find("pet")), Actor::new(1, 1, find("big"))) else {
         return;
     };
@@ -213,6 +222,7 @@ pub fn open() {
     let page = Rc::new(RefCell::new(Page {
         look,
         cursor,
+        outfit,
         panel,
         helpers: Vec::new(),
         small,
@@ -459,15 +469,22 @@ fn choice(page: &Shared, text: &str, change: impl Fn(&mut Look) + 'static) -> Ht
 pub fn refresh(page: &Shared) {
     let look = page.borrow().look;
     let habits = look.species.habits();
+    let named = page
+        .borrow()
+        .panel
+        .as_ref()
+        .map(|p| p.app_name())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| habits.name.to_string());
+    find::<Element>("ask-title").set_text_content(Some(&format!("Ask {named} to")));
     if let Some(body) = document().body() {
         let _ = body.style().set_property("--ground", habits.ground);
     }
     let wide = format!("{}px", look.pixels_per_unit() * BODY as f32 * 2.0);
     let _ = page.borrow().handle.style().set_property("--wide", &wide);
     let code = short_code(look);
-    let cursor = page.borrow().cursor;
-    find::<Element>("wear").set_text_content(Some(&wear_command(look, cursor)));
-    point(cursor);
+    find::<Element>("wear").set_text_content(Some(&wear_command(look, None)));
+    point(None);
     if let Ok(history) = window().history() {
         let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&format!("#{code}")));
     }
@@ -529,38 +546,6 @@ pub fn refresh(page: &Shared) {
         Outline::ALL
             .into_iter()
             .map(|o| (choice(page, &label(o.id()), move |l| l.outline = o), o == look.outline))
-            .collect(),
-    );
-    let aim = |to: Option<Cursor>, text: &str| {
-        let button: HtmlElement = make("button");
-        let _ = button.set_attribute("type", "button");
-        button.set_text_content(Some(text));
-        let page = page.clone();
-        on(&button, "click", move |_: web_sys::Event| {
-            page.borrow_mut().cursor = to;
-            refresh(&page);
-        });
-        button
-    };
-    let colour = cursor.map_or(Colour::Coral, |c| c.colour);
-    let mut shapes = vec![(aim(None, "Normal"), cursor.is_none())];
-    shapes.extend(Shape::ALL.into_iter().map(|shape| {
-        let to = Cursor { shape, colour };
-        (aim(Some(to), &label(shape.id())), cursor == Some(to))
-    }));
-    fill("cursors", shapes);
-    let shape = cursor.map_or(Shape::Chevron, |c| c.shape);
-    fill(
-        "colours",
-        Colour::ALL
-            .into_iter()
-            .filter(|_| cursor.is_some())
-            .map(|colour| {
-                let to = Cursor { shape, colour };
-                let button = aim(Some(to), &label(colour.id()));
-                let _ = button.prepend_with_node_1(&swatch(rgb(colour.hex())));
-                (button, cursor == Some(to))
-            })
             .collect(),
     );
     let row: Element = find("moods");
@@ -643,11 +628,9 @@ fn offer_systems() {
         let system = SYSTEMS.iter().find(|s| s.id == id).unwrap_or(&SYSTEMS[2]);
         find::<Element>("how").set_text_content(Some(system.how));
         find::<Element>("command").set_text_content(Some(system.command));
-        let link =
-            format!("https://github.com/RephlexZero/pitterpat/releases/latest/download/{}", system.file);
         let file: Element = find("file");
-        let _ = file.set_attribute("href", &link);
-        file.set_text_content(Some(&format!("Download {}", system.file)));
+        let _ = file.remove_attribute("href");
+        file.set_text_content(Some(system.file));
         for s in &SYSTEMS {
             if let Ok(Some(b)) = document().query_selector(&format!("[data-os={}]", s.id)) {
                 press(&b, s.id == system.id);
@@ -769,7 +752,13 @@ fn tick(p: &mut Page, now: f64) {
         .filter(|_| !p.still)
         .map(|q| screen_to_ground(vec2((q.0 - p.at.0) as f32, (q.1 - p.at.1) as f32) / scale));
     if p.panel.is_none()
-        && p.small.step(&p.helpers, look, now, Step { pointer, clicked: p.clicked, scale, density })
+        && p.small.step(
+            &p.helpers,
+            look,
+            Worn::NONE,
+            now,
+            Step { pointer, clicked: p.clicked, scale, density },
+        )
     {
         p.clicked = false;
     }
@@ -784,7 +773,7 @@ fn tick(p: &mut Page, now: f64) {
         });
         let pointer = toward.or(Some(vec2(-0.35, -0.45)));
         let density = density.min(BIG_PIXELS / scale);
-        p.big.step(&p.helpers, look, now, Step { pointer, clicked: false, scale, density });
+        p.big.step(&p.helpers, look, p.outfit, now, Step { pointer, clicked: false, scale, density });
     }
 
     for r in &mut p.runners {
@@ -800,6 +789,12 @@ fn tick(p: &mut Page, now: f64) {
         r.ground = area.height() * 0.84;
         let left = r.finish - r.at;
         let pointer = Some(if left > 0.0 { vec2(left + 0.45, 0.0) } else { vec2(0.3, -0.4) });
-        r.actor.step(&p.helpers, look, now, Step { pointer, clicked: false, scale: LANE, density });
+        r.actor.step(
+            &p.helpers,
+            look,
+            Worn::NONE,
+            now,
+            Step { pointer, clicked: false, scale: LANE, density },
+        );
     }
 }

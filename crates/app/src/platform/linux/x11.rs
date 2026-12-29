@@ -32,6 +32,10 @@ pub struct X11 {
     relay: Option<Shared>,
     tray: Tray,
     orders: Receiver<Order>,
+    yard: Window,
+    yard_gc: Gcontext,
+    yard_size: (u16, u16),
+    yard_shown: bool,
 }
 
 impl X11 {
@@ -78,6 +82,27 @@ impl X11 {
         conn.shape_rectangles(shape::SO::SET, shape::SK::INPUT, ClipOrdering::UNSORTED, window, 0, 0, &[])?;
         let gc = conn.generate_id()?;
         conn.create_gc(gc, window, &CreateGCAux::new())?;
+        let yard = conn.generate_id()?;
+        conn.create_window(
+            32,
+            yard,
+            root,
+            0,
+            0,
+            1,
+            1,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            visual,
+            &CreateWindowAux::new()
+                .background_pixel(0)
+                .border_pixel(0)
+                .override_redirect(1)
+                .colormap(colormap),
+        )?;
+        conn.shape_rectangles(shape::SO::SET, shape::SK::INPUT, ClipOrdering::UNSORTED, yard, 0, 0, &[])?;
+        let yard_gc = conn.generate_id()?;
+        conn.create_gc(yard_gc, yard, &CreateGCAux::new())?;
         let dpi: Option<f64> = x11rb::resource_manager::new_from_default(&conn)
             .ok()
             .and_then(|db| db.get_value::<f64>("Xft.dpi", "").ok().flatten());
@@ -102,6 +127,10 @@ impl X11 {
             relay: relay::listen(),
             tray: Tray::new(send),
             orders,
+            yard,
+            yard_gc,
+            yard_size: (1, 1),
+            yard_shown: false,
         })
     }
 
@@ -125,7 +154,6 @@ impl X11 {
                 h: m.height.into(),
                 scale: self.scale,
                 density: 1.0,
-                covered: false,
             })
             .collect())
     }
@@ -138,7 +166,6 @@ impl X11 {
             h: self.root_size.1.into(),
             scale: self.scale,
             density: 1.0,
-            covered: false,
         }
     }
 
@@ -150,42 +177,6 @@ impl X11 {
 
     fn heard(&self) -> Heard {
         self.relay.as_ref().and_then(|r| r.lock().ok().map(|r| r.clone())).unwrap_or_default()
-    }
-
-    fn full_windows(&self, screens: &[Screen]) -> Result<Vec<(f64, f64)>, Failure> {
-        let atom = |name: &[u8]| Ok::<_, Failure>(self.conn.intern_atom(true, name)?.reply()?.atom);
-        let (stack, states) = (atom(b"_NET_CLIENT_LIST_STACKING")?, atom(b"_NET_WM_STATE")?);
-        let full = atom(b"_NET_WM_STATE_FULLSCREEN")?;
-        let list = |of: Window, what: Atom| {
-            let reply = self.conn.get_property(false, of, what, AtomEnum::ANY, 0, 1024)?.reply()?;
-            Ok::<Vec<u32>, Failure>(reply.value32().map(Iterator::collect).unwrap_or_default())
-        };
-        let mut open: Vec<Screen> = screens.to_vec();
-        let mut found = Vec::new();
-        for window in list(self.root, stack)?.into_iter().rev() {
-            if self.conn.get_window_attributes(window)?.reply()?.map_state != MapState::VIEWABLE {
-                continue;
-            }
-            let g = self.conn.get_geometry(window)?.reply()?;
-            let at = self.conn.translate_coordinates(window, self.root, 0, 0)?.reply()?;
-            let area = Screen {
-                x: at.dst_x.into(),
-                y: at.dst_y.into(),
-                w: g.width.into(),
-                h: g.height.into(),
-                ..self.whole()
-            };
-            let is_full = list(window, states)?.contains(&full);
-            open.retain(|s| {
-                let (x, y) = s.middle();
-                let under = area.contains(x, y);
-                if under && is_full {
-                    found.push((x, y));
-                }
-                !under
-            });
-        }
-        Ok(found)
     }
 }
 
@@ -211,11 +202,7 @@ impl Stage for X11 {
         if screens.is_empty() {
             screens.push(self.whole());
         }
-        let heard = self.heard();
-        let mut full = self.full_windows(&screens).unwrap_or_default();
-        let (w, h) = self.stretch(heard.pointer);
-        full.extend(heard.full.iter().map(|(x, y)| (x * w, y * h)));
-        Desk::new(screens.into_iter().map(|s| s.covered_at(&full)).collect())
+        Desk::new(screens)
     }
 
     fn pointer(&mut self) -> Option<(f64, f64)> {
@@ -313,6 +300,45 @@ impl Stage for X11 {
 
     fn sound(&mut self, wav: Vec<u8>) {
         super::play(wav);
+    }
+
+    fn show_yard(
+        &mut self,
+        pixels: &[u32],
+        width: usize,
+        height: usize,
+        left: i32,
+        top: i32,
+    ) -> Result<(), Failure> {
+        let (w, h) = (width as u16, height as u16);
+        let mut change = ConfigureWindowAux::new().x(left).y(top);
+        if self.yard_size != (w, h) {
+            change = change.width(u32::from(w)).height(u32::from(h));
+            self.yard_size = (w, h);
+        }
+        self.conn.configure_window(self.yard, &change)?;
+        if !self.yard_shown {
+            self.conn.map_window(self.yard)?;
+            self.yard_shown = true;
+        }
+        let bytes: Vec<u8> = pixels
+            .iter()
+            .flat_map(|p| {
+                let [r, g, b, a] = p.to_le_bytes();
+                [b, g, r, a]
+            })
+            .collect();
+        self.conn.put_image(ImageFormat::Z_PIXMAP, self.yard, self.yard_gc, w, h, 0, 0, 0, 32, &bytes)?;
+        self.conn.flush()?;
+        Ok(())
+    }
+
+    fn hide_yard(&mut self) {
+        if self.yard_shown {
+            let _ = self.conn.unmap_window(self.yard);
+            let _ = self.conn.flush();
+            self.yard_shown = false;
+        }
     }
 }
 

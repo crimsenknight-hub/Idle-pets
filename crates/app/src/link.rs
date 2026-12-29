@@ -1,28 +1,28 @@
 use crate::menu::Order;
-use crate::news::{Looked, Update};
 use crate::platform;
-use crate::settings::{Settings, folder};
+use crate::settings::Settings;
 use crate::stage::FILMS;
 use pitterpat_core::link::{
-    Address, CHANGEABLE, HIDE, IDLE_MINUTES, MARK, NOW, PROTOCOL, Version, pairs, query, slug,
+    Address, CHANGEABLE, HIDE, IDLE_MINUTES, MARK, PROTOCOL, Version, pairs, query, slug,
 };
 use pitterpat_core::moves::Mood;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-const SITE: &str = env!("CARGO_PKG_HOMEPAGE");
+include!(concat!(env!("OUT_DIR"), "/page_files.rs"));
+
 const IDLE: Duration = Duration::from_secs(IDLE_MINUTES as u64 * 60);
 const PATIENCE: Duration = Duration::from_secs(2);
-const RESUME_WITHIN: Duration = Duration::from_secs(600);
+const SEND: Duration = Duration::from_secs(10);
 const MOST_VISITORS: usize = 8;
 const MOST_HEAD: usize = 16 * 1024;
 const MOST_HEADERS: usize = 64;
 const MOST_BODY: usize = 2048;
+const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Wish {
@@ -34,46 +34,37 @@ pub enum Wish {
 pub struct Status {
     pub settings: Settings,
     pub starts: bool,
-    pub installed: bool,
-    pub store: bool,
     pub cursors: bool,
-    pub update: Update,
-    pub looked: Looked,
 }
 
 impl Status {
     fn render(&self) -> String {
         let settings = self.settings.render();
-        let mut out: String = allowed(&settings)
-            .filter(|(key, _)| !self.store || *key != "updates")
-            .map(|(k, v)| format!("{k} = {v}\n"))
-            .collect();
-        let (update, newest) = match self.update {
-            Update::None => ("none", None),
-            Update::Ready(v) => ("ready", Some(v)),
-            Update::Working(v) => ("working", Some(v)),
-            Update::Failed(v) => ("failed", Some(v)),
-        };
-        let looked = match self.looked {
-            Looked::NotYet => "not-yet",
-            Looked::Looking => "looking",
-            Looked::Newest => "newest",
-            Looked::Unreachable => "unreachable",
-        };
+        let mut out: String = allowed(&settings).map(|(k, v)| format!("{k} = {v}\n")).collect();
         for (key, value) in [
             ("protocol", PROTOCOL.to_string()),
             ("version", Version::running().to_string()),
             ("system", std::env::consts::OS.into()),
             ("cursors", self.cursors.to_string()),
             ("starts", self.starts.to_string()),
-            ("installed", self.installed.to_string()),
-            ("store", self.store.to_string()),
-            ("looked", looked.into()),
-            ("update", update.into()),
         ] {
             out += &format!("{key} = {value}\n");
         }
-        newest.map_or(out.clone(), |v| format!("{out}newest = {v}\n"))
+        let pet = self.settings.look.species.id();
+        out += &format!("gacha = {}\n", self.settings.gacha);
+        out += &format!("coins = {}\n", self.settings.hoard.coins);
+        out += &format!("bowl = {}\n", self.settings.hoard.bowl);
+        out += &format!("owned = {}\n", self.settings.hoard.render_owned(pet));
+        out += &format!(
+            "starter = {}\n",
+            self.settings.hoard.starter(pet).map(|item| item.code()).unwrap_or_default()
+        );
+        out += &format!("complete = {}\n", self.settings.hoard.complete(pet));
+        out += &format!("pull = {}\n", self.settings.hoard.can_pull());
+        out += &format!("hunger = {:.3}\n", self.settings.needs.hunger);
+        out += &format!("thirst = {:.3}\n", self.settings.needs.thirst);
+        out += &format!("energy = {:.3}\n", self.settings.needs.energy);
+        out
     }
 }
 
@@ -93,7 +84,6 @@ struct Room {
 
 pub struct Link {
     room: Arc<Room>,
-    site: String,
     heard: Receiver<Wish>,
 }
 
@@ -103,26 +93,15 @@ impl Link {
         platform::random(&mut secret)?;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let address = Address::new(listener.local_addr()?.port(), secret);
-        let site = std::env::var("PITTERPAT_SITE").ok().filter(|s| !s.is_empty());
-        Ok(Link::listen(listener, address, site.unwrap_or_else(|| SITE.into()), status))
+        Ok(Link::listen(listener, address, status))
     }
 
-    pub fn resume(status: Status) -> Option<Link> {
-        let file = resume_file();
-        let kept = std::fs::read_to_string(&file).ok()?;
-        let age = std::fs::metadata(&file).and_then(|m| m.modified()).ok()?.elapsed().ok();
-        let _ = std::fs::remove_file(file);
-        let (address, site) = kept.trim().split_once(' ')?;
-        let address = Address::parse(address).filter(|_| age.is_some_and(|a| a < RESUME_WITHIN))?;
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, address.port)).ok()?;
-        Some(Link::listen(listener, address, site.into(), status))
-    }
-
-    fn listen(listener: TcpListener, address: Address, site: String, status: Status) -> Link {
+    fn listen(listener: TcpListener, address: Address, status: Status) -> Link {
         let (wishes, heard) = channel();
+        let origin = format!("http://{}", address.host());
         let room = Arc::new(Room {
             address,
-            origin: origin(&site),
+            origin,
             status: Mutex::new(status),
             used: Mutex::new(Instant::now()),
             closed: AtomicBool::new(false),
@@ -131,12 +110,18 @@ impl Link {
         });
         let shared = room.clone();
         std::thread::spawn(move || receive(&listener, &shared));
-        Link { room, site, heard }
+        Link { room, heard }
     }
 
     pub fn page(&self) -> String {
         let state = lock(&self.room.status).render();
-        format!("{}#{MARK}={}&{}", self.site, self.room.address, query(pairs(&state)))
+        format!(
+            "http://{}/{}/#{MARK}={}&{}",
+            self.room.address.host(),
+            self.room.address.token,
+            self.room.address,
+            query(pairs(&state))
+        )
     }
 
     pub fn wishes(&self) -> impl Iterator<Item = Wish> + '_ {
@@ -150,15 +135,6 @@ impl Link {
     pub fn idle(&self) -> bool {
         lock(&self.room.used).elapsed() > IDLE
     }
-
-    pub fn keep_for_after_the_update(&self) -> io::Result<()> {
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        forget_the_update();
-        options.open(resume_file())?.write_all(format!("{} {}", self.room.address, self.site).as_bytes())
-    }
 }
 
 impl Drop for Link {
@@ -169,28 +145,17 @@ impl Drop for Link {
     }
 }
 
-pub fn forget_the_update() {
-    let _ = std::fs::remove_file(resume_file());
-}
-
-fn resume_file() -> PathBuf {
-    folder().join("settings-page")
-}
-
-fn origin(site: &str) -> String {
-    let host_at = site.find("://").map_or(0, |i| i + 3);
-    let end = site[host_at..].find('/').map_or(site.len(), |i| host_at + i);
-    site[..end].to_ascii_lowercase()
-}
-
 fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
     what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn receive(listener: &TcpListener, room: &Arc<Room>) {
-    while let Ok((stream, _)) = listener.accept() {
+    while let Ok((stream, from)) = listener.accept() {
         if room.closed.load(Ordering::SeqCst) {
             return;
+        }
+        if !from.ip().is_loopback() {
+            continue;
         }
         if room.visitors.fetch_add(1, Ordering::SeqCst) >= MOST_VISITORS {
             room.visitors.fetch_sub(1, Ordering::SeqCst);
@@ -205,12 +170,12 @@ fn receive(listener: &TcpListener, room: &Arc<Room>) {
 }
 
 fn serve(mut stream: TcpStream, room: &Room) -> io::Result<()> {
-    stream.set_write_timeout(Some(PATIENCE))?;
+    stream.set_write_timeout(Some(SEND))?;
     let Some(request) = Request::read(&mut stream) else {
         return stream.shutdown(Shutdown::Both);
     };
     let reply = room.answer(&request);
-    stream.write_all(reply.render(&room.origin).as_bytes())?;
+    stream.write_all(&reply.render(&room.origin))?;
     stream.shutdown(Shutdown::Write)
 }
 
@@ -287,16 +252,46 @@ fn more(stream: &mut TcpStream, seen: &mut Vec<u8>, until: Instant) -> Option<()
 
 struct Reply {
     status: &'static str,
-    body: String,
+    kind: &'static str,
+    body: Vec<u8>,
     welcome: bool,
+    page: bool,
 }
 
-const FORBIDDEN: Reply = Reply { status: "403 Forbidden", body: String::new(), welcome: false };
-const NOTHING_HERE: Reply = Reply { status: "404 Not Found", body: String::new(), welcome: false };
-const STAY_ON_THE_PAGE: Reply = Reply { status: "204 No Content", body: String::new(), welcome: true };
+const FORBIDDEN: Reply = Reply {
+    status: "403 Forbidden",
+    kind: "text/plain; charset=utf-8",
+    body: Vec::new(),
+    welcome: false,
+    page: false,
+};
+const NOTHING_HERE: Reply = Reply {
+    status: "404 Not Found",
+    kind: "text/plain; charset=utf-8",
+    body: Vec::new(),
+    welcome: false,
+    page: false,
+};
+const STAY_ON_THE_PAGE: Reply = Reply {
+    status: "204 No Content",
+    kind: "text/plain; charset=utf-8",
+    body: Vec::new(),
+    welcome: true,
+    page: false,
+};
 
 impl Reply {
-    fn render(&self, origin: &str) -> String {
+    fn text(status: &'static str, body: String) -> Reply {
+        Reply {
+            status,
+            kind: "text/plain; charset=utf-8",
+            body: body.into_bytes(),
+            welcome: true,
+            page: false,
+        }
+    }
+
+    fn render(&self, origin: &str) -> Vec<u8> {
         let mut head =
             format!("HTTP/1.1 {}\r\nConnection: close\r\nCache-Control: no-store\r\n", self.status);
         if self.welcome {
@@ -304,41 +299,55 @@ impl Reply {
                 "Access-Control-Allow-Origin: {origin}\r\n\
                  Access-Control-Allow-Methods: GET, POST\r\n\
                  Access-Control-Allow-Headers: Content-Type\r\n\
-                 Access-Control-Allow-Private-Network: true\r\n\
                  Vary: Origin\r\n"
             );
         }
+        if self.page {
+            head += &format!("Content-Security-Policy: {POLICY}\r\n");
+        }
         if !self.status.starts_with("204") {
             head += &format!(
-                "Content-Type: text/plain; charset=utf-8\r\n\
+                "Content-Type: {}\r\n\
                  X-Content-Type-Options: nosniff\r\n\
                  Content-Length: {}\r\n",
+                self.kind,
                 self.body.len()
             );
         }
-        format!("{head}\r\n{}", self.body)
+        let mut out = format!("{head}\r\n").into_bytes();
+        out.extend_from_slice(&self.body);
+        out
     }
 }
 
 impl Room {
     fn answer(&self, r: &Request) -> Reply {
         let right_place = matches!(&r.hosts[..], [host] if *host == self.address.host());
-        let right_site = matches!(&r.origins[..], []) || r.origins[..] == [self.origin.as_str()];
+        let right_site = match &r.origins[..] {
+            [] => r.method != "POST",
+            [origin] => origin == &self.origin,
+            _ => false,
+        };
         if !right_place || !right_site {
             return FORBIDDEN;
         }
-        let mut steps = r.path.split('/');
-        let (Some(""), Some(token), Some(what), None) =
-            (steps.next(), steps.next(), steps.next(), steps.next())
+        let Some(rest) = r.path.strip_prefix('/').and_then(|path| path.strip_prefix(&self.address.token))
         else {
             return NOTHING_HERE;
         };
-        if !same_secret(token, &self.address.token) || !["state", "set", "do"].contains(&what) {
+        if !same_secret(
+            r.path.trim_start_matches('/').split('/').next().unwrap_or_default(),
+            &self.address.token,
+        ) {
             return NOTHING_HERE;
         }
+        let file = rest.strip_prefix('/').unwrap_or(rest);
+        if file.is_empty() || file == "index.html" || !matches!(file, "state" | "set" | "do") {
+            return self.asset(r, file);
+        }
         *lock(&self.used) = Instant::now();
-        let state = || Reply { status: "200 OK", body: lock(&self.status).render(), welcome: true };
-        match (r.method.as_str(), what) {
+        let state = || Reply::text("200 OK", lock(&self.status).render());
+        match (r.method.as_str(), file) {
             ("OPTIONS", _) if !r.origins.is_empty() => STAY_ON_THE_PAGE,
             ("GET", "state") => state(),
             ("POST", "set") => {
@@ -361,6 +370,30 @@ impl Room {
         }
     }
 
+    fn asset(&self, r: &Request, file: &str) -> Reply {
+        if r.method != "GET" && r.method != "OPTIONS" {
+            return NOTHING_HERE;
+        }
+        let name = if file.is_empty() { "index.html" } else { file };
+        if name.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
+            return NOTHING_HERE;
+        }
+        let Some((kind, bytes)) = page_file(name) else {
+            return NOTHING_HERE;
+        };
+        *lock(&self.used) = Instant::now();
+        if r.method == "OPTIONS" {
+            return if r.origins.is_empty() { NOTHING_HERE } else { STAY_ON_THE_PAGE };
+        }
+        Reply {
+            status: "200 OK",
+            kind,
+            body: bytes.to_vec(),
+            welcome: !r.origins.is_empty(),
+            page: name.ends_with(".html"),
+        }
+    }
+
     fn change(&self, text: &str) {
         let change = query(allowed(text));
         if !change.is_empty() {
@@ -380,8 +413,9 @@ impl Room {
             ("perform", name) => trick(name).map(Order::Perform),
             ("starts", "true") => Some(Order::StartWithComputer(true)),
             ("starts", "false") => Some(Order::StartWithComputer(false)),
-            ("look_for_update", NOW) => Some(Order::LookForUpdate),
-            ("update", NOW) => Some(Order::UpdateNow),
+            ("pull", _) => Some(Order::Pull),
+            ("starter", "ask") => Some(Order::Starter),
+            ("bath", _) => Some(Order::Bathe),
             _ => None,
         });
         if let Some(order) = order {
@@ -402,38 +436,36 @@ mod tests {
     use pitterpat_core::animals::Species;
     use pitterpat_core::look::Look;
 
-    const OURS: &str = "https://pets.example";
-
     fn link() -> Link {
-        let mut secret = [0; 16];
-        platform::random(&mut secret).unwrap();
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let address = Address::new(listener.local_addr().unwrap().port(), secret);
-        Link::listen(listener, address, format!("{OURS}/pitterpat/"), Status::default())
+        Link::open(Status::default()).unwrap()
     }
 
-    fn send(link: &Link, raw: &str) -> String {
+    fn send(link: &Link, raw: &str) -> Vec<u8> {
         let mut stream = TcpStream::connect(link.room.address.host()).unwrap();
         stream.set_read_timeout(Some(PATIENCE * 3)).unwrap();
         let _ = stream.write_all(raw.as_bytes());
-        let mut reply = String::new();
-        let _ = stream.read_to_string(&mut reply);
+        let mut reply = Vec::new();
+        let _ = stream.read_to_end(&mut reply);
         reply
+    }
+
+    fn text(reply: &[u8]) -> String {
+        String::from_utf8_lossy(reply).into_owned()
     }
 
     fn ask(link: &Link, method: &str, to: &str, headers: &str, body: &str) -> String {
         let (host, token) = (link.room.address.host(), &link.room.address.token);
         let length = body.len();
-        send(
+        text(&send(
             link,
             &format!(
                 "{method} /{token}/{to} HTTP/1.1\r\nHost: {host}\r\n{headers}Content-Length: {length}\r\n\r\n{body}"
             ),
-        )
+        ))
     }
 
-    fn from_ours() -> String {
-        format!("Origin: {OURS}\r\n")
+    fn from_ours(link: &Link) -> String {
+        format!("Origin: {}\r\n", link.room.origin)
     }
 
     fn is_refused(reply: &str, status: &str) -> bool {
@@ -445,39 +477,75 @@ mod tests {
     #[test]
     fn our_page_reads_the_state_and_changes_it() {
         let link = link();
-        let state = ask(&link, "GET", "state", &from_ours(), "");
+        let state = ask(&link, "GET", "state", &from_ours(&link), "");
         assert!(state.starts_with("HTTP/1.1 200 "), "{state}");
-        assert!(state.contains(&format!("Access-Control-Allow-Origin: {OURS}\r\n")));
-        for line in ["speed = 1\n", "protocol = 1\n", "update = none\n", "starts = false\n"] {
+        assert!(state.contains(&format!("Access-Control-Allow-Origin: {}\r\n", link.room.origin)));
+        for line in ["speed = 1\n", "protocol = 1\n", "starts = false\n"] {
             assert!(state.contains(line), "{line} is missing from {state}");
         }
-        assert!(!state.contains("offered") && !state.contains("asked_to_start"));
-        let changed = ask(&link, "POST", "set", &from_ours(), "speed = 1.5\nlook = fox.arctic");
+        assert!(!state.contains("update") && !state.contains("looked") && !state.contains("offered"));
+        let changed = ask(&link, "POST", "set", &from_ours(&link), "speed = 1.5\nlook = fox.arctic");
         assert!(changed.contains("speed = 1.5\n") && changed.contains("look = fox.arctic."), "{changed}");
         assert_eq!(link.wishes().collect::<Vec<_>>(), [Wish::Change("speed=1.5&look=fox.arctic".into())]);
+        let dressed = ask(&link, "POST", "set", &from_ours(&link), "outfit = 1.2.3.20.5");
+        assert!(dressed.contains("outfit = 1.2.3.20.5.0.0\n"), "{dressed}");
+        assert_eq!(link.wishes().collect::<Vec<_>>(), [Wish::Change("outfit=1.2.3.20.5".into())]);
+        let mut kept = Settings {
+            home: Some((12.0, 34.0)),
+            food: Some((10.0, 40.0)),
+            water: Some((20.0, 40.0)),
+            ..Settings::default()
+        };
+        kept.remember_name("mainecoon", "Mochi");
+        kept.outfits.push(("wolf".into(), pitterpat_core::wardrobe::Outfit::parse("1.0.0.0.0.0")));
+        link.tell(Status { settings: kept.clone(), ..Status::default() });
+        let after =
+            ask(&link, "POST", "set", &from_ours(&link), "outfit = 2.0.0.0.0.0\nname = Pip\nroam = true");
+        assert!(after.contains("outfit = 2.0.0.0.0.0.0\n") && after.contains("name = Pip\n"), "{after}");
+        assert!(after.contains("roam = true\n"), "{after}");
+        let status = lock(&link.room.status).settings.clone();
+        assert_eq!(status.home, kept.home);
+        assert_eq!(status.food, kept.food);
+        assert_eq!(status.water, kept.water);
+        assert_eq!(status.name, "Pip");
+        assert_eq!(
+            status.outfits.iter().find(|(id, _)| id == "wolf").map(|(_, o)| o.code()),
+            Some("1.0.0.0.0.0.0".into())
+        );
     }
 
     #[test]
     fn values_are_kept_within_bounds_and_unknown_keys_go_nowhere() {
         let link = link();
-        let odd = "speed = 900\nmax_fps = -4\nlook = ../../secrets\noffered = 9.9.9\nrun = rm\n";
-        let state = ask(&link, "POST", "set", &from_ours(), odd);
+        let odd =
+            "speed = 900\nmax_fps = -4\nlook = ../../secrets\noffered = 9.9.9\nrun = rm\nupdates = true\n";
+        let state = ask(&link, "POST", "set", &from_ours(&link), odd);
         assert!(state.contains("speed = 2\n") && state.contains("max_fps = 10\n"), "{state}");
         assert!(state.contains(&format!("look = {}\n", Look::default().code())));
         let heard: Vec<_> = link.wishes().collect();
         assert_eq!(heard, [Wish::Change("speed=900&max_fps=-4&look=../../secrets".into())]);
-        ask(&link, "POST", "set", &from_ours(), "offered = 9.9.9");
+        ask(&link, "POST", "set", &from_ours(&link), "offered = 9.9.9\nupdates = true");
         assert_eq!(link.wishes().count(), 0);
     }
 
     #[test]
     fn obs_mode_reaches_the_page_only_where_it_works() {
         let link = link();
-        let state = ask(&link, "GET", "state", &from_ours(), "");
+        let state = ask(&link, "GET", "state", &from_ours(&link), "");
         assert_eq!(state.contains("obs = false\n"), FILMS, "{state}");
-        ask(&link, "POST", "set", &from_ours(), "obs = true");
+        ask(&link, "POST", "set", &from_ours(&link), "obs = true");
         let wanted = FILMS.then(|| Wish::Change("obs=true".into()));
         assert_eq!(link.wishes().collect::<Vec<_>>(), Vec::from_iter(wanted));
+    }
+
+    #[test]
+    fn care_tools_and_bath_reach_the_app() {
+        let link = link();
+        let state = ask(&link, "POST", "set", &from_ours(&link), "tool = brush");
+        assert!(state.contains("tool = brush\n"), "{state}");
+        assert_eq!(link.wishes().collect::<Vec<_>>(), [Wish::Change("tool=brush".into())]);
+        ask(&link, "POST", "do", &from_ours(&link), "bath = now");
+        assert_eq!(link.wishes().collect::<Vec<_>>(), [Wish::Do(Order::Bathe)]);
     }
 
     #[test]
@@ -499,12 +567,20 @@ mod tests {
             let look = Look { species, coat: 0, ..Look::default() };
             link.tell(Status { settings: Settings { look, ..Settings::default() }, ..Status::default() });
             for m in species.habits().moves {
-                ask(&link, "POST", "do", &from_ours(), &format!("perform = {}", slug(m.label)));
+                ask(&link, "POST", "do", &from_ours(&link), &format!("perform = {}", slug(m.label)));
                 assert_eq!(link.wishes().last(), Some(Wish::Do(Order::Perform(m.mood))), "{}", m.label);
             }
         }
-        for junk in ["perform = explode", "perform", "update = later", "quit = now", "starts = maybe", ""] {
-            ask(&link, "POST", "do", &from_ours(), junk);
+        for junk in [
+            "perform = explode",
+            "perform",
+            "update = later",
+            "look_for_update = now",
+            "quit = now",
+            "starts = maybe",
+            "",
+        ] {
+            ask(&link, "POST", "do", &from_ours(&link), junk);
         }
         assert_eq!(link.wishes().count(), 0);
     }
@@ -512,11 +588,9 @@ mod tests {
     #[test]
     fn browsers_may_ask_first_but_only_for_our_page() {
         let link = link();
-        let asking =
-            "Access-Control-Request-Method: POST\r\nAccess-Control-Request-Private-Network: true\r\n";
-        let reply = ask(&link, "OPTIONS", "set", &(from_ours() + asking), "");
+        let asking = "Access-Control-Request-Method: POST\r\n";
+        let reply = ask(&link, "OPTIONS", "set", &(from_ours(&link) + asking), "");
         assert!(reply.starts_with("HTTP/1.1 204 "), "{reply}");
-        assert!(reply.contains("Access-Control-Allow-Private-Network: true\r\n"));
         let reply = ask(&link, "OPTIONS", "set", &format!("Origin: https://evil.example\r\n{asking}"), "");
         assert!(is_refused(&reply, "403"), "{reply}");
         assert!(is_refused(&ask(&link, "OPTIONS", "set", asking, ""), "404"));
@@ -525,17 +599,17 @@ mod tests {
     #[test]
     fn other_websites_are_turned_away_even_with_the_token() {
         let link = link();
-        let twice = format!("Origin: {OURS}\r\nOrigin: {OURS}\r\n");
+        let twice = format!("Origin: {}\r\nOrigin: {}\r\n", link.room.origin, link.room.origin);
         for headers in [
-            "Origin: https://evil.example\r\n",
-            "Origin: null\r\n",
-            "Origin: http://pets.example\r\n",
-            "Origin: https://pets.example.evil.example\r\n",
-            "Origin:\r\n",
-            &twice,
+            "Origin: https://evil.example\r\n".to_string(),
+            "Origin: null\r\n".into(),
+            "Origin: http://pets.example\r\n".into(),
+            "Origin: https://rephlexzero.github.io\r\n".into(),
+            "Origin:\r\n".into(),
+            twice,
         ] {
             for (method, to) in [("GET", "state"), ("POST", "set"), ("GET", "set?speed=2"), ("POST", "do")] {
-                let reply = ask(&link, method, to, headers, "speed = 2");
+                let reply = ask(&link, method, to, &headers, "speed = 2");
                 assert!(is_refused(&reply, "403"), "{headers} {method} {to}: {reply}");
             }
         }
@@ -554,10 +628,10 @@ mod tests {
             "Host: 127.0.0.1\r\n".into(),
             format!("{right}Host: evil.example\r\n"),
         ] {
-            let reply = send(&link, &format!("GET /{token}/state HTTP/1.1\r\n{hosts}\r\n"));
+            let reply = text(&send(&link, &format!("GET /{token}/state HTTP/1.1\r\n{hosts}\r\n")));
             assert!(is_refused(&reply, "403"), "{hosts}: {reply}");
         }
-        let reply = send(&link, &format!("GET /{token}/state HTTP/1.1\r\n{right}\r\n"));
+        let reply = text(&send(&link, &format!("GET /{token}/state HTTP/1.1\r\n{right}\r\n")));
         assert!(reply.starts_with("HTTP/1.1 200 "));
     }
 
@@ -575,18 +649,16 @@ mod tests {
             format!("/{close}/state"),
             format!("/{}/state", &token[..31]),
             format!("/{token}0/state"),
-            format!("/{token}"),
-            format!("/{token}/"),
             format!("/{token}/settings.conf"),
             format!("/{token}/../state"),
             format!("/{token}/state/"),
             format!("x/{token}/state"),
         ] {
-            let reply = send(&link, &format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n"));
+            let reply = text(&send(&link, &format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n")));
             assert!(is_refused(&reply, "404"), "{path}: {reply}");
         }
         for (method, to) in [("PUT", "set"), ("DELETE", "state"), ("POST", "state"), ("get", "state")] {
-            assert!(is_refused(&ask(&link, method, to, &from_ours(), ""), "404"), "{method} {to}");
+            assert!(is_refused(&ask(&link, method, to, &from_ours(&link), ""), "404"), "{method} {to}");
         }
         assert_eq!(link.wishes().count(), 0);
     }
@@ -607,7 +679,7 @@ mod tests {
             "GET\r\n\r\n".into(),
             "\r\n\r\n".into(),
         ] {
-            assert_eq!(send(&link, &raw), "", "{}", raw.chars().take(200).collect::<String>());
+            assert_eq!(send(&link, &raw), Vec::<u8>::new(), "{}", raw.chars().take(200).collect::<String>());
         }
         assert_eq!(link.wishes().count(), 0);
     }
@@ -619,7 +691,7 @@ mod tests {
         let silent = TcpStream::connect(&host).unwrap();
         let mut dripping = TcpStream::connect(&host).unwrap();
         let began = Instant::now();
-        let state = ask(&link, "GET", "state", &from_ours(), "");
+        let state = ask(&link, "GET", "state", &from_ours(&link), "");
         assert!(state.starts_with("HTTP/1.1 200 ") && began.elapsed() < PATIENCE / 2);
         while began.elapsed() < PATIENCE * 2 && dripping.write_all(b"x").is_ok() {
             std::thread::sleep(PATIENCE / 20);
@@ -655,7 +727,7 @@ mod tests {
         send(&link, &format!("GET /state HTTP/1.1\r\nHost: {host}\r\n\r\n"));
         ask(&link, "GET", "state", "Origin: https://evil.example\r\n", "");
         assert!(link.idle());
-        ask(&link, "GET", "state", &from_ours(), "");
+        ask(&link, "GET", "state", &from_ours(&link), "");
         assert!(!link.idle());
         drop(link);
         let begun = Instant::now();
@@ -666,15 +738,33 @@ mod tests {
     }
 
     #[test]
-    fn the_page_is_given_the_state_in_its_own_address() {
+    fn the_page_is_served_from_this_computer_with_the_secret_in_the_path() {
         let link = link();
         let page = link.page();
-        let (site, hash) = page.split_once('#').unwrap();
-        assert_eq!(site, format!("{OURS}/pitterpat/"));
-        assert!(hash.bytes().all(|b| b.is_ascii_alphanumeric() || b"=&.-_".contains(&b)), "{hash}");
-        let told: Vec<_> = pairs(hash).collect();
-        assert_eq!(told[0], (MARK, link.room.address.to_string().as_str()));
-        assert!(told.contains(&("speed", "1")) && told.contains(&("update", "none")));
+        assert!(page.starts_with(&format!(
+            "http://{}/{}/#",
+            link.room.address.host(),
+            link.room.address.token
+        )));
+        assert!(!page.contains("rephlexzero") && !page.contains("github.io"));
+        let (host, token) = (link.room.address.host(), &link.room.address.token);
+        let reply = text(&send(&link, &format!("GET /{token}/ HTTP/1.1\r\nHost: {host}\r\n\r\n")));
+        assert!(reply.starts_with("HTTP/1.1 200 "), "{reply}");
+        assert!(reply.contains("Content-Type: text/html"));
+        assert!(reply.contains("Pitterpat"));
+        assert!(!reply.contains("https://rephlexzero.github.io"));
+        let wasm = page_names()
+            .iter()
+            .copied()
+            .find(|name| name.ends_with(".wasm"))
+            .expect("the page ships its program");
+        let reply = send(&link, &format!("GET /{token}/{wasm} HTTP/1.1\r\nHost: {host}\r\n\r\n"));
+        let reply_text = text(&reply);
+        assert!(reply_text.starts_with("HTTP/1.1 200 "), "{reply_text}");
+        assert!(reply_text.contains("Content-Type: application/wasm"));
+        assert!(page_file("gaits/mainecoon.gait").is_some());
+        assert!(page_file("gaits/kitten.gait").is_some());
+        assert!(page_file("fonts/grandstander.woff2").is_some());
     }
 
     #[test]
@@ -685,9 +775,10 @@ mod tests {
     }
 
     #[test]
-    fn the_origin_is_the_site_without_its_path() {
-        assert_eq!(origin(SITE), "https://rephlexzero.github.io");
-        assert_eq!(origin("http://127.0.0.1:8080/a/b"), "http://127.0.0.1:8080");
-        assert_eq!(origin("http://LOCALHOST:8080"), "http://localhost:8080");
+    fn a_post_without_the_page_origin_is_turned_away() {
+        let link = link();
+        let reply = ask(&link, "POST", "set", "", "speed = 2");
+        assert!(is_refused(&reply, "403"), "{reply}");
+        assert_eq!(link.wishes().count(), 0);
     }
 }

@@ -1,4 +1,4 @@
-use pitterpat_core::link::{Address, PROTOCOL, pairs};
+use pitterpat_core::link::{Address, pairs};
 use pitterpat_core::look::Look;
 use pitterpat_core::raster::Canvas;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -62,6 +62,7 @@ const SCREENS: [Screen; 2] = [
 
 struct FakeApp {
     address: Address,
+    answers: bool,
     heard: Arc<Mutex<Vec<String>>>,
 }
 
@@ -88,18 +89,19 @@ fn the_built_page_draws_every_animal_in_its_true_shape() {
 }
 
 #[test]
-fn settings_reach_the_app_and_an_older_app_is_offered_an_update() {
+fn settings_reach_the_app_and_never_offer_an_update() {
     let (Ok(site), Ok(browser)) = (built_site(), browser()) else {
         return println!("skipped, see the other test");
     };
     let fox = Look::parse("fox").unwrap().code();
     let app = FakeApp::start(true);
-    let visit = open(&site, &browser, &SCREENS[1], CHOOSING_TAKES, &app.hash(), CHOOSING);
+    let visit = open(&site, &browser, &SCREENS[1], CHOOSING_TAKES, "", CHOOSING, Some(&app));
     let broken: Vec<&str> = visit.log.lines().filter(|l| is_failure(l)).collect();
     assert!(broken.is_empty(), "the page failed:\n{}", broken.join("\n"));
     assert!(!tag_with(&visit.page, "id=\"panel\"").contains("hidden"), "the settings are not shown");
-    assert!(!visit.page.contains(&app.address.token), "the token is still in the page or its address");
-    assert!(visit.page.contains("doesn’t know that one yet") && visit.page.contains("Update Pitterpat"));
+    assert!(!visit.page.contains(&app.token_text()), "the token is still in the page or its address");
+    assert!(visit.page.contains("doesn’t know that one yet") && !visit.page.contains("Update Pitterpat"));
+    assert!(visit.page.contains("Hide Me!"));
     let look = format!("POST set look={fox}");
     app.expect(&["GET state ", "POST set speed=1.5", "POST do perform=", &look]);
 }
@@ -110,8 +112,8 @@ fn settings_reach_the_app_even_when_the_browser_hides_its_answers() {
         return println!("skipped, see the other test");
     };
     let fox = Look::parse("fox").unwrap().code();
-    let app = FakeApp::start(false);
-    let (mut command, profile) = visit(&site, &browser, &SCREENS[1], 0, &app.hash(), CHOOSING);
+    let app = FakeApp::start_apart(false);
+    let (mut command, profile) = visit(&site, &browser, &SCREENS[1], 0, &app.hash(), CHOOSING, None);
     let mut running =
         command.arg("--remote-debugging-port=0").stderr(Stdio::null()).spawn().expect("it starts");
     let look = format!("GET set?speed=1.5&look={fox} ");
@@ -128,8 +130,18 @@ fn settings_reach_the_app_even_when_the_browser_hides_its_answers() {
 impl FakeApp {
     const STATE: &str = "version = 0.0.1\nlook = cat.ginger\ncursor = off\ncursors = true\nspeed = 1\n";
 
+    fn token_text(&self) -> String {
+        self.address.token.clone()
+    }
+
     fn hash(&self) -> String {
-        format!("#app={}&{}", self.address, FakeApp::STATE.trim().replace('\n', "&"))
+        self.hash_on(self.address.port)
+    }
+
+    fn hash_on(&self, port: u16) -> String {
+        let mut address = self.address.clone();
+        address.port = port;
+        format!("#app={address}&{}", FakeApp::STATE.trim().replace('\n', "&"))
     }
 
     fn has(&self, request: &str) -> bool {
@@ -143,11 +155,14 @@ impl FakeApp {
     }
 
     fn start(answers: bool) -> FakeApp {
+        FakeApp { address: Address::new(1, [0x5A; 16]), answers, heard: Arc::new(Mutex::new(Vec::new())) }
+    }
+
+    fn start_apart(answers: bool) -> FakeApp {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
         let address = Address::new(listener.local_addr().expect("an address").port(), [0x5A; 16]);
-        assert_eq!(address.protocol, PROTOCOL);
         let heard = Arc::new(Mutex::new(Vec::new()));
-        let app = FakeApp { address: address.clone(), heard: heard.clone() };
+        let app = FakeApp { address: address.clone(), answers, heard: heard.clone() };
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let (heard, start) = (heard.clone(), format!("/{}/", address.token));
@@ -189,7 +204,7 @@ fn the_page_runs_only_its_own_files_and_talks_only_to_this_computer() {
     for rule in [
         "default-src 'none';",
         "script-src 'self' 'wasm-unsafe-eval';",
-        "connect-src 'self' http://127.0.0.1:*;",
+        "connect-src 'self';",
         "base-uri 'none';",
     ] {
         assert!(policy.contains(rule), "{rule} is missing from {policy}");
@@ -206,7 +221,7 @@ fn an_animal_that_swims_has_no_race() {
     };
     let mut page = String::new();
     for seconds in PATIENCE {
-        page = open(&site, &browser, &SCREENS[1], seconds, "", SWIMMING).page;
+        page = open(&site, &browser, &SCREENS[1], seconds, "", SWIMMING, None).page;
         if page.contains("data-swimmer=\"true none false\"") {
             return;
         }
@@ -227,7 +242,7 @@ fn check(site: &Path, browser: &Path, screen: &Screen) {
     let name = screen.name;
     let mut visit = None;
     for seconds in PATIENCE {
-        let latest = visit.insert(open(site, browser, screen, seconds, "", COMING_BACK));
+        let latest = visit.insert(open(site, browser, screen, seconds, "", COMING_BACK, None));
         let broken: Vec<&str> = latest.log.lines().filter(|l| is_failure(l)).collect();
         assert!(broken.is_empty(), "{name}: the page or a worker failed:\n{}", broken.join("\n"));
         let drawn = canvases(&latest.page, screen).iter().all(|(_, tag)| drawn_size(tag).is_some());
@@ -335,14 +350,17 @@ fn visit(
     seconds: u64,
     hash: &str,
     script: &'static str,
+    app: Option<&FakeApp>,
 ) -> (Command, PathBuf) {
     let server = TcpListener::bind("127.0.0.1:0").expect("a free port");
     let address = server.local_addr().expect("an address");
     let site = site.to_path_buf();
+    let hash = app.map_or_else(|| hash.to_string(), |app| app.hash_on(address.port()));
+    let app = app.map(|app| (app.token_text(), app.answers, app.heard.clone()));
     std::thread::spawn(move || {
         for stream in server.incoming().flatten() {
-            let site = site.clone();
-            std::thread::spawn(move || serve(stream, &site, Duration::from_secs(seconds), script));
+            let (site, app) = (site.clone(), app.clone());
+            std::thread::spawn(move || serve(stream, &site, Duration::from_secs(seconds), script, app));
         }
     });
     let profile = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{}-{}", screen.name, address.port()));
@@ -365,8 +383,9 @@ fn open(
     seconds: u64,
     hash: &str,
     script: &'static str,
+    app: Option<&FakeApp>,
 ) -> Visit {
-    let (mut command, profile) = visit(site, browser, screen, seconds, hash, script);
+    let (mut command, profile) = visit(site, browser, screen, seconds, hash, script, app);
     let out = command.args(["--enable-logging=stderr", "--dump-dom"]).output().expect("the browser starts");
     let _ = std::fs::remove_dir_all(profile);
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
@@ -375,7 +394,24 @@ fn open(
     visit
 }
 
-fn serve(mut stream: TcpStream, site: &Path, hold: Duration, script: &str) -> Option<()> {
+type Heard = Arc<Mutex<Vec<String>>>;
+
+fn serve(
+    mut stream: TcpStream,
+    site: &Path,
+    hold: Duration,
+    script: &str,
+    app: Option<(String, bool, Heard)>,
+) -> Option<()> {
+    if let Some((token, answers, heard)) = &app {
+        let start = format!("/{token}/");
+        let mut peek = [0u8; 512];
+        let n = stream.peek(&mut peek).ok()?;
+        let first = String::from_utf8_lossy(&peek[..n]);
+        if first.split(' ').nth(1).is_some_and(|path| path.starts_with(&start)) {
+            return FakeApp::answer(stream, &start, heard, *answers);
+        }
+    }
     let mut lines = BufReader::new(stream.try_clone().ok()?).lines();
     let request = lines.next()?.ok()?;
     lines.map_while(Result::ok).find(String::is_empty);

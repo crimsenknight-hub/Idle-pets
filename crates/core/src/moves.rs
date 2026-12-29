@@ -22,6 +22,17 @@ pub enum Mood {
     Tumble,
     Dizzy,
     Shake,
+    Eat,
+    Drink,
+    Yawn,
+    Scratch,
+    Roll,
+    Beg,
+    Sniff,
+    Sneeze,
+    Leap,
+    ChaseTail,
+    Wobble,
     Trick(u8),
 }
 
@@ -134,6 +145,17 @@ pub fn seconds(species: Species, mood: Mood) -> f32 {
     match mood {
         Mood::Idle | Mood::Nap | Mood::Held | Mood::Fall => f32::INFINITY,
         Mood::Tap | Mood::Tumble => 1.0,
+        Mood::Eat => 3.2,
+        Mood::Drink => 2.8,
+        Mood::Yawn => 2.2,
+        Mood::Scratch => 2.4,
+        Mood::Roll => 3.0,
+        Mood::Beg => 3.0,
+        Mood::Sniff => 2.6,
+        Mood::Sneeze => 1.4,
+        Mood::Leap => 1.2,
+        Mood::ChaseTail => 3.2,
+        Mood::Wobble => 2.4,
         Mood::Dizzy => DIZZY,
         Mood::Shake => 0.95,
         Mood::Wake => 1.1,
@@ -289,6 +311,17 @@ pub fn perform(species: Species, mood: Mood, cue: Cue) -> Act {
             reel(cue.t, &mut act);
         }
         Mood::Shake => shake_off(species.is_winged(), cue.t, &mut act),
+        Mood::Eat
+        | Mood::Drink
+        | Mood::Yawn
+        | Mood::Scratch
+        | Mood::Roll
+        | Mood::Beg
+        | Mood::Sniff
+        | Mood::Sneeze
+        | Mood::Leap
+        | Mood::ChaseTail
+        | Mood::Wobble => pastime(mood, cue, &mut act),
         _ => (species.habits().perform)(mood, cue, &mut act),
     }
     if cue.left {
@@ -724,6 +757,93 @@ fn reel(t: f32, a: &mut Act) {
     p.ear_spread = [0.4 * wave(t - 0.05, 4.5) * clearing; 2];
     a.eyes = if t < DIZZY - 1.0 { Eyes::Asleep } else { Eyes::Open };
     a.snap = 2.6;
+}
+
+fn pastime(mood: Mood, c: Cue, a: &mut Act) {
+    let t = c.t;
+    a.posture = sit();
+    let p = &mut a.posture;
+    match mood {
+        Mood::Eat => {
+            let chew = wave(t, 2.4);
+            p.pitch = 0.28;
+            p.head_pitch = 0.42 + 0.06 * chew;
+            p.mouth = 0.35 + 0.25 * chew.max(0.0);
+            p.look = 0.2;
+            a.eyes = Eyes::Happy;
+        }
+        Mood::Drink => {
+            let lap = wave(t, 3.2);
+            p.pitch = 0.34;
+            p.head_pitch = 0.55;
+            p.tongue = 0.7 * lap.max(0.0);
+            p.look = 0.1;
+        }
+        Mood::Yawn => {
+            p.mouth = bump(t, 0.25, 1.6);
+            p.head_pitch = -0.18 * bump(t, 0.2, 1.7);
+            p.stretch = 1.0 + 0.04 * bump(t, 0.3, 1.5);
+            a.eyes = if (0.3..1.5).contains(&t) { Eyes::Happy } else { Eyes::Open };
+        }
+        Mood::Scratch => {
+            let rub = wave(t, 2.8);
+            p.feet[1] = vec3(0.05, 0.12, 0.46 + 0.05 * rub);
+            p.head_roll = 0.34;
+            p.head_yaw = -0.2;
+            p.ear_pitch = [0.2, -0.15];
+            a.eyes = Eyes::Happy;
+        }
+        Mood::Roll => {
+            a.posture = on_back();
+            let p = &mut a.posture;
+            p.roll = PI + 0.2 * wave(t, 0.5);
+            p.head_yaw = 0.4 * wave(t, 0.4);
+            a.eyes = Eyes::Happy;
+        }
+        Mood::Beg => {
+            p.pitch = -0.85;
+            p.settle = 1.0;
+            p.feet[0] = vec3(0.02, 0.04, 0.28);
+            p.feet[1] = vec3(0.02, -0.04, 0.28);
+            p.head_pitch = -0.1;
+            p.look = 0.8;
+            a.eyes = Eyes::Happy;
+        }
+        Mood::Sniff => {
+            p.pitch = 0.18;
+            p.head_pitch = 0.35;
+            p.head_yaw = 0.35 * wave(t, 0.7);
+            p.look = 0.3;
+        }
+        Mood::Sneeze => {
+            let burst = bump(t, 0.45, 0.85);
+            p.head_pitch = -0.25 * bump(t, 0.1, 0.45) + 0.35 * burst;
+            p.mouth = burst;
+            p.ear_pitch = [-0.4 * burst; 2];
+            a.eyes = if burst > 0.4 { Eyes::Asleep } else { Eyes::Open };
+        }
+        Mood::Leap => {
+            let up = bump(t, 0.15, 0.85);
+            p.lift = 0.22 * up;
+            p.tuck = up;
+            p.ear_pitch = [0.3; 2];
+            p.look = 1.0;
+        }
+        Mood::ChaseTail => {
+            p.bend_yaw = 1.1;
+            p.head_yaw = 1.2;
+            p.tail_yaw = -0.8 + 0.4 * wave(t, 1.4);
+            p.twist = 0.3 * wave(t, 1.4);
+            a.eyes = Eyes::Happy;
+        }
+        Mood::Wobble => {
+            p.roll = 0.18 * wave(t, 0.8);
+            p.head_roll = 0.22 * wave(t, 0.8);
+            p.lift = -0.02;
+            a.eyes = Eyes::Asleep;
+        }
+        _ => {}
+    }
 }
 
 fn shake_off(bird: bool, t: f32, a: &mut Act) {

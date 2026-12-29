@@ -17,7 +17,6 @@ pub struct Report {
 #[derive(Clone, Debug, Default)]
 pub struct Heard {
     pub pointer: Option<Report>,
-    pub full: Vec<(f64, f64)>,
 }
 
 pub type Shared = Arc<Mutex<Heard>>;
@@ -31,12 +30,6 @@ impl Sink {
             && let Ok(mut slot) = self.0.lock()
         {
             slot.pointer = Some(r);
-        }
-    }
-
-    fn covered(&self, middles: &str) {
-        if let Ok(mut slot) = self.0.lock() {
-            slot.full = middles.split(';').filter_map(parse).map(|r| (r.x, r.y)).collect();
         }
     }
 }

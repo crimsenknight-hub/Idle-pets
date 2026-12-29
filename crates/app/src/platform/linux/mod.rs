@@ -1,6 +1,4 @@
 mod ask;
-mod cosmic;
-mod fronts;
 mod mouse;
 mod relay;
 mod tray;
@@ -16,7 +14,16 @@ pub use ask::ask;
 pub fn prepare_console() {}
 
 pub fn browse(page: &str) -> std::io::Result<()> {
-    crate::news::finish(crate::news::quiet("xdg-open").arg(page))
+    if !page.starts_with("http://127.0.0.1:") {
+        return Err(std::io::Error::other("the settings page is only opened on this computer"));
+    }
+    Command::new("xdg-open")
+        .arg(page)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    Ok(())
 }
 
 pub fn open() -> Result<Box<dyn Stage>, Failure> {

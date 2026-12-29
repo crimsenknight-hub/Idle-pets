@@ -17,9 +17,9 @@ Each file in `animals/` holds one animal: rounded shapes on the 33 bones of `ana
 
 On the website, `page.rs` only handles taps and positions. Three workers (`hand.rs`) build, move and draw the animals, and `pace.rs` gives up smoothing first and then sharpness on slow phones. Nothing heavy belongs on the page's own thread.
 
-## The settings page
+## Settings
 
-Settings… in the tray opens the website with the app's address in the `#` part. `crates/app/src/link.rs` answers on this computer only, `crates/web/src/panel.rs` is the page's side, and what both must agree on is in `crates/core/src/link.rs`. Unknown keys are ignored on both sides, so a new setting needs no new `PROTOCOL`; raise it only when an old app would misunderstand the page. The page is always the newest one, so it has to keep working with every released app.
+Settings… in the tray opens a page that the program serves from files built into the binary. The server binds `127.0.0.1` only, runs only while the page is in use, and requires the per-session secret plus exact Host and Origin checks. `crates/core/src/link.rs` is what the page and the app agree on. The page has no update actions and no remote site.
 
 ## Ethos
 
@@ -28,7 +28,7 @@ Settings… in the tray opens the website with the app's address in the `#` part
 - When something breaks, add the test or lint that would have caught it, not a note. Rules about the repo itself are in `crates/core/tests/repo.rs`, and the built website is opened in a browser by `crates/web/tests/page.rs`.
 - Motion depends on time, never on frames. Anything that costs work while the animal is asleep or paused is a bug.
 - Shapes are round and few. If a detail can't be seen at 96 pixels, leave it out.
-- It never reads the keyboard. It goes online for one thing, asking GitHub for a newer version, and only while that is switched on.
+- It never reads the keyboard, and this fork never goes online. The settings page is local only.
 - Eyes are small flat dots without shine. Colours are pastel.
 
 ## Add an animal
@@ -61,20 +61,6 @@ Running the app with a cursor style changes your real cursor. `pitterpat cursor 
 - `hot.md`: what is in progress, what is next, and questions for the owner. Refresh it, and its `As of` date, when the focus moves.
 - `log.md`: what git can't record, such as choices, dead ends and results from real machines. Most commits need no entry. Add new ones at the bottom.
 - `wiki/`: one idea per page, each with a row in `index.md`.
-
-## The Microsoft Store
-
-`release.yml` also packs the Windows program as `Pitterpat.msix` from `assets/store`, installs it and tries it, also for a pull request that changes either. The package's first number is one higher than ours, because the Store refuses a 0. The `store` job sends it for review after a release, and only runs once the repository has the values below. Set the variable last, and only after the first version is live, because it switches the job on:
-
-| Kind | Name | Where it is in Partner Center |
-|---|---|---|
-| Variable | `STORE_PRODUCT_ID` | Product identity, Store ID: 9PDSW1P0888D |
-| Secret | `SELLER_ID` | Account settings |
-| Secret | `AZURE_AD_TENANT_ID` | Microsoft Entra |
-| Secret | `AZURE_AD_APPLICATION_CLIENT_ID` | Microsoft Entra |
-| Secret | `AZURE_AD_APPLICATION_SECRET` | Microsoft Entra |
-
-The first version goes in by hand. `listing.md` in the same folder has the text for it.
 
 ## Release
 

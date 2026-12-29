@@ -301,6 +301,19 @@ pub fn speak(species: Species, sound: Sound) -> Vec<i16> {
     out
 }
 
+pub fn chime() -> Vec<i16> {
+    let rate = RATE as f32;
+    let samples = (0.28 * rate) as usize;
+    let mut out = Vec::with_capacity(samples);
+    for i in 0..samples {
+        let t = i as f32 / rate;
+        let fade = (1.0 - t / 0.28).max(0.0);
+        let tone = (t * 1760.0 * TAU).sin() + 0.35 * (t * 2640.0 * TAU).sin();
+        out.push((tone * fade * fade * 9000.0) as i16);
+    }
+    out
+}
+
 pub fn wav(samples: &[i16]) -> Vec<u8> {
     let bytes = samples.len() as u32 * 2;
     let mut out = Vec::with_capacity(44 + bytes as usize);
@@ -336,5 +349,13 @@ mod tests {
                 assert!(v.len() as f32 <= RATE as f32 * LONGEST);
             }
         }
+    }
+
+    #[test]
+    fn a_toy_bell_is_a_short_chime() {
+        let v = chime();
+        let peak = v.iter().map(|x| x.unsigned_abs()).max().unwrap();
+        assert!((1500..32000).contains(&peak), "peak {peak}");
+        assert!(v.len() as f32 <= RATE as f32 * 0.4);
     }
 }

@@ -1,8 +1,3 @@
-use super::cosmic::{
-    zcosmic_toplevel_handle_v1::{self, ZcosmicToplevelHandleV1},
-    zcosmic_toplevel_info_v1::ZcosmicToplevelInfoV1,
-};
-use super::fronts::Fronts;
 use super::mouse::Mice;
 use super::relay::{self, Shared};
 use super::tray::Tray;
@@ -19,19 +14,13 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
-use wayland_client::backend::{ObjectId, WaylandError};
+use wayland_client::backend::WaylandError;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{
     wl_buffer, wl_compositor, wl_output, wl_pointer, wl_region, wl_registry, wl_seat, wl_shm, wl_shm_pool,
     wl_surface,
 };
-use wayland_client::{
-    Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop, event_created_child,
-};
-use wayland_protocols::ext::foreign_toplevel_list::v1::client::{
-    ext_foreign_toplevel_handle_v1::{self, ExtForeignToplevelHandleV1},
-    ext_foreign_toplevel_list_v1::{self, ExtForeignToplevelListV1},
-};
+use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop};
 use wayland_protocols::ext::image_capture_source::v1::client::{
     ext_image_capture_source_v1::ExtImageCaptureSourceV1,
     ext_output_image_capture_source_manager_v1::ExtOutputImageCaptureSourceManagerV1,
@@ -48,10 +37,6 @@ use wayland_protocols::wp::viewporter::client::{wp_viewport::WpViewport, wp_view
 use wayland_protocols::xdg::xdg_output::zv1::client::{
     zxdg_output_manager_v1::ZxdgOutputManagerV1,
     zxdg_output_v1::{self, ZxdgOutputV1},
-};
-use wayland_protocols_wlr::foreign_toplevel::v1::client::{
-    zwlr_foreign_toplevel_handle_v1::{self, ZwlrForeignToplevelHandleV1},
-    zwlr_foreign_toplevel_manager_v1::{self, ZwlrForeignToplevelManagerV1},
 };
 use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_shell_v1::{self, ZwlrLayerShellV1},
@@ -132,7 +117,6 @@ struct Globals {
     xdg_outputs: Option<ZxdgOutputManagerV1>,
     sources: Option<ExtOutputImageCaptureSourceManagerV1>,
     captures: Option<ExtImageCopyCaptureManagerV1>,
-    details: Option<ZcosmicToplevelInfoV1>,
 }
 
 struct State {
@@ -142,7 +126,6 @@ struct State {
     seen: Option<(f64, f64)>,
     shown: Option<Shown>,
     buffers: Vec<Buffer>,
-    fronts: Fronts<ObjectId>,
 }
 
 pub struct Wayland {
@@ -171,13 +154,7 @@ impl Wayland {
             xdg_outputs: list.bind(&q, 1..=3, ()).ok(),
             sources: list.bind(&q, 1..=1, ()).ok(),
             captures: list.bind(&q, 1..=1, ()).ok(),
-            details: list.bind(&q, 2..=2, ()).ok(),
         };
-        if globals.details.is_some() {
-            let _: Option<ExtForeignToplevelListV1> = list.bind(&q, 1..=1, ()).ok();
-        } else {
-            let _: Option<ZwlrForeignToplevelManagerV1> = list.bind(&q, 2..=3, ()).ok();
-        }
         let _seat: Option<wl_seat::WlSeat> = list.bind(&q, 1..=5, ()).ok();
         let mut state = State {
             globals,
@@ -186,7 +163,6 @@ impl Wayland {
             seen: None,
             shown: None,
             buffers: Vec::new(),
-            fronts: Fronts::default(),
         };
         for g in list.contents().clone_list() {
             if g.interface == "wl_output" {
@@ -365,8 +341,6 @@ impl State {
 
 impl Stage for Wayland {
     fn desk(&mut self) -> Desk {
-        let full =
-            self.relay.as_ref().and_then(|r| r.lock().ok().map(|r| r.full.clone())).unwrap_or_default();
         Desk::new(
             self.state
                 .outputs
@@ -385,9 +359,7 @@ impl Stage for Wayland {
                         } else {
                             o.scale.max(1).into()
                         },
-                        covered: self.state.fronts.cover(&o.wl.id()),
                     }
-                    .covered_at(&full)
                 })
                 .collect(),
         )
@@ -700,107 +672,6 @@ impl Dispatch<wl_buffer::WlBuffer, ()> for State {
     }
 }
 
-impl Dispatch<ZwlrForeignToplevelManagerV1, ()> for State {
-    fn event(
-        state: &mut State,
-        _: &ZwlrForeignToplevelManagerV1,
-        event: zwlr_foreign_toplevel_manager_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<State>,
-    ) {
-        if let zwlr_foreign_toplevel_manager_v1::Event::Toplevel { toplevel } = event {
-            state.fronts.open(toplevel.id());
-        }
-    }
-
-    event_created_child!(State, ZwlrForeignToplevelManagerV1, [
-        zwlr_foreign_toplevel_manager_v1::EVT_TOPLEVEL_OPCODE => (ZwlrForeignToplevelHandleV1, ()),
-    ]);
-}
-
-impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
-    fn event(
-        state: &mut State,
-        window: &ZwlrForeignToplevelHandleV1,
-        event: zwlr_foreign_toplevel_handle_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<State>,
-    ) {
-        use zwlr_foreign_toplevel_handle_v1::Event;
-        let id = window.id();
-        match event {
-            Event::OutputEnter { output } => state.fronts.enter(&id, output.id()),
-            Event::OutputLeave { output } => state.fronts.leave(&id, &output.id()),
-            Event::State { state: now } => state.fronts.change(&id, &now),
-            Event::Closed => {
-                state.fronts.close(&id);
-                window.destroy();
-            }
-            _ => {}
-        }
-    }
-}
-
-impl Dispatch<ExtForeignToplevelListV1, ()> for State {
-    fn event(
-        state: &mut State,
-        _: &ExtForeignToplevelListV1,
-        event: ext_foreign_toplevel_list_v1::Event,
-        _: &(),
-        _: &Connection,
-        q: &QueueHandle<State>,
-    ) {
-        if let ext_foreign_toplevel_list_v1::Event::Toplevel { toplevel } = event
-            && let Some(details) = &state.globals.details
-        {
-            details.get_cosmic_toplevel(&toplevel, q, toplevel.id());
-            state.fronts.open(toplevel.id());
-        }
-    }
-
-    event_created_child!(State, ExtForeignToplevelListV1, [
-        ext_foreign_toplevel_list_v1::EVT_TOPLEVEL_OPCODE => (ExtForeignToplevelHandleV1, ()),
-    ]);
-}
-
-impl Dispatch<ExtForeignToplevelHandleV1, ()> for State {
-    fn event(
-        state: &mut State,
-        window: &ExtForeignToplevelHandleV1,
-        event: ext_foreign_toplevel_handle_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<State>,
-    ) {
-        if let ext_foreign_toplevel_handle_v1::Event::Closed = event {
-            state.fronts.close(&window.id());
-            window.destroy();
-        }
-    }
-}
-
-impl Dispatch<ZcosmicToplevelHandleV1, ObjectId> for State {
-    fn event(
-        state: &mut State,
-        _: &ZcosmicToplevelHandleV1,
-        event: zcosmic_toplevel_handle_v1::Event,
-        id: &ObjectId,
-        _: &Connection,
-        _: &QueueHandle<State>,
-    ) {
-        use zcosmic_toplevel_handle_v1::Event;
-        match event {
-            Event::OutputEnter { output } => state.fronts.enter(id, output.id()),
-            Event::OutputLeave { output } => state.fronts.leave(id, &output.id()),
-            Event::State { state: now } => state.fronts.change(id, &now),
-            _ => {}
-        }
-    }
-}
-
-delegate_noop!(State: ignore ZcosmicToplevelInfoV1);
 delegate_noop!(State: ignore wl_compositor::WlCompositor);
 delegate_noop!(State: ignore wl_shm::WlShm);
 delegate_noop!(State: ignore wl_shm_pool::WlShmPool);
