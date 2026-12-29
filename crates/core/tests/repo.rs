@@ -283,6 +283,11 @@ fn a_release_publishes_the_windows_zip_install_ps1_downloads() {
     assert!(release.contains("IdlePets-$version-windows-x64.zip"));
     assert!(release.contains("SHA256SUMS"));
     assert!(release.contains("gh release create"));
+    let page = read("crates/app/build.rs");
+    assert!(
+        page.contains("env_remove(\"CARGO_ENCODED_RUSTFLAGS\")"),
+        "Windows rustflags must not reach the settings page link"
+    );
     let installer = read("install.ps1");
     assert!(installer.contains("IdlePets-windows-x64.zip"));
     assert!(installer.contains("SHA256SUMS"));

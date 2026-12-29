@@ -53,6 +53,9 @@ fn bundle_page() {
         .current_dir(root.join("crates/web"))
         .env("PATH", &path)
         .env("CARGO_TARGET_DIR", out.join("wasm"))
+        .env_remove("RUSTFLAGS")
+        .env_remove("CARGO_ENCODED_RUSTFLAGS")
+        .env_remove("CARGO_BUILD_RUSTFLAGS")
         .status()
         .expect("trunk builds the settings page");
     assert!(status.success(), "trunk builds the settings page");
