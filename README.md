@@ -48,6 +48,8 @@ If Microsoft Defender calls it a trojan, that may be a mistake: new programs wit
 
 Choose **Settings…** in the tray to open the settings page in your browser. The page and every file it needs are inside the program, and the program serves them only on this computer while the page is in use. The tray menu still has animal, coat, accessory, size, outline, cursor, follow speed, nap delay, frame limit, home, care, wardrobe, toys, sounds, starting with the computer, Hide Me!, Restart and Quit. This build does not check for updates and makes no outside network connection.
 
+**Moving the bed, bowls and toy box.** Double-click the bed, a bowl or the toy box, move the mouse, and click once to put it down. Dragging still works for the bed and bowls.
+
 The same from a terminal:
 
 ```sh
@@ -109,7 +111,7 @@ The models are not meshes in files. Each is a few dozen rounded shapes in [`anim
 
 It uses about 11 MB of memory on Linux and, on a Ryzen 5800X, up to 10% of one core while running or flying, 2% while napping and nothing while hidden. It never reads your keyboard. This fork does not go online.
 
-The Maine Coon starts at home, on a bed you can drag, with a food bowl and a water bowl. Click the bowls to fill them. Click the cat to play for a while, then it goes home. Hunger, thirst, energy, cleanliness and happiness drift slowly and never empty. The tray has Home, Care, Wardrobe and Toys. Size runs from 50% to 200%.
+The Maine Coon starts at home, on a bed you can move by double-clicking it, with a food bowl and a water bowl. Click the bowls to fill them. Click the cat to play for a while, then it goes home. Hunger, thirst, energy, cleanliness and happiness drift slowly and never empty. The tray has Home, Care, Wardrobe and Toys. Size runs from 50% to 200%.
 
 ## Build
 

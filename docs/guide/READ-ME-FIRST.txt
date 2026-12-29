@@ -23,10 +23,10 @@ Coins and chests
 Idle coins are on at first start. The pet earns coins while awake and while asleep. Pick one free starter gift in Settings. Click the chest on the desktop, or press Open a chest. If more than one chest is affordable, a badge such as x2 or x3 sits beside the chest. Chests open one at a time. Turn Idle coins off to unlock every wardrobe item.
 
 Home and bowls
-Home style chooses the look of the bed, including the simple pad, a cat tree, and other homes. Stay home keeps the pet near the bed. Follow the cursor lets it wander after the mouse. Place bed, Place food bowl and Place water bowl, then click the desktop. Drag a bed or bowl to move it. Click a bowl to fill it.
+Home style chooses the look of the bed, including the simple pad, a cat tree, and other homes. Stay home keeps the pet near the bed. Follow the cursor lets it wander after the mouse. Place bed, Place food bowl and Place water bowl, then click the desktop. Double-click the bed, a bowl or the toy box, move the mouse, and click once to put it down. Dragging still works for the bed and bowls. Click a bowl to fill it.
 
 Toys and paw prints
-Pick a toy on the settings page. The toy box is on by default. Drag the ball out of the box and throw it; the pet fetches it. Place toy box moves the box. Turn Toy box off to hide it. Walking animals leave little tracks. Turn Paw prints off if you want a clean desktop. Swimming animals do not leave tracks.
+Pick a toy on the settings page. The toy box is on by default. Drag the ball out of the box and throw it; the pet fetches it. Double-click the toy box, move the mouse, and click once to put it down. Place toy box also moves the box. Turn Toy box off to hide it. Walking animals leave little tracks. Turn Paw prints off if you want a clean desktop. Swimming animals do not leave tracks.
 
 Sounds
 Pet sounds are off by default. Turn Sounds on or off with the switch at the top of the settings page, or with Sounds in the tray. Bell sound is a separate switch by the toys. It starts on, and it only rings when Sounds is on and the Bell toy is chosen.

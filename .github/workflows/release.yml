@@ -40,6 +40,7 @@ jobs:
             "Idle Pets $version for Windows (64-bit)" \
             "" \
             "Run pitterpat.exe. Right-click the tray icon near the clock and choose Settings to change pets, outfits and options, Hide Me! to hide your pet, or Quit to close it." \
+            "Double-click the bed, a bowl or the toy box, move the mouse, and click once to put it down." \
             "" \
             "This build is not code-signed, so Windows SmartScreen may show a warning." \
             "" \
