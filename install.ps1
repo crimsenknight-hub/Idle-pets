@@ -4,13 +4,13 @@
     $ProgressPreference = 'SilentlyContinue'
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
 
-    $from = 'https://github.com/RephlexZero/pitterpat/releases/latest/download'
+    $from = 'https://github.com/crimsenknight-hub/Idle-pets/releases/latest/download'
     if ($env:PITTERPAT_FROM) { $from = $env:PITTERPAT_FROM }
     if ($from -notlike 'https://*') { throw "Downloads only over https, not from $from" }
-    $file = 'pitterpat-windows-x64.zip'
-    $folder = Join-Path $env:LOCALAPPDATA 'Programs\Pitterpat'
+    $file = 'IdlePets-windows-x64.zip'
+    $folder = Join-Path $env:LOCALAPPDATA 'Programs\IdlePets'
     $exe = Join-Path $folder 'pitterpat.exe'
-    $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Pitterpat.lnk'
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Idle Pets.lnk'
     $path = [Environment]::GetEnvironmentVariable('Path', 'User')
     $others = @($path -split ';' | Where-Object { $_ -and $_ -ne $folder })
 
@@ -22,11 +22,10 @@
     if ($Action -eq 'uninstall') {
         if (Test-Path $exe) {
             Start-Process $exe 'autostart off' -Wait
-            Start-Process $exe 'cursor off' -Wait
         }
         Remove-Item $folder, $shortcut, (Join-Path $env:APPDATA 'pitterpat') -Recurse -Force -ErrorAction SilentlyContinue
         [Environment]::SetEnvironmentVariable('Path', ($others -join ';'), 'User')
-        Write-Host 'Pitterpat is gone. Bye!'
+        Write-Host 'Idle Pets is gone. Bye!'
         return
     }
 
@@ -38,7 +37,7 @@
         Invoke-WebRequest "$from/$file" -OutFile $zip -UseBasicParsing
         Invoke-WebRequest "$from/SHA256SUMS" -OutFile $sums -UseBasicParsing
         $line = Get-Content $sums | Where-Object { $_.EndsWith(" $file") }
-        if (-not $line -or ($line -split ' ')[0] -ne (Get-FileHash $zip -Algorithm SHA256).Hash) {
+        if (-not $line -or ($line -split ' ')[0] -ine (Get-FileHash $zip -Algorithm SHA256).Hash) {
             throw 'The download is damaged, please try again.'
         }
         New-Item -ItemType Directory $folder -Force | Out-Null
@@ -49,9 +48,10 @@
 
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
     $link.TargetPath = $exe
-    $link.IconLocation = Join-Path $folder 'pitterpat.ico'
+    $ico = Join-Path $folder 'pitterpat.ico'
+    if (Test-Path $ico) { $link.IconLocation = $ico }
     $link.Save()
     [Environment]::SetEnvironmentVariable('Path', (($others + $folder) -join ';'), 'User')
     Start-Process $exe
-    Write-Host 'Pitterpat is on its way. Look in your tray to change its animal, or to stop it.'
+    Write-Host 'Idle Pets is on its way. Look in your tray to change its animal, or to stop it.'
 }

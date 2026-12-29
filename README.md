@@ -2,6 +2,8 @@
 
 Idle Pets is a free, open-source, unofficial fork of [Pitterpat](https://github.com/RephlexZero/pitterpat) by RephlexZero. It adds a Maine Coon and Maine Coon kitten, a home with bowls, gentle care, a wardrobe, idle coins and chests, and other play extras. It stays offline and is licensed under the GNU GPL, version 3.
 
+**[Download Idle Pets for Windows](https://github.com/crimsenknight-hub/Idle-pets/releases/latest)**
+
 Build it with:
 
 ```sh
@@ -24,15 +26,17 @@ A small animal that trots after your cursor. It naps when you stop, plays when y
 
 ## Install
 
-This fork is not the upstream release. On Windows, build `pitterpat.exe` from this repository, or use a file built from this fork. Put the file in a folder of your own and run it. It needs no administrator rights.
+**[Download Idle Pets](https://github.com/crimsenknight-hub/Idle-pets/releases/latest)**
 
-This fork does not check for updates and does not download anything. Do not use the original project's install commands, `install.sh`, `install.ps1`, or release downloads from `RephlexZero/pitterpat`. Those fetch the original program, not Idle Pets.
+On Windows, download `IdlePets-windows-x64.zip` from that page, check it against `SHA256SUMS`, unzip it, and run `pitterpat.exe`. You can also run `install.ps1` from this repository. The script installs to `%LOCALAPPDATA%\Programs\IdlePets` with an Idle Pets shortcut, so it does not overwrite an original Pitterpat install. It needs no administrator rights.
 
-To remove it, quit from the tray, delete the program file, and delete the settings folder named in [SECURITY.md](SECURITY.md).
+There are no Mac or Linux prebuilt downloads. Build from source with `cargo build --release -p pitterpat`.
+
+To remove a Windows install, quit from the tray, run `install.ps1` with the uninstall action, or delete the Idle Pets folder and shortcut, and delete the settings folder named in [SECURITY.md](SECURITY.md).
 
 ## Is it safe?
 
-You don't have to take our word for it. All the source is here. Do not use `gh attestation verify` against `RephlexZero/pitterpat` for a file from this fork: that check is for the original project's downloads.
+You don't have to take our word for it. All the source is here. Check a download from this fork against the `SHA256SUMS` file on [this repository's latest release](https://github.com/crimsenknight-hub/Idle-pets/releases/latest).
 
 The programs are not code-signed, because the certificates cost money every year. Windows SmartScreen and macOS Gatekeeper may therefore warn about a file you downloaded with a browser. That warning means they don't know who made it, not that they found something.
 

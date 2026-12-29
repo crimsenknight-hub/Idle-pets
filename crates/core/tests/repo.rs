@@ -341,26 +341,45 @@ fn a_new_picture_gets_a_new_address_so_nobody_shows_the_old_one() {
     }
 }
 
+#[test]
+fn the_windows_installer_fetches_idle_pets_and_leaves_pitterpat_alone() {
+    let script = read("install.ps1");
+    for needed in [
+        "https://github.com/crimsenknight-hub/Idle-pets/releases/latest/download",
+        "IdlePets-windows-x64.zip",
+        "SHA256SUMS",
+        r"Programs\IdlePets",
+        "Idle Pets.lnk",
+        "autostart off",
+        "'quit'",
+    ] {
+        assert!(script.contains(needed), "install.ps1 should contain {needed}");
+    }
+    assert!(!script.contains("cursor off"), "this copy has no cursor off command");
+    assert!(!script.contains("RephlexZero/pitterpat/releases"), "install.ps1 must not fetch upstream");
+    assert!(script.contains("Test-Path $ico"), "install.ps1 should use an .ico only if it is present");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
-fn the_installer_refuses_a_download_that_does_not_match_its_checksum() {
-    let place = std::env::temp_dir().join(format!("pitterpat-installer-{}", std::process::id()));
-    let (from, home) = (place.join("from"), place.join("home"));
-    std::fs::create_dir_all(&from).unwrap();
-    std::fs::create_dir_all(&home).unwrap();
-    let names = ["pitterpat-linux-x64.tar.gz", "pitterpat-linux-arm64.tar.gz"];
-    names.iter().for_each(|n| std::fs::write(from.join(n), "not what was published").unwrap());
-    let wrong: String = names.iter().map(|n| format!("{}  {n}\n", "0".repeat(64))).collect();
-    for sums in [wrong.as_str(), "", "nothing to see here\n"] {
-        std::fs::write(from.join("SHA256SUMS"), sums).unwrap();
-        let mut installer = Command::new("sh");
-        installer.arg(root().join("install.sh")).env("HOME", &home).env_remove("XDG_DATA_HOME");
-        let out = installer.env("PITTERPAT_FROM", format!("file://{}", from.display())).output().unwrap();
-        let said = String::from_utf8_lossy(&out.stderr);
-        assert!(!out.status.success() && said.contains("the download is damaged"), "{sums:?}: {said}");
-        assert_eq!(std::fs::read_dir(&home).unwrap().count(), 0, "nothing is installed");
-    }
-    std::fs::remove_dir_all(place).unwrap();
+fn the_unix_installer_says_prebuilt_downloads_are_windows_only() {
+    let script = read("install.sh");
+    assert!(!script.contains("RephlexZero"), "install.sh must never download from upstream");
+    assert!(!script.contains("releases/latest"), "install.sh must never download a release");
+    let out = Command::new("sh").arg(root().join("install.sh")).output().unwrap();
+    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(!out.status.success(), "{said}");
+    assert!(said.contains("Windows-only"), "{said}");
+    assert!(said.contains("cargo build --release -p pitterpat"), "{said}");
+}
+
+#[test]
+fn the_readme_and_manifest_point_downloads_at_this_fork() {
+    let readme = read("README.md");
+    assert!(readme.contains("https://github.com/crimsenknight-hub/Idle-pets/releases/latest"));
+    let manifest = read("Cargo.toml");
+    assert!(manifest.contains("repository = \"https://github.com/crimsenknight-hub/Idle-pets\""));
+    assert!(manifest.contains("homepage = \"https://github.com/crimsenknight-hub/Idle-pets\""));
 }
 
 #[test]

@@ -113,6 +113,8 @@ Pitterpat was written by RephlexZero and is used here under the GNU General Publ
 - crates/web/tests/page.rs
 - hot.md
 - index.md
+- install.ps1
+- install.sh
 - log.md
 - wiki/Hiding-From-Full-Screen.md
 
