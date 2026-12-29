@@ -41,6 +41,8 @@ pub struct Settings {
     pub toy_size: f32,
     pub toy_box: bool,
     pub toy_box_at: Option<(f64, f64)>,
+    pub show_home: bool,
+    pub show_bowls: bool,
     pub bell: bool,
     pub prints: bool,
     pub placing: u8,
@@ -83,6 +85,8 @@ impl Default for Settings {
             toy_size: 1.0,
             toy_box: true,
             toy_box_at: None,
+            show_home: true,
+            show_bowls: true,
             bell: true,
             prints: true,
             placing: 0,
@@ -249,6 +253,8 @@ impl Settings {
                 "toy_size" => s.toy_size = number(0.5, 2.0, s.toy_size),
                 "toy_box" => s.toy_box = switch,
                 "toy_box_at" => s.toy_box_at = spot(value).or(s.toy_box_at),
+                "show_home" => s.show_home = switch,
+                "show_bowls" => s.show_bowls = switch,
                 "bell" => s.bell = switch,
                 "prints" => s.prints = switch,
                 "placing" => s.placing = value.parse().unwrap_or(0),
@@ -316,6 +322,8 @@ impl Settings {
              toy_size = {}\n\
              toy_box = {}\n\
              toy_box_at = {}\n\
+             show_home = {}\n\
+             show_bowls = {}\n\
              bell = {}\n\
              prints = {}\n\
              placing = {}\n\
@@ -355,6 +363,8 @@ impl Settings {
             self.toy_size,
             self.toy_box,
             show(self.toy_box_at),
+            self.show_home,
+            self.show_bowls,
             self.bell,
             self.prints,
             self.placing,
@@ -378,7 +388,22 @@ impl Settings {
 
 fn spot(value: &str) -> Option<(f64, f64)> {
     let (x, y) = value.split_once(',')?;
-    Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+    let (x, y) = (x.trim().parse::<f64>().ok()?, y.trim().parse::<f64>().ok()?);
+    (x.is_finite() && y.is_finite()).then_some((x, y))
+}
+
+impl Settings {
+    pub fn shown_home(&self) -> Option<(f64, f64)> {
+        self.show_home.then_some(self.home).flatten()
+    }
+
+    pub fn shown_food(&self) -> Option<(f64, f64)> {
+        self.show_bowls.then_some(self.food).flatten()
+    }
+
+    pub fn shown_water(&self) -> Option<(f64, f64)> {
+        self.show_bowls.then_some(self.water).flatten()
+    }
 }
 
 fn show(at: Option<(f64, f64)>) -> String {
@@ -649,5 +674,24 @@ mod tests {
         assert_eq!(migrated.name_for("cat"), "Pip");
         let _ = std::fs::remove_dir_all(folder);
         TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
+    }
+
+    #[test]
+    fn home_and_bowl_switches_default_on_and_survive_a_save() {
+        let fresh = Settings::parse("look = cat.ginger\n");
+        assert!(fresh.show_home && fresh.show_bowls);
+        let hidden =
+            Settings::parse("show_home = false\nshow_bowls = false\nhome = 10.0,20.0\nfood = 12.0,22.0\n");
+        assert!(!hidden.show_home && !hidden.show_bowls);
+        assert_eq!(hidden.shown_home(), None);
+        assert_eq!(hidden.shown_food(), None);
+        assert_eq!(hidden.home, Some((10.0, 20.0)));
+        let again = Settings::parse(&hidden.render());
+        assert!(!again.show_home && !again.show_bowls);
+        let bad = Settings::parse("home = NaN,4\nfood = inf,1\nwater = 3,NaN\ntoy_box_at = -inf,2\n");
+        assert_eq!(bad.home, None);
+        assert_eq!(bad.food, None);
+        assert_eq!(bad.water, None);
+        assert_eq!(bad.toy_box_at, None);
     }
 }

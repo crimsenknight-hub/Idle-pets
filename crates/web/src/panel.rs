@@ -243,7 +243,13 @@ fn offer_pets(page: &Shared) {
         let _ = sizes.append_child(&button);
     }
     let row: Element = find("pet-switches");
-    for (key, label) in [("bell", "Bell sound"), ("prints", "Paw prints"), ("toy_box", "Toy box")] {
+    for (key, label) in [
+        ("bell", "Bell sound"),
+        ("prints", "Paw prints"),
+        ("toy_box", "Toy box"),
+        ("show_home", "Home"),
+        ("show_bowls", "Bowls"),
+    ] {
         let button: HtmlElement = make("button");
         let _ = button.set_attribute("type", "button");
         let _ = button.set_attribute("role", "switch");
@@ -251,7 +257,8 @@ fn offer_pets(page: &Shared) {
         button.set_text_content(Some(label));
         let page = page.clone();
         on(&button, "click", move |_: web_sys::Event| {
-            let on = !with(&page, |p| p.app.is_on(key)).unwrap_or(key == "prints" || key == "toy_box");
+            let fallback = matches!(key, "prints" | "toy_box" | "show_home" | "show_bowls");
+            let on = !with(&page, |p| p.app.is_on(key)).unwrap_or(fallback);
             change(&page, key, on.to_string());
         });
         let _ = row.append_child(&button);
@@ -492,7 +499,12 @@ fn draw(page: &Shared) {
     show("placing-hint", matches!(p.app.get("placing"), "1" | "2" | "3"));
     each("#pet-switches [role=switch]", |b| {
         let key = b.get_attribute("data-key").unwrap_or_default();
-        let _ = b.set_attribute("aria-checked", if p.app.is_on(&key) { "true" } else { "false" });
+        let on = if p.app.knows(&key) {
+            p.app.is_on(&key)
+        } else {
+            matches!(key.as_str(), "prints" | "toy_box" | "show_home" | "show_bowls")
+        };
+        let _ = b.set_attribute("aria-checked", if on { "true" } else { "false" });
     });
     let slider: web_sys::HtmlInputElement = find("see-through");
     if document().active_element().as_ref() != Some(slider.unchecked_ref()) {

@@ -276,6 +276,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         let clicked = stage.clicked();
         let held = stage.held();
         let loot_click = play.blocks_click(&settings, pointer) || fetch.blocks_click(&settings, pointer);
+        let fetch_click = fetch.blocks_click(&settings, pointer);
         let mut kept = settings.clone();
         if settings.placing != 0
             && placing_before == settings.placing
@@ -283,9 +284,9 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             && let Some(p) = pointer
         {
             match settings.placing {
-                1 => kept.home = Some(p),
-                2 => kept.food = Some(p),
-                3 => kept.water = Some(p),
+                1 if settings.show_home => kept.home = Some(p),
+                2 if settings.show_bowls => kept.food = Some(p),
+                3 if settings.show_bowls => kept.water = Some(p),
                 4 => kept.toy_box_at = Some(p),
                 _ => {}
             }
@@ -293,43 +294,47 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         }
         if let Some(p) = pointer {
             let near = |spot: Option<(f64, f64)>| spot.is_some_and(|s| (s.0 - p.0).hypot(s.1 - p.1) < 36.0);
-            if held && near(settings.home) {
+            if held && near(settings.shown_home()) {
                 kept.home = Some(p);
-            } else if held && near(settings.food) {
+            } else if held && near(settings.shown_food()) {
                 kept.food = Some(p);
-            } else if held && near(settings.water) {
+            } else if held && near(settings.shown_water()) {
                 kept.water = Some(p);
             }
-            if clicked && near(settings.food) {
+            if clicked && near(settings.shown_food()) {
                 kept.food_fill = 1.0;
             }
-            if clicked && near(settings.water) {
+            if clicked && near(settings.shown_water()) {
                 kept.water_fill = 1.0;
             }
         }
         let local = |spot: Option<(f64, f64)>| {
             spot.map(|p| screen_to_ground(vec2(((p.0 - at.0) / reach) as f32, ((p.1 - at.1) / reach) as f32)))
         };
-        if kept.home.is_none()
-            && let Some(home_screen) =
-                desk.at(0.0, 0.0).map(|i| desk.screens[i]).or_else(|| desk.screens.first().copied())
+        if let Some(home_screen) =
+            desk.at(0.0, 0.0).map(|i| desk.screens[i]).or_else(|| desk.screens.first().copied())
         {
-            kept.home = Some((home_screen.x + home_screen.w * 0.5, home_screen.y + home_screen.h * 0.72));
-            kept.food = kept
-                .food
-                .or(Some((home_screen.x + home_screen.w * 0.42, home_screen.y + home_screen.h * 0.78)));
-            kept.water = kept
-                .water
-                .or(Some((home_screen.x + home_screen.w * 0.58, home_screen.y + home_screen.h * 0.78)));
+            if kept.show_home && kept.home.is_none() {
+                kept.home = Some((home_screen.x + home_screen.w * 0.5, home_screen.y + home_screen.h * 0.72));
+            }
+            if kept.show_bowls {
+                kept.food = kept
+                    .food
+                    .or(Some((home_screen.x + home_screen.w * 0.42, home_screen.y + home_screen.h * 0.78)));
+                kept.water = kept
+                    .water
+                    .or(Some((home_screen.x + home_screen.w * 0.58, home_screen.y + home_screen.h * 0.78)));
+            }
         }
         pet.host(House {
-            live: kept.home.is_some() && !kept.roam,
-            home: local(kept.home),
+            live: kept.shown_home().is_some() && !kept.roam,
+            home: local(kept.shown_home()),
             home_style: kept.home_style,
-            food: local(kept.food),
-            water: local(kept.water),
+            food: local(kept.shown_food()),
+            water: local(kept.shown_water()),
             food_fill: kept.food_fill,
             water_fill: kept.water_fill,
+            bowls: kept.show_bowls,
             hour: hour_now(),
             tool: kept.tool,
             toy: kept.toy,
@@ -342,23 +347,27 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         if clicked && !loot_click {
             pet.note_click(on_pet);
         }
-        let bounds = desk.at(at.0, at.1).map(|i| {
+        play.tick(play::Tick {
+            settings: &mut kept,
+            pet: &mut pet,
+            pet_at: at,
+            pointer,
+            clicked,
+            elapsed,
+            reach,
+        });
+        let clamp_at = fetch.loose_at().unwrap_or(at);
+        let bounds = desk.at(clamp_at.0, clamp_at.1).map(|i| {
             let s = desk.screens[i];
             (s.x, s.y, s.w, s.h)
         });
         fetch.tick(&mut kept, &mut pet, at, pointer, held, elapsed, reach, bounds);
-        if !fetch.busy() {
-            play.tick(play::Tick {
-                settings: &mut kept,
-                pet: &mut pet,
-                pet_at: at,
-                pointer,
-                clicked,
-                elapsed,
-                reach,
-            });
-        }
-        let felt = Input { pointer: toward, clicked: clicked && !loot_click, held, scroll: stage.scrolled() };
+        let felt = Input {
+            pointer: toward,
+            clicked: clicked && !loot_click,
+            held: held && !fetch_click,
+            scroll: stage.scrolled(),
+        };
         let travel = pet.update(elapsed, felt);
         kept.needs = pet.needs;
         kept.food_fill = pet.house.food_fill;
@@ -386,7 +395,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         let step: Vec2 = ground_to_screen(travel.extend(0.0));
         if travel != Vec2::ZERO {
             let wanted = (at.0 + step.x as f64 * reach, at.1 + step.y as f64 * reach);
-            let walk_goal = if pet.walking_to_bed() { settings.home.or(goal) } else { goal };
+            let walk_goal = if pet.walking_to_bed() { settings.shown_home().or(goal) } else { goal };
             at = desk.walk(at, (step.x as f64 * reach, step.y as f64 * reach), walk_goal);
             let short = vec2(((at.0 - wanted.0) / reach) as f32, ((at.1 - wanted.1) / reach) as f32);
             pet.nudge(screen_to_ground(short));
@@ -414,8 +423,9 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         canvas.fit(scale);
         let mut draw_at = at;
         let home_scale = pitterpat_core::homes::scale_for(scale / screen.density as f32);
-        let near_bed =
-            settings.home.is_some_and(|home| (home.0 - at.0).hypot(home.1 - at.1) < 56.0 * home_scale as f64);
+        let near_bed = settings
+            .shown_home()
+            .is_some_and(|home| (home.0 - at.0).hypot(home.1 - at.1) < 56.0 * home_scale as f64);
         if pet.mood() == Some(Mood::Nap) && near_bed {
             draw_at.1 -= (pitterpat_core::homes::rest_lift(settings.home_style) * home_scale) as f64;
         }
@@ -439,7 +449,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         if shown.as_ref().is_none_or(|s| picture.differs(s)) || (pet.mood() == Some(Mood::Nap) && near_bed) {
             pet.draw(&mut canvas, scale, settings.look.outline, true);
             if pet.mood() == Some(Mood::Nap)
-                && let Some(home) = settings.home
+                && let Some(home) = settings.shown_home()
                 && near_bed
             {
                 let lip = vec2(
@@ -570,9 +580,9 @@ fn show_yard(
 ) -> Result<(), Failure> {
     let mut spots = Vec::new();
     spots.push(pet_at);
-    spots.extend(settings.home);
-    spots.extend(settings.food);
-    spots.extend(settings.water);
+    spots.extend(settings.shown_home());
+    spots.extend(settings.shown_food());
+    spots.extend(settings.shown_water());
     spots.extend(prints.iter().map(|p| (p.0, p.1)));
     spots.extend(play.spots(settings, pet_at));
     spots.extend(fetch.spots(settings, pet_at));
@@ -590,14 +600,14 @@ fn show_yard(
         let fade = (i + 1) as f32 / prints.len().max(1) as f32;
         yard::track(&mut layer, at((print.0, print.1)), 1.0, fade, print.2);
     }
-    if let Some(home) = settings.home {
+    if let Some(home) = settings.shown_home() {
         let home_scale = pitterpat_core::homes::scale_for(settings.look.pixels_per_unit());
         yard::home(&mut layer, at(home), home_scale, settings.home_style);
     }
-    if let Some(food) = settings.food {
+    if let Some(food) = settings.shown_food() {
         yard::bowl(&mut layer, at(food), 1.0, settings.food_fill, false);
     }
-    if let Some(water) = settings.water {
+    if let Some(water) = settings.shown_water() {
         yard::bowl(&mut layer, at(water), 1.0, settings.water_fill, true);
     }
     if let Some(cursor) = pointer

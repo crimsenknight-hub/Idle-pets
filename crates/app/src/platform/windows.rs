@@ -152,10 +152,10 @@ pub fn packaged() -> bool {
 }
 
 pub fn roaming() -> PathBuf {
-    if packaged() {
-        if let Some(base) = known_roaming() {
-            return base;
-        }
+    if packaged()
+        && let Some(base) = known_roaming()
+    {
+        return base;
     }
     std::env::var_os("APPDATA")
         .filter(|v| !v.is_empty())
