@@ -273,6 +273,10 @@ fn body_spin(b: &Blueprint, p: Vec3) -> (f32, f32) {
     (d.y.atan2(d.z.max(-d.z) + 1e-4), d.z - mid.z)
 }
 
+fn cell_check(t: f32, ang: f32, along: f32, around: f32) -> bool {
+    (((t * along).floor() as i32 + (ang * around).floor() as i32) & 1) == 0
+}
+
 fn pattern_colour(design: u8, b: &Blueprint, p: Vec3, base: Vec3) -> Vec3 {
     let t = body_t(b, p);
     let (ang, lift) = body_spin(b, p);
@@ -281,6 +285,22 @@ fn pattern_colour(design: u8, b: &Blueprint, p: Vec3, base: Vec3) -> Vec3 {
     let cream = rgb(0xFFF6EA);
     let gold = rgb(0xF0D36A);
     match design {
+        9 | 20 | 35 | 69 => {
+            if ((t * 4.6).floor() as i32) & 1 == 0 {
+                gold
+            } else {
+                base
+            }
+        }
+        11 => {
+            if t < 0.12 || t > 0.86 {
+                cream
+            } else if ((t * 5.4).floor() as i32) % 4 == 0 {
+                cream
+            } else {
+                base
+            }
+        }
         14 | 44 => {
             if belly && t < 0.48 {
                 cream
@@ -297,13 +317,20 @@ fn pattern_colour(design: u8, b: &Blueprint, p: Vec3, base: Vec3) -> Vec3 {
                 base
             }
         }
-        18 => {
-            if belly && t < 0.62 {
+        17 => {
+            if t < 0.12 || t > 0.86 {
                 cream
-            } else if ang.abs() > 1.15 {
-                base
+            } else if ((t * 6.0).floor() as i32) % 4 == 0 {
+                cream
             } else {
-                rgb(0xF7F1EA)
+                base
+            }
+        }
+        18 => {
+            if lift < 0.10 && (0.10..0.84).contains(&t) {
+                cream
+            } else {
+                rgb(0x2C2438)
             }
         }
         21 => {
@@ -313,15 +340,75 @@ fn pattern_colour(design: u8, b: &Blueprint, p: Vec3, base: Vec3) -> Vec3 {
                 base
             }
         }
+        22 => {
+            if ((t * 4.0).floor() as i32) & 1 == 0 {
+                base * 0.70 + cream * 0.08
+            } else {
+                base
+            }
+        }
+        25 => {
+            if (0.46..0.56).contains(&t) {
+                cream
+            } else if t > 0.88 {
+                base * 0.72
+            } else {
+                base
+            }
+        }
+        26 => {
+            if cell_check(t, ang, 3.8, 1.8) {
+                base * 0.68 + cream * 0.10
+            } else {
+                base
+            }
+        }
+        53 => {
+            if t < 0.08 {
+                cream
+            } else if t > 0.88 {
+                base * 0.70
+            } else {
+                base
+            }
+        }
+        70 => {
+            if t > 0.88 {
+                cream
+            } else if cell_check(t, ang, 3.8, 1.8) {
+                base * 0.70 + gold * 0.18
+            } else {
+                base
+            }
+        }
+        63 => {
+            if lift < -0.04 && (0.22..0.74).contains(&t) {
+                cream
+            } else {
+                base
+            }
+        }
         28 => {
-            let quilt = ((t * 7.0).fract() < 0.12) || ((ang * 2.2).sin().abs() < 0.18);
-            if quilt { cream } else { base }
+            if t < 0.16 {
+                cream
+            } else if ((t * 4.4).floor() as i32) & 1 == 0 {
+                rgb(0xB7D0E8)
+            } else {
+                cream
+            }
         }
         29 | 34 | 45 => {
             if belly {
                 if design == 45 { cream } else { base }
             } else {
                 base * 0.92 + cream * 0.08
+            }
+        }
+        32 => {
+            if t < 0.08 || (0.30..0.38).contains(&t) {
+                cream
+            } else {
+                base
             }
         }
         46 => {
@@ -332,9 +419,17 @@ fn pattern_colour(design: u8, b: &Blueprint, p: Vec3, base: Vec3) -> Vec3 {
                 _ => rgb(0xF6E27A),
             }
         }
+        47 => {
+            if lift < -0.02 && (0.42..0.62).contains(&t) && ang.abs() < 0.42 {
+                rgb(0xE4576A)
+            } else if ((t * 4.4).floor() as i32) & 1 == 0 {
+                base * 0.70
+            } else {
+                base
+            }
+        }
         48 => {
-            let cell = ((t * 5.0).floor() as i32 + (ang * 2.4).floor() as i32) & 1;
-            if cell == 0 && ((t * 5.0).fract() - 0.5).hypot((ang * 2.4).fract() - 0.5) < 0.28 {
+            if cell_check(t, ang, 4.0, 2.0) {
                 cream
             } else {
                 base
@@ -344,6 +439,20 @@ fn pattern_colour(design: u8, b: &Blueprint, p: Vec3, base: Vec3) -> Vec3 {
             let check = ((t * 6.0).floor() as i32 + (ang * 2.6).floor() as i32) & 1;
             if check == 0 { cream } else { base }
         }
+        52 => {
+            if ((ang * 2.6).floor() as i32) & 1 == 0 {
+                base * 0.68 + cream * 0.10
+            } else {
+                base
+            }
+        }
+        57 => {
+            if ((t * 4.2).floor() as i32) % 3 == 0 {
+                cream
+            } else {
+                base
+            }
+        }
         58 => {
             if ((t * 8.0).floor() as i32) & 1 == 0 {
                 gold
@@ -352,8 +461,20 @@ fn pattern_colour(design: u8, b: &Blueprint, p: Vec3, base: Vec3) -> Vec3 {
             }
         }
         59 => {
-            let spot = ((t * 4.2).fract() - 0.5).hypot((ang * 1.8).fract() - 0.5) < 0.22;
-            if spot { ink } else { base }
+            if ang.abs() < 0.16 {
+                ink
+            } else if cell_check(t, ang, 3.6, 1.8) {
+                ink
+            } else {
+                base
+            }
+        }
+        65 => {
+            if t < 0.12 || t > 0.86 {
+                gold
+            } else {
+                base
+            }
         }
         _ => {
             if t > 0.86 {

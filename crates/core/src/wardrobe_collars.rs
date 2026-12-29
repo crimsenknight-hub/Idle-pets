@@ -10,17 +10,21 @@ struct Neck {
     lean: Quat,
     looped: [f32; AROUND],
     unit: f32,
+    slim: f32,
 }
 
 impl Neck {
     fn of(b: &Blueprint) -> Neck {
-        let (at, lean) = neck_lean(b);
+        let (mut at, lean) = neck_lean(b);
+        if b.swim.is_some() {
+            at = at.lerp(b.spine.atlas, 0.22);
+        }
         let bare = trunk(b);
         let short = (b.spine.atlas - b.spine.neck).length() < 0.09;
-        let ring = b.neck_ring;
+        let ring = if b.swim.is_some() { b.neck_ring * 0.94 } else { b.neck_ring };
         let mut looped = snug(&bare, at, lean, ring);
         let limit = if b.swim.is_some() {
-            ring * 1.48
+            ring * 1.30
         } else if short {
             ring * 1.36
         } else {
@@ -33,7 +37,9 @@ impl Neck {
             }
             *reach = reach.min(limit);
         }
-        Neck { at, lean, looped, unit: (b.neck_ring / 0.18).clamp(0.62, 1.55) }
+        let unit = (b.neck_ring / 0.18).clamp(0.62, 1.55);
+        let slim = if b.swim.is_some() { 0.92 } else { 1.0 };
+        Neck { at, lean, looped, unit: unit * slim, slim }
     }
 
     fn out(&self, i: usize) -> Vec3 {
@@ -80,6 +86,7 @@ fn band(parts: &mut Vec<Part>, neck: &Neck, thick: f32, hex: u32) {
 
 fn band_shift(parts: &mut Vec<Part>, neck: &Neck, thick: f32, shift: f32, hex: u32) {
     let along = neck.along() * shift;
+    let thick = thick * neck.slim;
     let on = |i: usize| neck.on(i, thick * 0.25) + along;
     for i in 0..AROUND {
         parts.push(part(wrap(on(i), on(i + 1), thick), hex));
