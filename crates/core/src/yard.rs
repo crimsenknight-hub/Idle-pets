@@ -149,12 +149,12 @@ pub fn home(layer: &mut Layer, at: Vec2, scale: f32, style: u8) {
 }
 
 pub fn bowl(layer: &mut Layer, at: Vec2, scale: f32, fill: f32, water: bool) {
-    layer.oval(at + Vec2::new(0.0, 3.0 * scale), Vec2::new(18.0, 8.0) * scale, 0xD7C2AE, 0.9);
-    layer.oval(at, Vec2::new(16.0, 7.0) * scale, 0xF4E6D8, 1.0);
-    if fill > 0.05 {
-        let hex = if water { 0x9ED4EA } else { 0xE0A36A };
-        layer.oval(at + Vec2::new(0.0, -scale), Vec2::new(11.0, 4.5) * scale * fill.max(0.35), hex, 1.0);
-    }
+    bowl_look(layer, at, scale, fill, water, 0, 0);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn bowl_look(layer: &mut Layer, at: Vec2, scale: f32, fill: f32, water: bool, skin: u8, colour: u32) {
+    crate::bowls::paint(layer, at, scale, fill, water, skin, colour);
 }
 
 pub fn toy_box(layer: &mut Layer, at: Vec2, scale: f32) {

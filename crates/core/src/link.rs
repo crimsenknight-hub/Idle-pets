@@ -5,7 +5,7 @@ pub const IDLE_MINUTES: u32 = 30;
 pub const MARK: &str = "app";
 pub const HIDE: &str = "hide";
 pub const NOW: &str = "now";
-pub const CHANGEABLE: [&str; 25] = [
+pub const CHANGEABLE: [&str; 27] = [
     "look",
     "cursor",
     "speed",
@@ -31,6 +31,8 @@ pub const CHANGEABLE: [&str; 25] = [
     "name_ink",
     "name_back",
     "name_edge",
+    "bowl_skin",
+    "bowl_colour",
 ];
 pub const PACES: [(&str, f32); 5] =
     [("Dawdle", 0.5), ("Relaxed", 0.75), ("Normal", 1.0), ("Quick", 1.5), ("Instant", INSTANT)];
@@ -176,6 +178,8 @@ mod tests {
         assert!(CHANGEABLE.contains(&"outfit"));
         assert!(CHANGEABLE.contains(&"name"));
         assert!(CHANGEABLE.contains(&"home_style"));
+        assert!(CHANGEABLE.contains(&"bowl_skin"));
+        assert!(CHANGEABLE.contains(&"bowl_colour"));
         assert!(CHANGEABLE.contains(&"prints"));
         assert!(CHANGEABLE.contains(&"gacha"));
         assert!(CHANGEABLE.contains(&"starter"));

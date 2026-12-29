@@ -1,6 +1,7 @@
 pub mod anatomy;
 pub mod animals;
 pub mod bed;
+pub mod bowls;
 pub mod care;
 pub mod collars;
 mod contour;
