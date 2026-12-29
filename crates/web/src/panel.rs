@@ -256,6 +256,19 @@ fn offer_pets(page: &Shared) {
         });
         let _ = row.append_child(&button);
     }
+    let print_ink: web_sys::HtmlInputElement = find("print-ink");
+    let page_print = page.clone();
+    on(&print_ink, "input", move |_: web_sys::Event| {
+        let value =
+            find::<web_sys::HtmlInputElement>("print-ink").value().trim_start_matches('#').to_string();
+        change(&page_print, "print_ink", value);
+    });
+    let print_reset: HtmlElement = find("print-reset");
+    let page_print_reset = page.clone();
+    on(&print_reset, "click", move |_: web_sys::Event| {
+        change(&page_print_reset, "print_ink", "default".into());
+        refresh(&page_print_reset);
+    });
     let random: HtmlElement = find("random-outfit");
     let page_random = page.clone();
     on(&random, "click", move |_: web_sys::Event| {
@@ -509,6 +522,7 @@ fn draw(page: &Shared) {
         ("name-ink", "name_ink", "#5a4638"),
         ("name-back", "name_back", "#f7f1ea"),
         ("name-edge", "name_edge", "#c4a574"),
+        ("print-ink", "print_ink", "#c49a88"),
     ] {
         let input: web_sys::HtmlInputElement = find(id);
         if document().active_element().as_ref() != Some(input.unchecked_ref()) {

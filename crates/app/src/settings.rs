@@ -43,6 +43,7 @@ pub struct Settings {
     pub toy_box_at: Option<(f64, f64)>,
     pub bell: bool,
     pub prints: bool,
+    pub print_ink: u32,
     pub placing: u8,
     pub roam: bool,
     pub outfits: Vec<(String, Outfit)>,
@@ -85,6 +86,7 @@ impl Default for Settings {
             toy_box_at: None,
             bell: true,
             prints: true,
+            print_ink: 0,
             placing: 0,
             roam: false,
             outfits: Vec::new(),
@@ -253,6 +255,7 @@ impl Settings {
                 "toy_box_at" => s.toy_box_at = spot(value).or(s.toy_box_at),
                 "bell" => s.bell = switch,
                 "prints" => s.prints = switch,
+                "print_ink" => s.print_ink = colour(value),
                 "placing" => s.placing = value.parse().unwrap_or(0),
                 "roam" => s.roam = switch,
                 "gacha" => s.gacha = switch,
@@ -320,6 +323,7 @@ impl Settings {
              toy_box_at = {}\n\
              bell = {}\n\
              prints = {}\n\
+             print_ink = {}\n\
              placing = {}\n\
              roam = {}\n\
              gacha = {}\n\
@@ -359,6 +363,7 @@ impl Settings {
             show(self.toy_box_at),
             self.bell,
             self.prints,
+            show_colour(self.print_ink),
             self.placing,
             self.roam,
             self.gacha,
@@ -420,9 +425,18 @@ mod tests {
             paused: true,
             obs: true,
             asked_to_start: true,
+            print_ink: 0xC45A78,
             ..Settings::default()
         };
         assert_eq!(Settings::parse(&s.render()), s);
+    }
+
+    #[test]
+    fn a_print_colour_survives_a_save_and_can_go_back_to_default() {
+        let dyed = Settings::parse("print_ink = C45A78\n");
+        assert_eq!(dyed.print_ink, 0xC45A78);
+        assert_eq!(Settings::parse(&dyed.render()).print_ink, 0xC45A78);
+        assert_eq!(dyed.with("print_ink = default").print_ink, 0);
     }
 
     #[test]

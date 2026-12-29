@@ -590,7 +590,7 @@ fn show_yard(
     let at = |p: (f64, f64)| vec2((p.0 - left) as f32, (p.1 - top) as f32);
     for (i, print) in prints.iter().enumerate() {
         let fade = (i + 1) as f32 / prints.len().max(1) as f32;
-        yard::track(&mut layer, at((print.0, print.1)), dpi, fade, print.2);
+        yard::track_in(&mut layer, at((print.0, print.1)), dpi, fade, print.2, settings.print_ink);
     }
     if let Some(home) = settings.home {
         let home_scale = pitterpat_core::homes::scale_for(settings.look.pixels_per_unit()) * dpi;
