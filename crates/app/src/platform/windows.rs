@@ -915,10 +915,10 @@ impl Stage for Windows {
             if !self.yard_shown {
                 ShowWindow(self.yard, SW_SHOWNOACTIVATE);
                 self.yard_shown = true;
+                let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+                SetWindowPos(self.yard, HWND_TOPMOST, 0, 0, 0, 0, keep);
+                SetWindowPos(self.window, HWND_TOPMOST, 0, 0, 0, 0, keep);
             }
-            let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-            SetWindowPos(self.yard, HWND_TOPMOST, 0, 0, 0, 0, keep);
-            SetWindowPos(self.window, HWND_TOPMOST, 0, 0, 0, 0, keep);
         }
         Ok(())
     }

@@ -48,15 +48,20 @@
       <div class="row" id="moods" role="group" aria-labelledby="ask-title"></div>
     </div>
     <section class="hoard" id="hoard" hidden>
-      <h2 id="hoard-title">Idle coins</h2>
-      <p class="small" id="coin-balance">0 coins</p>
-      <div class="switches" id="gacha-switch"></div>
-      <p class="small" id="starter-help">Pick one free starter gift for this pet. Legendary items stay in the chests.</p>
-      <div class="row" id="starters" role="group" aria-label="Starter gift"></div>
-      <div class="row">
+      <div class="hoard-main">
+        <h2 id="hoard-title">Idle coins</h2>
+        <p class="small" id="coin-balance">0 coins</p>
+        <div class="switches" id="gacha-switch"></div>
+        <p class="small" id="starter-help">Pick one free starter gift for this pet. Legendary items stay in the chests.</p>
+        <div class="row" id="starters" role="group" aria-label="Starter gift"></div>
+        <p class="small" id="collection"></p>
+      </div>
+      <div class="chest-card" id="chest-card">
+        <h3>Chest</h3>
+        <p class="small" id="chest-cost">50 coins</p>
+        <p class="small" id="chest-ready">Need 50 coins</p>
         <button type="button" id="buy-chest">Open a chest</button>
       </div>
-      <p class="small" id="collection"></p>
     </section>
     <section class="choose" aria-labelledby="choose-title">
       <div class="options">

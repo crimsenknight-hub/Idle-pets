@@ -687,7 +687,11 @@ fn draw(page: &Shared) {
     let need_starter = p.app.is_on("gacha") && p.app.get("starter").is_empty();
     show("starters", need_starter);
     show("starter-help", need_starter);
-    show("buy-chest", p.app.is_on("gacha"));
+    show("chest-card", p.app.is_on("gacha"));
+    let ready = p.app.is_on("pull");
+    say("chest-ready", if ready { "Ready to open" } else { "Need 50 coins" });
+    let buy: HtmlElement = find("buy-chest");
+    let _ = buy.toggle_attribute_with_force("disabled", !ready);
     each("#starters [data-starter]", |b| {
         let chosen = b.get_attribute("data-starter").as_deref() == Some(p.app.get("starter"));
         press(&b, chosen);
