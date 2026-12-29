@@ -669,14 +669,21 @@ fn offer_copying() {
     }
 }
 
+async fn gait_file(url: &str) -> Option<js_sys::Uint8Array> {
+    let reply: web_sys::Response =
+        JsFuture::from(window().fetch_with_str(url)).await.ok()?.dyn_into().ok()?;
+    let body = JsFuture::from(reply.array_buffer().ok()?).await.ok()?;
+    reply.ok().then(|| js_sys::Uint8Array::new(&body))
+}
+
 async fn stage(species: Species, index: usize) -> Option<js_sys::Uint8Array> {
     let last = index + 1 == STAGES.len();
     let name = if last { String::new() } else { format!(".stage{index}") };
-    let url = format!("gaits/{}{name}.gait", species.id());
-    let reply: web_sys::Response =
-        JsFuture::from(window().fetch_with_str(&url)).await.ok()?.dyn_into().ok()?;
-    let body = JsFuture::from(reply.array_buffer().ok()?).await.ok()?;
-    reply.ok().then(|| js_sys::Uint8Array::new(&body))
+    let wanted = format!("gaits/{}{name}.gait", species.id());
+    if let Some(gait) = gait_file(&wanted).await {
+        return Some(gait);
+    }
+    gait_file(&format!("gaits/{}.gait", species.id())).await
 }
 
 fn race(page: &Shared) {

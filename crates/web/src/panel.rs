@@ -489,7 +489,7 @@ fn draw(page: &Shared) {
     each("#places [data-placing]", |b| {
         press(&b, b.get_attribute("data-placing").as_deref() == Some(p.app.get("placing")));
     });
-    show("placing-hint", matches!(p.app.get("placing"), "1" | "2" | "3"));
+    show("placing-hint", matches!(p.app.get("placing"), "1" | "2" | "3" | "4"));
     each("#pet-switches [role=switch]", |b| {
         let key = b.get_attribute("data-key").unwrap_or_default();
         let _ = b.set_attribute("aria-checked", if p.app.is_on(&key) { "true" } else { "false" });

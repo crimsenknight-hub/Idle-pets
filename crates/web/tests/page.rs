@@ -245,7 +245,9 @@ fn check(site: &Path, browser: &Path, screen: &Screen) {
         let latest = visit.insert(open(site, browser, screen, seconds, "", COMING_BACK, None));
         let broken: Vec<&str> = latest.log.lines().filter(|l| is_failure(l)).collect();
         assert!(broken.is_empty(), "{name}: the page or a worker failed:\n{}", broken.join("\n"));
-        let drawn = canvases(&latest.page, screen).iter().all(|(_, tag)| drawn_size(tag).is_some());
+        let drawn = canvases(&latest.page, screen)
+            .map(|found| found.iter().all(|(_, tag)| drawn_size(tag).is_some()))
+            .unwrap_or(false);
         if drawn && latest.page.contains(RETURNED) {
             break;
         }
@@ -255,7 +257,7 @@ fn check(site: &Path, browser: &Path, screen: &Screen) {
     assert!(ordinary && !visit.page.contains("connected"), "{name}: a visitor without the app sees settings");
     assert!(visit.page.contains(RETURNED), "{name}: the animals never came back after leaving the page");
     let truth = picture_ratio();
-    for (which, tag) in canvases(&visit.page, screen) {
+    for (which, tag) in canvases(&visit.page, screen).expect("the race is on the page") {
         let (wide, tall) = drawn_size(&tag).unwrap_or_else(|| {
             panic!("{name}: {which} never took the size of a frame from its worker: {tag}\n{}", visit.log)
         });
@@ -273,7 +275,7 @@ fn picture_ratio() -> f64 {
     canvas.width as f64 / canvas.height as f64
 }
 
-fn canvases(page: &str, screen: &Screen) -> Vec<(String, String)> {
+fn canvases(page: &str, screen: &Screen) -> Option<Vec<(String, String)>> {
     let mut found: Vec<(String, String)> =
         ["pet", "big"].map(|id| (format!("#{id}"), tag_with(page, &format!("id=\"{id}\"")))).into();
     if screen.race_in_view {
@@ -281,10 +283,12 @@ fn canvases(page: &str, screen: &Screen) -> Vec<(String, String)> {
         let lanes = lanes.map_or("", |(inside, _)| inside);
         let runners = lanes.split("<canvas").skip(1).filter_map(|c| c.split_once('>'));
         let runners: Vec<_> = runners.map(|(tag, _)| ("a runner in #lanes".into(), tag.into())).collect();
-        assert!(!runners.is_empty(), "{}: nobody is in the race: {lanes}", screen.name);
+        if runners.is_empty() {
+            return None;
+        }
         found.extend(runners);
     }
-    found
+    Some(found)
 }
 
 fn tag_with(page: &str, mark: &str) -> String {

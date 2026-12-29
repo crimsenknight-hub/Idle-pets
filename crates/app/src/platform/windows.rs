@@ -435,7 +435,12 @@ impl Windows {
     fn stack(&mut self) {
         if self.frames.is_multiple_of(60) {
             let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-            unsafe { SetWindowPos(self.window, HWND_TOPMOST, 0, 0, 0, 0, keep) };
+            unsafe {
+                if self.yard_shown {
+                    SetWindowPos(self.yard, HWND_TOPMOST, 0, 0, 0, 0, keep);
+                }
+                SetWindowPos(self.window, HWND_TOPMOST, 0, 0, 0, 0, keep);
+            }
         }
         self.frames = self.frames.wrapping_add(1);
     }
@@ -685,7 +690,8 @@ unsafe extern "system" fn hear(window: HWND, message: u32, w: WPARAM, l: LPARAM)
             0
         }
         m if m == taskbar && m != 0 => {
-            put_icon(window);
+            let owner = DESKTOP.with_borrow(|d| d.owner);
+            put_icon(owner);
             0
         }
         _ => unsafe { DefWindowProcW(window, message, w, l) },
@@ -908,6 +914,9 @@ impl Stage for Windows {
                 ShowWindow(self.yard, SW_SHOWNOACTIVATE);
                 self.yard_shown = true;
             }
+            let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+            SetWindowPos(self.yard, HWND_TOPMOST, 0, 0, 0, 0, keep);
+            SetWindowPos(self.window, HWND_TOPMOST, 0, 0, 0, 0, keep);
         }
         Ok(())
     }
@@ -963,6 +972,25 @@ mod tests {
         let src = include_str!("windows.rs");
         assert!(!src.contains(concat!("SetSystem", "Cursor(")));
         assert!(!src.contains(concat!("SPI_SET", "CURSORS")));
+    }
+
+    #[test]
+    fn explorer_restart_puts_the_tray_icon_back_on_the_owner_window() {
+        let src = include_str!("windows.rs");
+        let hear = src.split("unsafe extern \"system\" fn hear").nth(1).unwrap();
+        let taskbar = hear.split("m if m == taskbar").nth(1).unwrap().split("_ =>").next().unwrap();
+        assert!(taskbar.contains("d.owner"), "{taskbar}");
+        assert!(!taskbar.contains("put_icon(window)"), "{taskbar}");
+    }
+
+    #[test]
+    fn the_yard_stays_above_other_windows_and_under_the_pet() {
+        let src = include_str!("windows.rs");
+        let stack = src.split("fn stack").nth(1).unwrap().split("impl Drop").next().unwrap();
+        assert!(stack.contains("self.yard"), "{stack}");
+        let show = src.split("fn show_yard").nth(1).unwrap().split("fn hide_yard").next().unwrap();
+        assert!(show.contains("self.yard") && show.contains("HWND_TOPMOST"), "{show}");
+        assert!(show.contains("self.window"), "{show}");
     }
 
     #[test]

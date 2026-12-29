@@ -98,14 +98,84 @@ impl std::fmt::Display for Address {
 }
 
 pub fn pairs(text: &str) -> impl Iterator<Item = (&str, &str)> {
-    text.split(['\n', '&']).filter_map(|line| {
-        let (key, value) = line.split('#').next()?.split_once('=')?;
-        Some((key.trim(), value.trim()))
-    })
+    let mut found = Vec::new();
+    for line in text.split('\n') {
+        let line = line.trim_end_matches('\r');
+        let pieces: Vec<&str> = if text.contains('\n') { vec![line] } else { line.split('&').collect() };
+        for piece in pieces {
+            if let Some((key, value)) = piece.split('#').next().and_then(|piece| piece.split_once('=')) {
+                found.push((key.trim(), value.trim()));
+            }
+        }
+    }
+    found.into_iter()
+}
+
+pub fn encode_value(value: &str) -> String {
+    let mut out = String::new();
+    for c in value.chars() {
+        match c {
+            '%' => out.push_str("%25"),
+            '&' => out.push_str("%26"),
+            '#' => out.push_str("%23"),
+            '\n' => out.push_str("%0A"),
+            '\r' => out.push_str("%0D"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+pub fn decode_value(value: &str) -> String {
+    let mut current = value.to_string();
+    for _ in 0..3 {
+        let next = decode_once(&current);
+        if next == current {
+            break;
+        }
+        current = next;
+    }
+    current
+}
+
+fn decode_once(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = |b: u8| match b {
+                b'0'..=b'9' => Some(b - b'0'),
+                b'a'..=b'f' => Some(b - b'a' + 10),
+                b'A'..=b'F' => Some(b - b'A' + 10),
+                _ => None,
+            };
+            if let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| value.to_string())
 }
 
 pub fn query<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
-    pairs.into_iter().map(|(key, value)| format!("{key}={value}")).collect::<Vec<_>>().join("&")
+    pairs
+        .into_iter()
+        .map(|(key, value)| format!("{key}={}", encode_value(value)))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+pub fn plain<'a>(text: &str, value: &'a str) -> std::borrow::Cow<'a, str> {
+    if text.contains('\n') {
+        std::borrow::Cow::Borrowed(value)
+    } else {
+        std::borrow::Cow::Owned(decode_value(value))
+    }
 }
 
 pub fn slug(label: &str) -> String {
@@ -154,7 +224,21 @@ mod tests {
         let text = "# hello\nlook = cat.ginger\n???\nspeed = 1.5 # fast\n";
         let read: Vec<_> = pairs(text).collect();
         assert_eq!(read, [("look", "cat.ginger"), ("speed", "1.5")]);
-        assert_eq!(pairs(&query(read.clone())).collect::<Vec<_>>(), read);
+        let round: Vec<_> =
+            pairs(&query(read.clone())).map(|(k, v)| (k.to_string(), decode_value(v))).collect();
+        assert_eq!(round, read.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_name_may_keep_an_ampersand_in_the_file_and_in_a_query() {
+        let file: Vec<_> = pairs("name = Tom & Jerry\nspeed = 1.5\n").collect();
+        assert_eq!(file, [("name", "Tom & Jerry"), ("speed", "1.5")]);
+        let asked = query([("name", "Tom & Jerry"), ("speed", "1.5")]);
+        assert_eq!(asked, "name=Tom %26 Jerry&speed=1.5");
+        let read: Vec<_> = pairs(&asked).map(|(k, v)| (k, decode_value(v))).collect();
+        assert_eq!(read, [("name", "Tom & Jerry".into()), ("speed", "1.5".into())]);
+        assert_eq!(plain("name = Tom & Jerry\n", "Tom & Jerry"), "Tom & Jerry");
+        assert_eq!(plain(&asked, "Tom %26 Jerry"), "Tom & Jerry");
     }
 
     #[test]

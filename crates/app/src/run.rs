@@ -265,6 +265,9 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             continue;
         };
         let reach = settings.look.pixels_per_unit() as f64 * screen.scale;
+        let dpi = (screen.scale * screen.density) as f32;
+        play.set_dpi(dpi);
+        fetch.set_dpi(dpi);
         if settings.paused {
             pet.hide();
             stage.hide_yard();
@@ -292,7 +295,9 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             kept.placing = 0;
         }
         if let Some(p) = pointer {
-            let near = |spot: Option<(f64, f64)>| spot.is_some_and(|s| (s.0 - p.0).hypot(s.1 - p.1) < 36.0);
+            let near = |spot: Option<(f64, f64)>| {
+                spot.is_some_and(|s| (s.0 - p.0).hypot(s.1 - p.1) < 36.0 * f64::from(dpi))
+            };
             if held && near(settings.home) {
                 kept.home = Some(p);
             } else if held && near(settings.food) {
@@ -342,11 +347,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         if clicked && !loot_click {
             pet.note_click(on_pet);
         }
-        let bounds = desk.at(at.0, at.1).map(|i| {
-            let s = desk.screens[i];
-            (s.x, s.y, s.w, s.h)
-        });
-        fetch.tick(&mut kept, &mut pet, at, pointer, held, elapsed, reach, bounds);
+        fetch.tick(&mut kept, &mut pet, at, pointer, held, elapsed, reach, Some(&desk));
         if !fetch.busy() {
             play.tick(play::Tick {
                 settings: &mut kept,
@@ -490,7 +491,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         if settings.paused {
             stage.hide_yard();
         } else {
-            show_yard(stage, &settings, &pet, pointer, at, &prints, &play, &fetch)?;
+            show_yard(stage, &settings, &pet, pointer, at, &prints, &play, &fetch, dpi)?;
             play.saved();
         }
         let pace = Duration::from_secs_f32(1.0 / pet.wanted_fps().min(settings.max_fps));
@@ -567,6 +568,7 @@ fn show_yard(
     prints: &[(f64, f64, u8)],
     play: &Play,
     fetch: &Fetch,
+    dpi: f32,
 ) -> Result<(), Failure> {
     let mut spots = Vec::new();
     spots.push(pet_at);
@@ -588,28 +590,34 @@ fn show_yard(
     let at = |p: (f64, f64)| vec2((p.0 - left) as f32, (p.1 - top) as f32);
     for (i, print) in prints.iter().enumerate() {
         let fade = (i + 1) as f32 / prints.len().max(1) as f32;
-        yard::track(&mut layer, at((print.0, print.1)), 1.0, fade, print.2);
+        yard::track(&mut layer, at((print.0, print.1)), dpi, fade, print.2);
     }
     if let Some(home) = settings.home {
-        let home_scale = pitterpat_core::homes::scale_for(settings.look.pixels_per_unit());
+        let home_scale = pitterpat_core::homes::scale_for(settings.look.pixels_per_unit()) * dpi;
         yard::home(&mut layer, at(home), home_scale, settings.home_style);
     }
     if let Some(food) = settings.food {
-        yard::bowl(&mut layer, at(food), 1.0, settings.food_fill, false);
+        yard::bowl(&mut layer, at(food), dpi, settings.food_fill, false);
     }
     if let Some(water) = settings.water {
-        yard::bowl(&mut layer, at(water), 1.0, settings.water_fill, true);
+        yard::bowl(&mut layer, at(water), dpi, settings.water_fill, true);
     }
     if let Some(cursor) = pointer
         && settings.toy != Toy::None
     {
-        yard::toy(&mut layer, at(cursor) + vec2(18.0, 16.0), 1.0, settings.toy, settings.toy_size);
+        yard::toy(
+            &mut layer,
+            at(cursor) + vec2(18.0 * dpi, 16.0 * dpi),
+            dpi,
+            settings.toy,
+            settings.toy_size,
+        );
     }
     if !settings.name.is_empty() {
         yard::plate(
             &mut layer,
-            at(pet_at) + vec2(0.0, 36.0),
-            1.0,
+            at(pet_at) + vec2(0.0, 36.0 * dpi),
+            dpi,
             yard::Plate {
                 name: &settings.name,
                 design: 0,
@@ -621,7 +629,7 @@ fn show_yard(
         );
     }
     if let Some(mark) = pet.emote() {
-        yard::emote(&mut layer, at(pet_at) + vec2(16.0, -36.0), 1.0, mark);
+        yard::emote(&mut layer, at(pet_at) + vec2(16.0 * dpi, -36.0 * dpi), dpi, mark);
     }
     play.draw(&mut layer, settings, pet_at, (left, top));
     fetch.draw(&mut layer, settings, (left, top));

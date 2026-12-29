@@ -40,7 +40,7 @@ pub struct Status {
 impl Status {
     fn render(&self) -> String {
         let settings = self.settings.render();
-        let mut out: String = allowed(&settings).map(|(k, v)| format!("{k} = {v}\n")).collect();
+        let mut out: String = allowed(&settings).into_iter().map(|(k, v)| format!("{k} = {v}\n")).collect();
         for (key, value) in [
             ("protocol", PROTOCOL.to_string()),
             ("version", Version::running().to_string()),
@@ -68,8 +68,11 @@ impl Status {
     }
 }
 
-fn allowed(text: &str) -> impl Iterator<Item = (&str, &str)> {
-    pairs(text).filter(|(key, _)| CHANGEABLE.contains(key) && (FILMS || *key != "obs"))
+fn allowed(text: &str) -> Vec<(String, String)> {
+    pairs(text)
+        .filter(|(key, _)| CHANGEABLE.contains(key) && (FILMS || *key != "obs"))
+        .map(|(key, value)| (key.to_string(), pitterpat_core::link::plain(text, value).into_owned()))
+        .collect()
 }
 
 struct Room {
@@ -395,7 +398,8 @@ impl Room {
     }
 
     fn change(&self, text: &str) {
-        let change = query(allowed(text));
+        let allowed = allowed(text);
+        let change = query(allowed.iter().map(|(key, value)| (key.as_str(), value.as_str())));
         if !change.is_empty() {
             let mut status = lock(&self.status);
             status.settings = status.settings.with(&change);
@@ -409,14 +413,17 @@ impl Room {
             HIDE => Some(Mood::Hide),
             _ => species.habits().moves.iter().find(|m| slug(m.label) == name).map(|m| m.mood),
         };
-        let order = pairs(text).find_map(|pair| match pair {
-            ("perform", name) => trick(name).map(Order::Perform),
-            ("starts", "true") => Some(Order::StartWithComputer(true)),
-            ("starts", "false") => Some(Order::StartWithComputer(false)),
-            ("pull", _) => Some(Order::Pull),
-            ("starter", "ask") => Some(Order::Starter),
-            ("bath", _) => Some(Order::Bathe),
-            _ => None,
+        let order = pairs(text).find_map(|(key, raw)| {
+            let value = pitterpat_core::link::plain(text, raw);
+            match (key, value.as_ref()) {
+                ("perform", name) => trick(name).map(Order::Perform),
+                ("starts", "true") => Some(Order::StartWithComputer(true)),
+                ("starts", "false") => Some(Order::StartWithComputer(false)),
+                ("pull", _) => Some(Order::Pull),
+                ("starter", "ask") => Some(Order::Starter),
+                ("bath", _) => Some(Order::Bathe),
+                _ => None,
+            }
         });
         if let Some(order) = order {
             let _ = self.wishes.send(Wish::Do(order));
@@ -490,6 +497,12 @@ mod tests {
         let dressed = ask(&link, "POST", "set", &from_ours(&link), "outfit = 1.2.3.20.5");
         assert!(dressed.contains("outfit = 1.2.3.20.5.0.0\n"), "{dressed}");
         assert_eq!(link.wishes().collect::<Vec<_>>(), [Wish::Change("outfit=1.2.3.20.5".into())]);
+        let named = ask(&link, "POST", "set", &from_ours(&link), "name = Tom & Jerry\n");
+        assert!(named.contains("name = Tom & Jerry\n"), "{named}");
+        assert_eq!(link.wishes().collect::<Vec<_>>(), [Wish::Change("name=Tom %26 Jerry".into())]);
+        let queried = ask(&link, "GET", "set?name=Tom%20%26%20Jerry", "", "");
+        assert!(queried.starts_with("HTTP/1.1 204 "), "{queried}");
+        assert_eq!(link.wishes().collect::<Vec<_>>(), [Wish::Change("name=Tom %26 Jerry".into())]);
         let mut kept = Settings {
             home: Some((12.0, 34.0)),
             food: Some((10.0, 40.0)),

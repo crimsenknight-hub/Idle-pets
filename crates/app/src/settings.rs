@@ -206,7 +206,9 @@ impl Settings {
 
     pub fn with(&self, text: &str) -> Settings {
         let mut s = self.clone();
-        for (key, value) in pairs(text) {
+        for (key, raw) in pairs(text) {
+            let decoded = pitterpat_core::link::plain(text, raw);
+            let value = decoded.as_ref();
             let number = |lo: f32, hi: f32, old: f32| {
                 value.parse::<f32>().ok().filter(|v| v.is_finite()).map_or(old, |v| v.clamp(lo, hi))
             };
@@ -236,7 +238,7 @@ impl Settings {
                 "outfit" => s.outfit = Outfit::parse(value),
                 "play" => s.play = number(0.0, 1.0e9, s.play),
                 "unlock_minutes" => s.unlock_minutes = number(1.0, 180.0, s.unlock_minutes),
-                "name" => s.name = value.chars().take(20).collect(),
+                "name" => s.name = clean_name(value),
                 "tool" => {
                     s.tool = match value {
                         "brush" => Tool::Brush,
@@ -275,7 +277,7 @@ impl Settings {
                 }
                 key if key.starts_with("name.") => {
                     let id = key.trim_start_matches("name.").to_string();
-                    let name: String = value.chars().take(20).collect();
+                    let name = clean_name(value);
                     if let Some(slot) = s.names.iter_mut().find(|(who, _)| who == &id) {
                         slot.1 = name;
                     } else {
@@ -376,6 +378,10 @@ impl Settings {
     }
 }
 
+fn clean_name(value: &str) -> String {
+    value.chars().filter(|c| *c != '#' && *c != '\n' && *c != '\r').take(20).collect()
+}
+
 fn spot(value: &str) -> Option<(f64, f64)> {
     let (x, y) = value.split_once(',')?;
     Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
@@ -417,6 +423,21 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(Settings::parse(&s.render()), s);
+    }
+
+    #[test]
+    fn a_name_with_an_ampersand_survives_a_save() {
+        let folder = scratch("amp");
+        let mut settings = Settings { name: "Tom & Jerry".into(), ..Settings::default() };
+        settings.remember_name("mainecoon", "Tom & Jerry");
+        settings.save().unwrap();
+        let loaded = Settings::load();
+        assert_eq!(loaded.name, "Tom & Jerry");
+        assert_eq!(loaded.name_for("mainecoon"), "Tom & Jerry");
+        let from_page = loaded.with("name=Tom %26 Jerry");
+        assert_eq!(from_page.name, "Tom & Jerry");
+        let _ = std::fs::remove_dir_all(folder);
+        TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
     }
 
     #[test]
