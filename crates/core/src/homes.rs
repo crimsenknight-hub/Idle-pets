@@ -214,29 +214,27 @@ fn cardboard(layer: &mut Layer, at: Vec2, scale: f32, lip: bool) {
 }
 
 fn cat_tree(layer: &mut Layer, at: Vec2, scale: f32) {
-    {
-        shade(layer, at + Vec2::new(-28.0, 4.0) * scale, scale, 22.0, 8.0);
-        shade(layer, at + Vec2::new(10.0, 6.0) * scale, scale, 18.0, 7.0);
-        shade(layer, at + Vec2::new(36.0, 6.0) * scale, scale, 16.0, 7.0);
-        foot(layer, at + Vec2::new(-28.0, 10.0) * scale, scale, 20.0);
-        foot(layer, at + Vec2::new(8.0, 12.0) * scale, scale, 16.0);
-        foot(layer, at + Vec2::new(36.0, 12.0) * scale, scale, 14.0);
-        ink_slab(layer, at + Vec2::new(-28.0, -16.0) * scale, Vec2::new(26.0, 22.0) * scale, 0xC99658);
-        fill_slab(layer, at + Vec2::new(-28.0, -16.0) * scale, Vec2::new(22.0, 18.0) * scale, 0xF0D2A0);
-        fill_slab(layer, at + Vec2::new(-28.0, -28.0) * scale, Vec2::new(18.0, 4.0) * scale, 0xE8C48A);
-        fill_oval(layer, at + Vec2::new(-28.0, -8.0) * scale, Vec2::new(11.0, 10.0) * scale, 0x6A4A30);
-        fill_oval(layer, at + Vec2::new(-28.0, -8.0) * scale, Vec2::new(8.0, 7.5) * scale, 0x8A6238);
-        fill_disc(layer, at + Vec2::new(-34.0, -30.0) * scale, 2.2 * scale, 0xF4B6C2);
-        post(layer, at + Vec2::new(8.0, 8.0) * scale, scale, 214.0);
-        post(layer, at + Vec2::new(36.0, 8.0) * scale, scale, 132.0);
-        perch(layer, at + Vec2::new(8.0, -78.0) * scale, scale, 50.0, 0xF6C7D4);
-        perch(layer, at + Vec2::new(22.0, -138.0) * scale, scale, 46.0, 0xA9D4F5);
-        perch(layer, at + Vec2::new(8.0, -204.0) * scale, scale, 66.0, 0xFFF4E4);
-        fill_oval(layer, at + Vec2::new(42.0, -164.0) * scale, Vec2::new(1.4, 16.0) * scale, 0xC4A574);
-        fill_disc(layer, at + Vec2::new(48.0, -150.0) * scale, 6.2 * scale, 0xF2A0B8);
-        fill_disc(layer, at + Vec2::new(46.4, -152.0) * scale, 2.0 * scale, 0xFFD6E4);
-        fill_disc(layer, at + Vec2::new(-8.0, -70.0) * scale, 4.6 * scale, 0xF4B6C2);
-    }
+    shade(layer, at + Vec2::new(-28.0, 4.0) * scale, scale, 22.0, 8.0);
+    shade(layer, at + Vec2::new(10.0, 6.0) * scale, scale, 18.0, 7.0);
+    shade(layer, at + Vec2::new(36.0, 6.0) * scale, scale, 16.0, 7.0);
+    foot(layer, at + Vec2::new(-28.0, 10.0) * scale, scale, 20.0);
+    foot(layer, at + Vec2::new(8.0, 12.0) * scale, scale, 16.0);
+    foot(layer, at + Vec2::new(36.0, 12.0) * scale, scale, 14.0);
+    ink_slab(layer, at + Vec2::new(-28.0, -16.0) * scale, Vec2::new(26.0, 22.0) * scale, 0xC99658);
+    fill_slab(layer, at + Vec2::new(-28.0, -16.0) * scale, Vec2::new(22.0, 18.0) * scale, 0xF0D2A0);
+    fill_slab(layer, at + Vec2::new(-28.0, -28.0) * scale, Vec2::new(18.0, 4.0) * scale, 0xE8C48A);
+    fill_oval(layer, at + Vec2::new(-28.0, -8.0) * scale, Vec2::new(11.0, 10.0) * scale, 0x6A4A30);
+    fill_oval(layer, at + Vec2::new(-28.0, -8.0) * scale, Vec2::new(8.0, 7.5) * scale, 0x8A6238);
+    fill_disc(layer, at + Vec2::new(-34.0, -30.0) * scale, 2.2 * scale, 0xF4B6C2);
+    post(layer, at + Vec2::new(8.0, 8.0) * scale, scale, 214.0);
+    post(layer, at + Vec2::new(36.0, 8.0) * scale, scale, 132.0);
+    perch(layer, at + Vec2::new(8.0, -78.0) * scale, scale, 50.0, 0xF6C7D4);
+    perch(layer, at + Vec2::new(22.0, -138.0) * scale, scale, 46.0, 0xA9D4F5);
+    perch(layer, at + Vec2::new(8.0, -204.0) * scale, scale, 66.0, 0xFFF4E4);
+    fill_oval(layer, at + Vec2::new(42.0, -164.0) * scale, Vec2::new(1.4, 16.0) * scale, 0xC4A574);
+    fill_disc(layer, at + Vec2::new(48.0, -150.0) * scale, 6.2 * scale, 0xF2A0B8);
+    fill_disc(layer, at + Vec2::new(46.4, -152.0) * scale, 2.0 * scale, 0xFFD6E4);
+    fill_disc(layer, at + Vec2::new(-8.0, -70.0) * scale, 4.6 * scale, 0xF4B6C2);
 }
 
 fn hammock(layer: &mut Layer, at: Vec2, scale: f32, lip: bool) {
@@ -269,21 +267,19 @@ fn hammock(layer: &mut Layer, at: Vec2, scale: f32, lip: bool) {
 }
 
 fn igloo(layer: &mut Layer, at: Vec2, scale: f32) {
-    {
-        shade(layer, at, scale, 62.0, 14.0);
-        ink_oval(layer, at + Vec2::new(0.0, -16.0) * scale, Vec2::new(64.0, 42.0) * scale, 0xB7C6E4);
-        fill_oval(layer, at + Vec2::new(0.0, -18.0) * scale, Vec2::new(58.0, 38.0) * scale, 0xD5E2F6);
-        fill_oval(layer, at + Vec2::new(0.0, -22.0) * scale, Vec2::new(50.0, 32.0) * scale, 0xE4EEFC);
-        ice_blocks(layer, at, scale);
-        fill_oval(layer, at + Vec2::new(0.0, -28.0) * scale, Vec2::new(28.0, 16.0) * scale, 0xF7FBFF);
-        fill_oval(layer, at + Vec2::new(-10.0, -36.0) * scale, Vec2::new(12.0, 5.0) * scale, 0xFFFFFF);
-        fill_oval(layer, at + Vec2::new(0.0, 8.0) * scale, Vec2::new(34.0, 11.0) * scale, 0xFFF9F4);
-        fill_disc(layer, at + Vec2::new(-24.0, -34.0) * scale, 2.6 * scale, 0xFFFFFF);
-        fill_disc(layer, at + Vec2::new(18.0, -40.0) * scale, 1.8 * scale, 0xFFFFFF);
-        ink_oval(layer, at + Vec2::new(0.0, 16.0) * scale, Vec2::new(22.0, 9.0) * scale, 0xB7C6E4);
-        fill_oval(layer, at + Vec2::new(0.0, 16.0) * scale, Vec2::new(17.0, 6.5) * scale, 0x8A96B4);
-        fill_oval(layer, at + Vec2::new(0.0, 18.0) * scale, Vec2::new(12.0, 3.2) * scale, 0x6E7A98);
-    }
+    shade(layer, at, scale, 62.0, 14.0);
+    ink_oval(layer, at + Vec2::new(0.0, -16.0) * scale, Vec2::new(64.0, 42.0) * scale, 0xB7C6E4);
+    fill_oval(layer, at + Vec2::new(0.0, -18.0) * scale, Vec2::new(58.0, 38.0) * scale, 0xD5E2F6);
+    fill_oval(layer, at + Vec2::new(0.0, -22.0) * scale, Vec2::new(50.0, 32.0) * scale, 0xE4EEFC);
+    ice_blocks(layer, at, scale);
+    fill_oval(layer, at + Vec2::new(0.0, -28.0) * scale, Vec2::new(28.0, 16.0) * scale, 0xF7FBFF);
+    fill_oval(layer, at + Vec2::new(-10.0, -36.0) * scale, Vec2::new(12.0, 5.0) * scale, 0xFFFFFF);
+    fill_oval(layer, at + Vec2::new(0.0, 8.0) * scale, Vec2::new(34.0, 11.0) * scale, 0xFFF9F4);
+    fill_disc(layer, at + Vec2::new(-24.0, -34.0) * scale, 2.6 * scale, 0xFFFFFF);
+    fill_disc(layer, at + Vec2::new(18.0, -40.0) * scale, 1.8 * scale, 0xFFFFFF);
+    ink_oval(layer, at + Vec2::new(0.0, 16.0) * scale, Vec2::new(22.0, 9.0) * scale, 0xB7C6E4);
+    fill_oval(layer, at + Vec2::new(0.0, 16.0) * scale, Vec2::new(17.0, 6.5) * scale, 0x8A96B4);
+    fill_oval(layer, at + Vec2::new(0.0, 18.0) * scale, Vec2::new(12.0, 3.2) * scale, 0x6E7A98);
 }
 
 fn flower(layer: &mut Layer, at: Vec2, scale: f32) {
