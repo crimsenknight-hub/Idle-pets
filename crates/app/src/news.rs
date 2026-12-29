@@ -29,7 +29,7 @@ impl News {
     pub fn ask_to_start_with_computer(&self) {
         let question = Question {
             text: "Shall I start with your computer? You can change this in the tray menu.".into(),
-            hint: "Pitterpat can start with your computer. Turn it on in the tray menu.".into(),
+            hint: "Desktop Freeloaders can start with your computer. Turn it on in the tray menu.".into(),
             yes: "Yes please",
             no: "No thanks",
         };

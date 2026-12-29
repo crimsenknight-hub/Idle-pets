@@ -19,8 +19,8 @@ fn main() {
     details
         .set_icon("../../assets/pitterpat.ico")
         .set_manifest(MANIFEST)
-        .set("ProductName", "Pitterpat")
-        .set("FileDescription", "Pitterpat, a small animal that follows your cursor")
+        .set("ProductName", "Desktop Freeloaders")
+        .set("FileDescription", "Desktop Freeloaders, a small animal that follows your cursor")
         .set("CompanyName", "Pitterpat, open source")
         .set("InternalName", "pitterpat")
         .set("OriginalFilename", "pitterpat.exe")

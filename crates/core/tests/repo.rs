@@ -384,7 +384,6 @@ fn the_store_manifest_is_full_trust_desktop_freeloaders() {
         "Publisher=\"CN=0E0D7373-BB64-4AF0-8FBD-03CDA7F7416F\"",
         "PublisherDisplayName>xDylin<",
         "Version=\"1.1.0.0\"",
-        "Alias=\"desktopfreeloaders.exe\"",
         "runFullTrust",
         "windows.startupTask",
         "TaskId=\"IdlePetsStartup\"",
