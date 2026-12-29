@@ -27,6 +27,8 @@ pub const CHANGEABLE: [&str; 27] = [
     "starter",
     "tool",
     "toy_box",
+    "show_home",
+    "show_bowls",
     "see_through",
     "name_ink",
     "name_back",
@@ -184,5 +186,7 @@ mod tests {
         assert!(CHANGEABLE.contains(&"gacha"));
         assert!(CHANGEABLE.contains(&"starter"));
         assert!(CHANGEABLE.contains(&"tool"));
+        assert!(CHANGEABLE.contains(&"show_home"));
+        assert!(CHANGEABLE.contains(&"show_bowls"));
     }
 }

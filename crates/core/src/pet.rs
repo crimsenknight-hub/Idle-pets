@@ -1,7 +1,7 @@
 use crate::anatomy::{HEAD, LUMBAR, PELVIS, THORAX, is_fore};
 use crate::animals::Species;
 use crate::bed::{self, Trip};
-use crate::care::Needs;
+use crate::care::{self, Needs};
 use crate::daze::Daze;
 use crate::flesh::{Rope, Spring};
 use crate::gaits::trained;
@@ -79,6 +79,7 @@ pub struct House {
     pub water: Option<Vec2>,
     pub food_fill: f32,
     pub water_fill: f32,
+    pub bowls: bool,
     pub hour: f32,
     pub tool: Tool,
     pub toy: Toy,
@@ -95,6 +96,7 @@ impl Default for House {
             water: None,
             food_fill: 1.0,
             water_fill: 1.0,
+            bowls: true,
             hour: 12.0,
             tool: Tool::None,
             toy: Toy::None,
@@ -731,10 +733,10 @@ impl Pet {
     }
 
     fn aim(&self) -> Option<Vec2> {
-        if let Some(spot) = self.seek {
-            Some(spot)
-        } else if matches!(self.trip, Trip::Walking { .. }) {
+        if matches!(self.trip, Trip::Walking { .. }) {
             self.bed_spot().or(self.pointer)
+        } else if let Some(spot) = self.seek {
+            Some(spot)
         } else if self.following() {
             self.pointer
         } else {
@@ -779,6 +781,20 @@ impl Pet {
                 || (self.needs.thirst < 0.45 && self.house.water.is_some() && self.house.water_fill > 0.05))
             && matches!(self.trip, Trip::Waking | Trip::Stretching | Trip::Walking { .. })
         {
+            self.cancel_trip();
+            return;
+        }
+        if self.occupied() {
+            if matches!(self.trip, Trip::Waking | Trip::Stretching | Trip::Walking { .. }) {
+                self.cancel_trip();
+            }
+            return;
+        }
+        if matches!(self.trip, Trip::Waking) && self.mood() != Some(Mood::Wake) {
+            self.cancel_trip();
+            return;
+        }
+        if matches!(self.trip, Trip::Stretching) && self.mood() != Some(self.stretch_mood()) {
             self.cancel_trip();
             return;
         }
@@ -957,6 +973,13 @@ impl Pet {
 
     fn live(&mut self) {
         self.needs.drift(TICK);
+        self.house.food_fill = care::tend_bowl(self.house.food_fill);
+        self.house.water_fill = care::tend_bowl(self.house.water_fill);
+        if !self.house.bowls {
+            let calm = Needs::default();
+            self.needs.hunger = self.needs.hunger.max(calm.hunger);
+            self.needs.thirst = self.needs.thirst.max(calm.thirst);
+        }
         self.company = (self.company - TICK).max(0.0);
         self.curious = (self.curious - TICK).max(0.0);
         self.burst_age += TICK;
@@ -990,7 +1013,9 @@ impl Pet {
             }
         }
         let here = self.sim.position.truncate();
-        if self.needs.hunger < 0.45
+        if self.seek.is_none()
+            && self.house.bowls
+            && self.needs.hunger < 0.45
             && let Some(food) = self.house.food
             && self.house.food_fill > 0.05
         {
@@ -998,11 +1023,13 @@ impl Pet {
             if here.distance(food) < 0.55 && !matches!(self.mood(), Some(Mood::Eat)) {
                 self.begin(Mood::Eat);
                 self.needs.feed();
-                self.house.food_fill = (self.house.food_fill - 0.34).max(0.0);
+                self.house.food_fill = care::tend_bowl((self.house.food_fill - care::BOWL_MEAL).max(0.0));
             }
             return;
         }
-        if self.needs.thirst < 0.45
+        if self.seek.is_none()
+            && self.house.bowls
+            && self.needs.thirst < 0.45
             && let Some(water) = self.house.water
             && self.house.water_fill > 0.05
         {
@@ -1010,12 +1037,11 @@ impl Pet {
             if here.distance(water) < 0.55 && !matches!(self.mood(), Some(Mood::Drink)) {
                 self.begin(Mood::Drink);
                 self.needs.drink();
-                self.house.water_fill = (self.house.water_fill - 0.34).max(0.0);
+                self.house.water_fill = care::tend_bowl((self.house.water_fill - care::BOWL_MEAL).max(0.0));
             }
             return;
         }
-        if let Some(spot) = self.seek {
-            self.mark = Some(spot);
+        if self.seek.is_some() {
             return;
         }
         if let Some(home) = self.house.home {
@@ -1364,6 +1390,7 @@ impl Pet {
         let habit = self.species.habits().grip;
         let hangs_on = !press.on && habit != Grip::Flap && !self.is_swimmer();
         self.grip = if hangs_on { Grip::Cling } else { habit };
+        self.cancel_trip();
         if let State::Act(mood) = self.state {
             self.finish(mood);
         }
@@ -2487,5 +2514,153 @@ mod tests {
             }
         }
         assert!(arrived, "missed moved bed at {}", pet.sim.position.truncate());
+    }
+
+    #[test]
+    fn bowls_stay_usable_and_hidden_bowls_keep_the_pet_calm() {
+        let mut pet = Pet::new(Species::MaineCoon, 0, Accessory::None, 4);
+        pet.host(House {
+            live: true,
+            home: Some(vec2(0.0, 0.0)),
+            food: Some(vec2(0.8, 0.0)),
+            water: Some(vec2(-0.8, 0.0)),
+            food_fill: 0.2,
+            water_fill: 0.1,
+            bowls: true,
+            ..House::default()
+        });
+        pet.needs.hunger = 0.3;
+        pet.needs.thirst = 0.3;
+        for _ in 0..80 {
+            pet.update(1.0 / 20.0, Input { pointer: Some(vec2(0.2, 0.0)), ..Input::default() });
+        }
+        assert!(pet.house.food_fill > 0.05);
+        assert!(pet.house.water_fill > 0.05);
+        let mut bare = Pet::new(Species::Fox, 0, Accessory::None, 5);
+        bare.host(House { live: false, bowls: false, food: None, water: None, ..House::default() });
+        bare.needs.hunger = 0.2;
+        bare.needs.thirst = 0.2;
+        for _ in 0..40 {
+            bare.update(1.0 / 20.0, Input { pointer: Some(vec2(0.3, 0.0)), ..Input::default() });
+        }
+        assert!(bare.needs.hunger >= 0.8);
+        assert!(bare.needs.thirst >= 0.8);
+        assert_ne!(bare.emote(), Some('!'));
+    }
+
+    #[test]
+    fn a_seek_does_not_steal_the_walk_to_bed_or_stick_after_fetch() {
+        let mut pet = Pet::new(Species::MaineCoon, 0, Accessory::None, 7);
+        let bed = vec2(0.0, 0.0);
+        pet.host(House { live: true, home: Some(bed), ..House::default() });
+        pet.temper.nap_after = 3.0;
+        let close = Input { pointer: Some(vec2(0.15, 0.0)), clicked: true, ..Input::default() };
+        pet.update(1.0 / 20.0, close);
+        wait_with(&mut pet, 6.0, vec2(5.5, 0.0));
+        nap_in_place(&mut pet, vec2(5.5, 0.0));
+        wait_with(&mut pet, crate::bed::AWAY_NAP + 1.0, vec2(5.5, 0.0));
+        pet.go_for(Some(vec2(8.0, 0.0)));
+        let mut arrived = false;
+        for _ in 0..400 {
+            wait_with(&mut pet, 0.25, vec2(5.5, 0.0));
+            pet.go_for(Some(vec2(8.0, 0.0)));
+            if pet.mood() == Some(Mood::Nap) && pet.sim.position.truncate().distance(bed) < 1.6 {
+                arrived = true;
+                break;
+            }
+        }
+        assert!(arrived, "seek pulled the pet off the bed walk to {}", pet.sim.position.truncate());
+        pet.go_for(None);
+        let mut home = Pet::new(Species::Cat, 0, Accessory::None, 3);
+        home.host(House { live: true, home: Some(vec2(0.0, 0.0)), ..House::default() });
+        home.go_for(Some(vec2(3.5, 0.0)));
+        wait_with(&mut home, 4.0, vec2(8.0, 0.0));
+        home.go_for(None);
+        wait_with(&mut home, 3.0, vec2(8.0, 0.0));
+        assert!(home.sim.position.truncate().length() < 3.4, "left the old seek mark");
+    }
+
+    #[test]
+    fn grabbing_during_the_bed_trip_does_not_nap_or_stick() {
+        let mut pet = Pet::new(Species::MaineCoon, 0, Accessory::None, 8);
+        let bed = vec2(5.0, 0.0);
+        pet.host(House { live: false, home: Some(bed), ..House::default() });
+        nap_in_place(&mut pet, vec2(0.3, 0.0));
+        wait_with(&mut pet, crate::bed::AWAY_NAP + 1.0, vec2(0.3, 0.0));
+        for _ in 0..80 {
+            wait_with(&mut pet, 0.25, vec2(0.3, 0.0));
+            if pet.walking_to_bed() || pet.mood() == Some(Mood::Wake) {
+                break;
+            }
+        }
+        let hold = Input { pointer: Some(pet.here()), clicked: false, held: true, ..Input::default() };
+        pet.update(1.0 / 20.0, hold);
+        for i in 0..12 {
+            let lift = pet.here() + vec2(0.15 * i as f32, 0.35 + 0.08 * i as f32);
+            pet.update(1.0 / 20.0, Input { pointer: Some(lift), held: true, ..Input::default() });
+        }
+        pet.update(1.0 / 20.0, Input { pointer: Some(pet.here()), held: false, ..Input::default() });
+        wait_with(&mut pet, 2.0, vec2(0.3, 0.0));
+        assert_ne!(pet.mood(), Some(Mood::Nap));
+        assert!(!pet.walking_to_bed());
+        pet.temper.speed = INSTANT;
+        wait_with(&mut pet, 1.0, vec2(0.3, 0.0));
+        assert!(pet.following() || pet.house.home.is_some());
+    }
+
+    #[test]
+    fn every_species_stays_finite_through_a_long_mixed_session() {
+        for (i, species) in Species::ALL.into_iter().enumerate() {
+            let mut pet = Pet::new(species, 0, Accessory::None, 11 + i as u32);
+            pet.host(House {
+                live: i % 2 == 0,
+                home: Some(vec2(1.5, 0.0)),
+                food: Some(vec2(0.6, 0.2)),
+                water: Some(vec2(-0.6, 0.2)),
+                bowls: i % 3 != 0,
+                home_style: (i % 11) as u8,
+                ..House::default()
+            });
+            pet.temper.nap_after = 4.0;
+            let mut dice = 17u32.wrapping_add(i as u32);
+            for step in 0..360 {
+                dice = dice.wrapping_mul(1664525).wrapping_add(1013904223);
+                let pointer = vec2(((dice % 17) as f32) * 0.4 - 3.0, ((dice % 9) as f32) * 0.3 - 1.2);
+                if step == 40 {
+                    pet.go_for(Some(vec2(2.4, 0.3)));
+                }
+                if step == 90 {
+                    pet.go_for(None);
+                }
+                if step == 140 {
+                    pet.hide();
+                }
+                if step == 170 {
+                    pet.emerge();
+                }
+                if step == 220 {
+                    pet.needs.hunger = 0.3;
+                    pet.needs.thirst = 0.3;
+                }
+                pet.update(
+                    1.0 / 20.0,
+                    Input {
+                        pointer: Some(pointer),
+                        clicked: step % 47 == 0,
+                        held: step % 83 == 0,
+                        ..Input::default()
+                    },
+                );
+                assert!(pet.here().is_finite(), "{} left the world at {step}", species.id());
+                assert!(pet.after.is_finite(), "{} pose broke at {step}", species.id());
+                assert!(pet.needs.hunger.is_finite() && pet.needs.thirst.is_finite());
+                assert!(pet.house.food_fill.is_finite() && pet.house.water_fill.is_finite());
+            }
+            pet.hide();
+            wait_with(&mut pet, HIDING + 0.3, vec2(4.0, 0.0));
+            pet.emerge();
+            wait_with(&mut pet, EMERGING + 0.5, vec2(0.3, 0.0));
+            assert!(!pet.hidden(), "{} stuck hidden", species.id());
+        }
     }
 }

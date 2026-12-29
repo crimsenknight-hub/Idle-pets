@@ -1,3 +1,12 @@
+pub const AUTO_REFILL: bool = true;
+pub const BOWL_MEAL: f32 = 0.34;
+pub const BOWL_LOW: f32 = 0.36;
+
+pub fn tend_bowl(fill: f32) -> f32 {
+    let fill = if fill.is_finite() { fill.clamp(0.0, 1.0) } else { 1.0 };
+    if AUTO_REFILL && fill < BOWL_LOW { 1.0 } else { fill }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Needs {
     pub hunger: f32,
@@ -115,5 +124,21 @@ mod tests {
     fn needs_round_trip() {
         let needs = Needs { hunger: 0.4, thirst: 0.5, energy: 0.6, clean: 0.7, joy: 0.55 };
         assert_eq!(Needs::parse(&needs.render()), needs);
+    }
+
+    #[test]
+    fn bowls_refill_before_they_run_low_when_auto_refill_is_on() {
+        const { assert!(AUTO_REFILL) };
+        const { assert!(BOWL_LOW > BOWL_MEAL) };
+        assert_eq!(tend_bowl(1.0), 1.0);
+        assert_eq!(tend_bowl(0.66), 0.66);
+        assert_eq!(tend_bowl(BOWL_LOW), BOWL_LOW);
+        assert_eq!(tend_bowl(BOWL_LOW - 0.01), 1.0);
+        assert_eq!(tend_bowl(0.0), 1.0);
+        assert_eq!(tend_bowl(f32::NAN), 1.0);
+        let after_meal = tend_bowl((1.0 - BOWL_MEAL).max(0.0));
+        assert!(after_meal > 0.05);
+        let after_two = tend_bowl((after_meal - BOWL_MEAL).max(0.0));
+        assert_eq!(after_two, 1.0);
     }
 }

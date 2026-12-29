@@ -7,7 +7,6 @@ use pitterpat_core::yard::{Layer, Toy};
 const GRAB: f32 = 28.0;
 const BOX: f32 = 36.0;
 const REACH: f64 = 42.0;
-const IDLE_BACK: f32 = 60.0;
 const FETCH_LIMIT: f32 = 22.0;
 const SLOW: f64 = 18.0;
 
@@ -18,7 +17,6 @@ pub struct Fetch {
     held: bool,
     last: Option<(f64, f64)>,
     from: Option<(f64, f64)>,
-    wait: f32,
     age: f32,
     carrying: bool,
     stored: bool,
@@ -32,13 +30,13 @@ impl Fetch {
             held: false,
             last: None,
             from: None,
-            wait: 0.0,
             age: 0.0,
             carrying: false,
             stored: true,
         }
     }
 
+    #[cfg(test)]
     pub fn busy(&self) -> bool {
         !self.stored || self.held || self.carrying
     }
@@ -59,7 +57,7 @@ impl Fetch {
             return Vec::new();
         }
         let mut spots = Vec::new();
-        if let Some(at) = box_at(settings).or(settings.home) {
+        if let Some(at) = box_at(settings).or(settings.shown_home()) {
             spots.push(at);
             spots.push((at.0 - 30.0, at.1));
             spots.push((at.0 + 30.0, at.1));
@@ -75,7 +73,7 @@ impl Fetch {
         if !settings.toy_box || settings.paused {
             return;
         }
-        let Some(at) = box_at(settings).or(settings.home) else {
+        let Some(at) = box_at(settings).or(settings.shown_home()) else {
             return;
         };
         let local =
@@ -116,7 +114,8 @@ impl Fetch {
             return;
         }
         if settings.toy_box_at.is_none() {
-            settings.toy_box_at = box_at(settings).or(settings.home);
+            settings.toy_box_at =
+                box_at(settings).or(settings.shown_home()).or(Some((pet_at.0 - 80.0, pet_at.1 + 40.0)));
         }
         let dt = elapsed.max(0.0) as f64;
         if held && let Some(p) = pointer {
@@ -127,7 +126,6 @@ impl Fetch {
                 self.ball = Some(p);
                 self.vel = (0.0, 0.0);
                 self.from = Some(p);
-                self.wait = 0.0;
                 self.age = 0.0;
             }
             if self.held {
@@ -138,7 +136,6 @@ impl Fetch {
             }
         } else if self.held {
             self.held = false;
-            self.wait = 0.0;
             self.age = 0.0;
             let speed = self.vel.0.hypot(self.vel.1);
             if speed < 40.0 {
@@ -181,14 +178,8 @@ impl Fetch {
         if !still && !self.carrying {
             return;
         }
-        self.wait += elapsed.max(0.0);
         self.age += elapsed.max(0.0);
         if self.age > FETCH_LIMIT {
-            self.store(settings);
-            pet.go_for(None);
-            return;
-        }
-        if !self.carrying && self.wait > IDLE_BACK {
             self.store(settings);
             pet.go_for(None);
             return;
@@ -200,9 +191,8 @@ impl Fetch {
             pet.start(Mood::Wake);
         }
         if !self.carrying {
-            if pet_at.0.hypot(0.0) + 0.0 >= 0.0 && loot::near(pet_at, ball, REACH as f32) {
+            if loot::near(pet_at, ball, REACH as f32) {
                 self.carrying = true;
-                self.wait = 0.0;
             } else {
                 pet.go_for(Some(ground(ball, pet_at, reach)));
                 return;
@@ -214,7 +204,6 @@ impl Fetch {
             self.carrying = false;
             self.ball = Some(drop);
             self.vel = (0.0, 0.0);
-            self.wait = 0.0;
             pet.go_for(None);
             if box_at(settings).is_some_and(|at| loot::near(drop, at, BOX)) {
                 self.store(settings);
@@ -243,14 +232,17 @@ impl Fetch {
         self.held = false;
         self.carrying = false;
         self.vel = (0.0, 0.0);
-        self.wait = 0.0;
         self.age = 0.0;
         self.ball = box_at(settings).map(|at| (at.0, at.1 - 10.0));
+    }
+
+    pub fn loose_at(&self) -> Option<(f64, f64)> {
+        if self.held || self.stored { None } else { self.ball }
     }
 }
 
 pub fn box_at(settings: &Settings) -> Option<(f64, f64)> {
-    settings.toy_box_at.or_else(|| settings.home.map(|home| (home.0 - 156.0, home.1 + 52.0)))
+    settings.toy_box_at.or_else(|| settings.shown_home().map(|home| (home.0 - 156.0, home.1 + 52.0)))
 }
 
 fn ground(spot: (f64, f64), pet_at: (f64, f64), reach: f64) -> pitterpat_core::glam::Vec2 {
@@ -298,6 +290,31 @@ mod tests {
         }
         assert!(!fetch.carrying);
         assert!(fetch.ball.is_some());
+    }
+
+    #[test]
+    fn hide_me_puts_the_ball_away_and_hidden_home_still_keeps_a_box() {
+        let mut settings = Settings {
+            home: Some((200.0, 200.0)),
+            toy_box: true,
+            toy_box_at: Some((120.0, 220.0)),
+            paused: true,
+            ..Settings::default()
+        };
+        let mut fetch = Fetch::new();
+        let mut pet = pet();
+        fetch.tick(&mut settings, &mut pet, (200.0, 200.0), Some((120.0, 210.0)), true, 0.05, 96.0, None);
+        fetch.tick(&mut settings, &mut pet, (200.0, 200.0), Some((260.0, 140.0)), false, 0.05, 96.0, None);
+        assert!(fetch.stored);
+        assert!(!fetch.busy());
+        let bare =
+            Settings { show_home: false, home: Some((200.0, 200.0)), toy_box: true, ..Settings::default() };
+        assert_eq!(box_at(&bare), None);
+        let mut placed = bare;
+        let mut fetch = Fetch::new();
+        fetch.tick(&mut placed, &mut pet, (200.0, 200.0), None, false, 0.05, 96.0, None);
+        assert!(placed.toy_box_at.is_some());
+        assert!(box_at(&placed).is_some());
     }
 
     #[test]

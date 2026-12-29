@@ -316,7 +316,13 @@ impl Hoard {
     }
 
     pub fn parse_owned(text: &str) -> Vec<Item> {
-        text.split([',', ';']).filter_map(Item::parse).collect()
+        let mut bag = Vec::new();
+        for item in text.split([',', ';']).filter_map(Item::parse) {
+            if !bag.contains(&item) {
+                bag.push(item);
+            }
+        }
+        bag
     }
 
     pub fn render_owned(&self, pet: &str) -> String {
@@ -326,11 +332,15 @@ impl Hoard {
     pub fn read_line(&mut self, key: &str, value: &str) -> bool {
         match key {
             "coins" => {
-                self.coins = value.parse().unwrap_or(self.coins);
+                if let Ok(n) = value.parse() {
+                    self.coins = n;
+                }
                 true
             }
             "bowl" => {
-                self.bowl = value.parse().unwrap_or(self.bowl);
+                if let Ok(n) = value.parse() {
+                    self.bowl = n;
+                }
                 true
             }
             "chest" => {
@@ -787,5 +797,86 @@ mod tests {
         let pull = hoard.open("cat", 99).unwrap();
         assert!(pull.fresh.iter().any(|new| *new));
         assert!(hoard.bag("cat").len() > items.len() - 4);
+    }
+
+    #[test]
+    fn chests_always_hold_three_items_and_never_lose_the_price() {
+        assert_eq!(CHEST_ITEMS, 3);
+        assert_eq!(PULL_COST, 50);
+        for seed in 1..80 {
+            let mut hoard = Hoard { coins: PULL_COST * 2 + 7, ..Hoard::default() };
+            let before = hoard.coins;
+            let pull = hoard.open("cat", seed).unwrap();
+            assert_eq!(pull.items.len(), 3);
+            assert_eq!(pull.fresh.len(), 3);
+            assert!(pull.items.iter().all(|item| item.design >= 1 && item.design <= item.slot.most()));
+            assert!(hoard.coins + PULL_COST >= before);
+            assert!(hoard.coins <= before - PULL_COST + pull.refund);
+            for item in &pull.items {
+                assert!(hoard.owns("cat", *item));
+            }
+        }
+        let mut broke = Hoard { coins: PULL_COST - 1, ..Hoard::default() };
+        assert!(broke.open("cat", 3).is_none());
+        assert_eq!(broke.coins, PULL_COST - 1);
+    }
+
+    #[test]
+    fn spoiled_hoard_lines_never_panic_or_invent_items() {
+        let mut dice = 0xC0FFEE_u32;
+        let seeds = [
+            "coins = 12\nbowl = 3\nowned.cat = hat.1,collar.2\nstarter.cat = hat.1\n",
+            "coins = NaN\nbowl = -4\nowned.fox = outfit.70,outfit.71,hat.99\n",
+            "owned.cat = hat.1,hat.1,collar.21\nstarter.cat = collar.10\n",
+        ];
+        for i in 0..400 {
+            dice = dice.wrapping_mul(1664525).wrapping_add(1013904223);
+            let mut text = seeds[i % seeds.len()].to_string();
+            if dice.is_multiple_of(5) {
+                text.push_str("coins = 999999999999999999\n");
+            }
+            if dice.is_multiple_of(7) {
+                text = text.replace('1', "x");
+            }
+            let mut hoard = Hoard::default();
+            for (key, value) in crate::link::pairs(&text) {
+                let _ = hoard.read_line(key, value);
+            }
+            assert!(hoard.bag("cat").iter().all(|item| item.design <= item.slot.most()));
+            let again = hoard.write_lines();
+            let mut copy = Hoard::default();
+            for (key, value) in crate::link::pairs(&again) {
+                copy.read_line(key, value);
+            }
+            assert_eq!(copy.coins, hoard.coins);
+            assert_eq!(copy.bowl, hoard.bowl);
+        }
+        let mut hoard = Hoard::default();
+        hoard.read_line("owned.cat", "hat.1,hat.1,collar.2");
+        assert_eq!(hoard.bag("cat").len(), 2);
+        hoard.coins = 40;
+        hoard.read_line("coins", "nope");
+        assert_eq!(hoard.coins, 40);
+    }
+
+    #[test]
+    fn catalog_indices_and_rarities_stay_stable_after_the_wardrobe_grew() {
+        assert_eq!(Slot::Collar.most(), 21);
+        assert_eq!(Slot::Charm.most(), 11);
+        assert_eq!(Slot::Tag.most(), 25);
+        assert_eq!(Slot::Hat.most(), 41);
+        assert_eq!(Slot::Clothes.most(), 70);
+        assert_eq!(Slot::Extra.most(), 11);
+        assert_eq!(Slot::Border.most(), 15);
+        for item in catalog() {
+            assert_eq!(Item::parse(&item.code()), Some(item));
+            assert_eq!(item.name(), Outfit::names(item.slot)[item.design as usize - 1]);
+            let _ = item.rarity();
+        }
+        assert!(Item::parse("hat.42").is_none());
+        assert!(Item::parse("outfit.0").is_none());
+        let outfit = Outfit::parse("21.11.25.41.70.11.15");
+        assert_eq!(outfit.code(), "21.11.25.41.70.11.15");
+        assert_eq!(Outfit::parse("99.99.99.99.99.99.99").collar, 21);
     }
 }

@@ -347,6 +347,9 @@ mod tests {
         assert!(chest_at.0 - 26.0 > edge);
         assert_eq!(counter_at.0, chest_at.0);
         assert!(counter_at.1 > chest_at.1 + 16.0);
+        assert!(find_spot((10.0, 20.0), 3).0.is_finite());
+        assert!(chest_spot(None, (10.0, 20.0), 1.0).0.is_finite());
+        assert!(bowl_spot(None, None, (10.0, 20.0)).1.is_finite());
         assert!(layer.pixels.iter().filter(|p| **p >> 24 > 20).count() > 400);
         let ink = layer.pixels.iter().filter(|p| {
             let [r, g, b, a] = p.to_le_bytes();
