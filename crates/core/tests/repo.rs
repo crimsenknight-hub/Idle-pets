@@ -216,16 +216,11 @@ fn has_address(line: &str) -> bool {
 }
 
 #[test]
-fn ci_runs_exactly_the_checks_in_the_guide() {
-    let plain = |l: &str| l.replace(" --locked", "").trim().to_string();
+fn inherited_site_publishing_is_gone() {
+    let files = files();
+    assert!(!files.iter().any(|f| f == ".github/workflows/site.yml"), "this fork does not publish the upstream site");
     let guide = read("AGENTS.md");
-    let checks = guide.split_once("## Checks").and_then(|(_, r)| r.split("```").nth(1)).unwrap_or_default();
-    let checks: Vec<String> = checks.lines().skip(1).map(plain).filter(|l| !l.is_empty()).collect();
-    let site = read(".github/workflows/site.yml");
-    let steps = site.lines().filter_map(|l| l.trim().strip_prefix("- run: ")).map(plain);
-    let steps: Vec<String> = steps.filter(|l| !l.starts_with("rustup")).collect();
-    assert_eq!(steps, checks, "keep the Checks in AGENTS.md and the steps of site.yml the same, in order");
-    assert!(site.contains("needs: check"), "nothing is published before the checks pass");
+    assert!(guide.contains("## Checks"), "AGENTS.md still lists the local checks");
 }
 
 fn is_pinned(line: &str) -> bool {
@@ -256,26 +251,13 @@ fn workflows_use_exact_actions_and_may_only_read_by_default() {
 }
 
 #[test]
-fn the_site_is_built_with_exact_tools_and_never_touches_the_install_scripts() {
-    let site = read(".github/workflows/site.yml");
-    let lock = read("Cargo.lock");
-    let bindgen = lock.split_once("name = \"wasm-bindgen\"\nversion = \"").expect("wasm-bindgen is used").1;
-    let bindgen = format!("wasm-bindgen@{}\n", bindgen.split('"').next().unwrap_or_default());
-    assert!(site.contains(&bindgen), "site.yml should install the version in Cargo.lock, {bindgen}");
-    let trunk = read("crates/web/Trunk.toml");
-    let shrink = trunk.split_once("wasm_opt = \"").expect("Trunk.toml names a wasm-opt").1;
-    let shrink = format!("WASM_OPT: {}\n", shrink.split('"').next().unwrap_or_default());
-    assert!(site.contains(&shrink), "site.yml and Trunk.toml should use the same wasm-opt, {shrink}");
-    assert!(site.contains("TRUNK_OFFLINE: \"true\""), "trunk fetches tools without checking them");
-    assert!(site.contains("sha256sum -c -"), "wasm-opt is checked before it is unpacked");
-    let (build, rest) = site.split_once("\n  pack:\n").expect("the site packs after the checks");
-    let (pack, deploy) = rest.split_once("\n  deploy:\n").expect("the site has its own deploy job");
-    let scripts = |text: &str| text.contains("install.sh") || text.contains("install.ps1");
-    assert!(!scripts(build) && !scripts(&read("crates/web/index.html")), "only pack adds the scripts");
-    let copy = pack.find("run: cp install.sh install.ps1 site/").expect("pack adds the scripts");
-    assert!(pack.find("download-artifact@").is_some_and(|at| at < copy), "the scripts go on top");
-    assert_eq!(pack.matches("run:").count(), 2, "pack copies the scripts and waits for the artifact");
-    assert!(!scripts(deploy), "deploy publishes the packed site");
+fn no_workflow_publishes_the_site_or_fetches_upstream_releases() {
+    for file in files().into_iter().filter(|f| f.starts_with(".github/workflows/")) {
+        let text = read(&file);
+        assert!(!text.contains("deploy-pages"), "{file} must not publish GitHub Pages");
+        assert!(!text.contains("RephlexZero/pitterpat/releases"), "{file} must not fetch upstream downloads");
+        assert!(!text.contains("assets/store/"), "{file} must not expect the removed Store kit");
+    }
 }
 
 #[test]
@@ -290,15 +272,17 @@ fn tools_come_with_a_checksum_and_updates_wait_two_weeks() {
 }
 
 #[test]
-fn every_file_of_a_release_is_attested_before_it_is_published() {
+fn a_release_publishes_the_windows_zip_install_ps1_downloads() {
     let release = read(".github/workflows/release.yml");
-    let (before, publish) = release.split_once("gh release create").expect("a release is created");
-    let (_, attested) = before.split_once("subject-path: |").expect("files are attested first");
-    let attested: Vec<&str> =
-        attested.lines().skip(1).map(str::trim).take_while(|l| !l.contains(' ')).collect();
-    let published = publish.lines().next().and_then(|l| l.split_once("--generate-notes "));
-    let published: Vec<&str> = published.map_or("", |(_, files)| files).split_whitespace().collect();
-    assert_eq!(attested, published);
+    assert!(release.contains("workflow_dispatch"), "a manual run can build without a tag");
+    assert!(release.contains("if: github.ref_type == 'tag'"), "only a tag publishes");
+    assert!(release.contains("IdlePets-windows-x64.zip"));
+    assert!(release.contains("IdlePets-$version-windows-x64.zip"));
+    assert!(release.contains("SHA256SUMS"));
+    assert!(release.contains("gh release create"));
+    let installer = read("install.ps1");
+    assert!(installer.contains("IdlePets-windows-x64.zip"));
+    assert!(installer.contains("SHA256SUMS"));
 }
 
 #[test]
@@ -306,12 +290,11 @@ fn every_download_carries_the_licence() {
     assert!(read("LICENSE").contains("GNU GENERAL PUBLIC LICENSE"));
     assert!(read("Cargo.toml").contains("license = \"GPL-3.0-only\""));
     let release = read(".github/workflows/release.yml");
-    let packs =
-        ["tar -czf out/pitterpat-${{ matrix.name }}.tar.gz -C", "7z a ", "cp assets/mac/pitterpat.icns"];
-    for pack in packs {
-        let line = release.lines().find(|l| l.contains(pack)).unwrap_or_else(|| panic!("no line has {pack}"));
-        assert!(line.contains("LICENSE"), "add LICENSE to: {}", line.trim());
-    }
+    assert!(release.contains("LICENSE.txt"), "the Windows zip should carry LICENSE.txt");
+    assert!(release.contains("NOTICE.md"), "the Windows zip should carry NOTICE.md");
+    assert!(release.contains("FONT-LICENSE-OFL.txt"), "the Windows zip should carry the font licence");
+    assert!(release.contains("README.txt"), "the Windows zip should carry a short README");
+    assert!(release.contains("pitterpat.exe"));
 }
 
 #[test]

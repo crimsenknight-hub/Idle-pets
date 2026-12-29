@@ -64,6 +64,7 @@ Pitterpat was written by RephlexZero and is used here under the GNU General Publ
 
 ## Changed
 
+- .github/workflows/release.yml
 - AGENTS.md
 - Cargo.lock
 - Cargo.toml
@@ -120,6 +121,7 @@ Pitterpat was written by RephlexZero and is used here under the GNU General Publ
 
 ## Removed
 
+- .github/workflows/site.yml
 - PRIVACY.md
 - assets/store/AppxManifest.xml
 - assets/store/Square150x150Logo.png

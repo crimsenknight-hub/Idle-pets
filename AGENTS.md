@@ -52,7 +52,7 @@ cargo clippy -p pitterpat-web --target wasm32-unknown-unknown
 cargo clippy -p pitterpat --target x86_64-pc-windows-gnu --target aarch64-apple-darwin
 ```
 
-CI runs the same list with the Rust version in `rust-toolchain.toml`. `scan.yml` runs CodeQL and `cargo deny check` beside it, on every push to `main` and once a week, and never holds back the site. If the `site` workflow fails on `main`, fix that before anything else. The page test needs Chrome or Chromium on `PATH`, or its path in `CHROME`, and skips itself without one. `site.yml` builds with trunk offline and names each tool's version, so a new `wasm-bindgen` in `Cargo.lock` needs the same version there; a test says so.
+CI runs the same list with the Rust version in `rust-toolchain.toml`. `scan.yml` runs CodeQL and `cargo deny check` beside it, on every push to `main` and once a week. The page test needs Chrome or Chromium on `PATH`, or its path in `CHROME`, and skips itself without one.
 
 Running the app with a cursor style changes your real cursor. `pitterpat cursor off` puts it back.
 
@@ -64,4 +64,4 @@ Running the app with a cursor style changes your real cursor. `pitterpat cursor 
 
 ## Release
 
-Pushing to `main` tests everything and publishes the site. Pushing a tag such as `v0.2.0` builds the downloads; the version in `Cargo.toml` has to match it. Run the `release` workflow by hand first to build and test on every system without publishing. If the app starts to write, read or fetch something new, `SECURITY.md` has to say so.
+Pushing a tag such as `v1.0.0` builds the Windows zip and publishes a GitHub release; the version in `Cargo.toml` has to match it. Run the `release` workflow by hand first to build without publishing. If the app starts to write, read or fetch something new, `SECURITY.md` has to say so.
