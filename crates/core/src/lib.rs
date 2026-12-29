@@ -28,6 +28,7 @@ pub mod sdf;
 pub mod sim;
 mod swat;
 pub mod swim;
+pub mod toybox;
 pub mod voice;
 pub mod wardrobe;
 pub mod wear;

@@ -218,7 +218,10 @@ fn has_address(line: &str) -> bool {
 #[test]
 fn inherited_site_publishing_is_gone() {
     let files = files();
-    assert!(!files.iter().any(|f| f == ".github/workflows/site.yml"), "this fork does not publish the upstream site");
+    assert!(
+        !files.iter().any(|f| f == ".github/workflows/site.yml"),
+        "this fork does not publish the upstream site"
+    );
     let guide = read("AGENTS.md");
     assert!(guide.contains("## Checks"), "AGENTS.md still lists the local checks");
 }
