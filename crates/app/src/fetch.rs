@@ -78,7 +78,7 @@ impl Fetch {
         };
         let local =
             |p: (f64, f64)| pitterpat_core::glam::vec2((p.0 - origin.0) as f32, (p.1 - origin.1) as f32);
-        pitterpat_core::yard::toy_box(layer, local(at), 1.0);
+        pitterpat_core::toybox::paint(layer, local(at), 1.0, settings.toy_box_style, settings.toy_box_colour);
         if self.stored && !self.held {
             pitterpat_core::yard::toy(
                 layer,

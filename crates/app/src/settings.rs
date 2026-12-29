@@ -43,6 +43,8 @@ pub struct Settings {
     pub toy_box_at: Option<(f64, f64)>,
     pub show_home: bool,
     pub show_bowls: bool,
+    pub toy_box_style: u8,
+    pub toy_box_colour: u32,
     pub bell: bool,
     pub prints: bool,
     pub placing: u8,
@@ -89,6 +91,8 @@ impl Default for Settings {
             toy_box_at: None,
             show_home: true,
             show_bowls: true,
+            toy_box_style: 0,
+            toy_box_colour: 0,
             bell: true,
             prints: true,
             placing: 0,
@@ -259,6 +263,10 @@ impl Settings {
                 "toy_box_at" => s.toy_box_at = spot(value).or(s.toy_box_at),
                 "show_home" => s.show_home = switch,
                 "show_bowls" => s.show_bowls = switch,
+                "toy_box_style" => {
+                    s.toy_box_style = value.parse().unwrap_or(0).min(pitterpat_core::toybox::STYLES - 1)
+                }
+                "toy_box_colour" => s.toy_box_colour = colour(value),
                 "bell" => s.bell = switch,
                 "prints" => s.prints = switch,
                 "placing" => s.placing = value.parse().unwrap_or(0),
@@ -332,6 +340,8 @@ impl Settings {
              toy_box_at = {}\n\
              show_home = {}\n\
              show_bowls = {}\n\
+             toy_box_style = {}\n\
+             toy_box_colour = {}\n\
              bell = {}\n\
              prints = {}\n\
              placing = {}\n\
@@ -375,6 +385,8 @@ impl Settings {
             show(self.toy_box_at),
             self.show_home,
             self.show_bowls,
+            self.toy_box_style,
+            show_colour(self.toy_box_colour),
             self.bell,
             self.prints,
             self.placing,
@@ -482,6 +494,21 @@ mod tests {
         assert_eq!(kept.bowl_colour, 0xA9D4F5);
         assert_eq!(kept.with("bowl_colour = default").bowl_colour, 0);
         assert_eq!(Settings::parse("bowl_skin = 99").bowl_skin, 5);
+    }
+
+    #[test]
+    fn an_old_settings_file_without_toy_box_looks_still_loads() {
+        let s = Settings::parse("toy_box = true\ntoy_box_at = 12.0,34.0\n");
+        assert!(s.toy_box);
+        assert_eq!(s.toy_box_at, Some((12.0, 34.0)));
+        assert_eq!(s.toy_box_style, 0);
+        assert_eq!(s.toy_box_colour, 0);
+        let kept = Settings::parse("toy_box_style = 3\ntoy_box_colour = 7EC8E8\n");
+        assert_eq!(kept.toy_box_style, 3);
+        assert_eq!(kept.toy_box_colour, 0x7EC8E8);
+        assert_eq!(Settings::parse(&kept.render()).toy_box_style, 3);
+        assert_eq!(Settings::parse("toy_box_style = 99\n").toy_box_style, 4);
+        assert_eq!(Settings::parse("toy_box_colour = default\n").toy_box_colour, 0);
     }
 
     #[test]

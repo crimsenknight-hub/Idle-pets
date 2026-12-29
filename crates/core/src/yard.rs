@@ -158,16 +158,7 @@ pub fn bowl_look(layer: &mut Layer, at: Vec2, scale: f32, fill: f32, water: bool
 }
 
 pub fn toy_box(layer: &mut Layer, at: Vec2, scale: f32) {
-    layer.oval(at + Vec2::new(0.0, 16.0) * scale, Vec2::new(30.0, 8.0) * scale, 0xC4A574, 0.45);
-    layer.slab(at + Vec2::new(0.0, 4.0) * scale, Vec2::new(28.0, 18.0) * scale, 5.0 * scale, 0xC4844A, 1.0);
-    layer.slab(at + Vec2::new(0.0, 2.0) * scale, Vec2::new(24.0, 14.0) * scale, 4.0 * scale, 0xE8A85A, 1.0);
-    layer.slab(at + Vec2::new(0.0, -8.0) * scale, Vec2::new(26.0, 7.0) * scale, 3.0 * scale, 0x8E5A32, 1.0);
-    layer.slab(at + Vec2::new(0.0, -6.0) * scale, Vec2::new(20.0, 5.0) * scale, 2.0 * scale, 0x5A3A28, 1.0);
-    for x in [-16.0, 0.0, 16.0] {
-        layer.slab(at + Vec2::new(x, 4.0) * scale, Vec2::new(1.6, 12.0) * scale, 1.0 * scale, 0xA86A38, 1.0);
-    }
-    layer.disc(at + Vec2::new(-18.0, -2.0) * scale, 2.2 * scale, 0xF2A0B0, 1.0);
-    layer.disc(at + Vec2::new(18.0, -2.0) * scale, 2.2 * scale, 0x7EC8E8, 1.0);
+    crate::toybox::paint(layer, at, scale, 0, 0);
 }
 
 pub fn toy(layer: &mut Layer, at: Vec2, scale: f32, kind: Toy, size: f32) {
