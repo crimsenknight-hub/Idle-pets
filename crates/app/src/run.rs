@@ -72,6 +72,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
     let mut planted = [false; 4];
     let mut play = Play::new(seed);
     let mut fetch = Fetch::new();
+    let mut carry = crate::carry::Carry::default();
 
     loop {
         let placing_before = settings.placing;
@@ -268,6 +269,10 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         let dpi = (screen.scale * screen.density) as f32;
         play.set_dpi(dpi);
         fetch.set_dpi(dpi);
+        let pressed = stage.clicked();
+        let down = stage.held();
+        let hidden = settings.paused;
+        let swallow = carry.tick(&mut settings, pointer, pressed, down, elapsed, dpi, hidden);
         if settings.paused {
             pet.hide();
             stage.hide_yard();
@@ -276,8 +281,8 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         }
         let toward = goal
             .map(|p| screen_to_ground(vec2(((p.0 - at.0) / reach) as f32, ((p.1 - at.1) / reach) as f32)));
-        let clicked = stage.clicked();
-        let held = stage.held();
+        let clicked = pressed && !swallow;
+        let held = down && !carry.holding();
         let loot_click = play.blocks_click(&settings, pointer) || fetch.blocks_click(&settings, pointer);
         let fetch_click = fetch.blocks_click(&settings, pointer);
         let mut kept = settings.clone();

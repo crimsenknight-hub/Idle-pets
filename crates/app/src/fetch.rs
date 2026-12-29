@@ -22,6 +22,7 @@ pub struct Fetch {
     carrying: bool,
     stored: bool,
     dpi: f32,
+    press_from: Option<(f64, f64)>,
 }
 
 impl Fetch {
@@ -36,6 +37,7 @@ impl Fetch {
             carrying: false,
             stored: true,
             dpi: 1.0,
+            press_from: None,
         }
     }
 
@@ -134,7 +136,19 @@ impl Fetch {
         }
         let dt = elapsed.max(0.0) as f64;
         if held && let Some(p) = pointer {
-            if !self.held && self.ball_at(settings).is_some_and(|ball| loot::near(ball, p, GRAB * self.dpi)) {
+            let on_box = box_at(settings, self.dpi).is_some_and(|at| loot::near(at, p, BOX * self.dpi * 1.8));
+            if on_box && self.press_from.is_none() {
+                self.press_from = Some(p);
+            }
+            let dragged = !on_box
+                || self
+                    .press_from
+                    .is_none_or(|start| (start.0 - p.0).hypot(start.1 - p.1) >= 10.0 * f64::from(self.dpi));
+            let grab_at = self.press_from.unwrap_or(p);
+            if !self.held
+                && dragged
+                && self.ball_at(settings).is_some_and(|ball| loot::near(ball, grab_at, GRAB * self.dpi))
+            {
                 self.held = true;
                 self.stored = false;
                 self.carrying = false;
@@ -149,7 +163,10 @@ impl Fetch {
                 }
                 self.ball = Some(p);
             }
-        } else if self.held {
+        } else {
+            self.press_from = None;
+        }
+        if !held && self.held {
             self.held = false;
             self.age = 0.0;
             let speed = self.vel.0.hypot(self.vel.1);
