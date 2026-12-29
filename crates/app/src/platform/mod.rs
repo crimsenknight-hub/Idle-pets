@@ -6,9 +6,7 @@ pub use linux::{ask, browse, open, prepare_console};
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{
-    ask, autostart_enabled, browse, open, prepare_console, random, roaming, set_autostart,
-};
+pub use windows::{ask, autostart_enabled, browse, open, prepare_console, random, roaming, set_autostart};
 
 #[cfg(target_os = "macos")]
 mod macos;
