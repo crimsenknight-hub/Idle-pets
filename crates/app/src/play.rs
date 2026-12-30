@@ -601,6 +601,11 @@ mod tests {
         assert!(!settings.hoard.bag("mainecoon").is_empty());
         assert!(settings.hoard.bag("fox").is_empty());
         assert!(settings.hoard.coins < gacha::PULL_COST + 20);
-        assert!(settings.hoard.coins + gacha::PULL_COST >= gacha::PULL_COST);
+        let kept = settings.hoard.coins;
+        let bag = settings.hoard.bag("mainecoon").len();
+        play.open_chest(&mut settings, &mut pet, (200.0, 200.0), 40.0, 0.1);
+        assert_eq!(settings.hoard.coins, kept);
+        assert_eq!(settings.hoard.bag("mainecoon").len(), bag);
+        assert!(settings.hoard.bag("fox").is_empty());
     }
 }

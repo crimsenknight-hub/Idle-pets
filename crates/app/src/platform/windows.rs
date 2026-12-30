@@ -995,7 +995,7 @@ mod tests {
     fn the_yard_stays_above_other_windows_and_under_the_pet() {
         let src = include_str!("windows.rs");
         let stack = src.split("fn stack").nth(1).unwrap().split("impl Drop").next().unwrap();
-        assert!(stack.contains("self.yard"), "{stack}");
+        assert!(stack.contains("self.yard") && stack.contains("!topmost"), "{stack}");
         let show = src.split("fn show_yard").nth(1).unwrap().split("fn hide_yard").next().unwrap();
         assert!(show.contains("self.yard") && show.contains("HWND_TOPMOST"), "{show}");
         assert!(show.contains("self.window"), "{show}");

@@ -590,11 +590,18 @@ impl Canvas {
                 let tip = bones[bone].transform_point3(glam::Vec3::ZERO);
                 ground_to_screen(tip) * shot.scale + self.anchor + self.nudge
             });
-            self.shade(&pools, &feet, [x0, y0, x1, y1]);
+            self.shade(&pools, &feet, [x0, y0, x1, y1], shot.scale);
         }
     }
 
-    fn shade(&mut self, pools: &[(Vec2, Vec2, f32); 3], feet: &[Vec2], [x0, y0, x1, y1]: [usize; 4]) {
+    fn shade(
+        &mut self,
+        pools: &[(Vec2, Vec2, f32); 3],
+        feet: &[Vec2],
+        [x0, y0, x1, y1]: [usize; 4],
+        scale: f32,
+    ) {
+        let reach = (scale * 0.09).clamp(4.0, 22.0);
         for y in y0..y1 {
             let row = y * self.width;
             for (o, x) in self.pixels[row + x0..row + x1].iter_mut().zip(x0..) {
@@ -603,7 +610,7 @@ impl Canvas {
                     continue;
                 }
                 let at = vec2(x as f32, y as f32) + 0.5;
-                if feet.iter().any(|foot| (*foot - at).length() < 7.0) {
+                if feet.iter().any(|foot| (*foot - at).length() < reach) {
                     continue;
                 }
                 let mut light = 1.0;

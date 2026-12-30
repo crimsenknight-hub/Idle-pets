@@ -85,7 +85,18 @@ setTimeout(() => {
     byId('hoard').firstElementChild === byId('chest-card') &&
     byId('settings-unlocks').contains(byId('wardrobe')) &&
     byId('bowl-look').closest('details') &&
-    byId('toy-box-row').closest('details');
+    byId('toy-box-row').closest('details') &&
+    byId('settings-general').contains(byId('speed-row')) &&
+    byId('settings-general').contains(byId('nap-row')) &&
+    byId('settings-general').contains(byId('print-colour')) &&
+    byId('settings-general').contains(byId('size-row')) &&
+    byId('settings-general').contains(byId('outline-row')) &&
+    byId('settings-general').contains(byId('opacity-row')) &&
+    byId('settings-general').contains(byId('pet-switches')) &&
+    byId('settings-pets').contains(byId('animals')) &&
+    byId('settings-unlocks').contains(byId('chest-card')) &&
+    byId('sizes').textContent.includes('Microscopic') &&
+    byId('sizes').textContent.includes('Eats The Taskbar');
   document.body.dataset.tabs = initial && optIn && pages && !!grouped ? 'pass' : 'fail';
 }, 1700);
 ";

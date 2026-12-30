@@ -148,7 +148,9 @@ pub fn claim() -> std::io::Result<Option<std::fs::File>> {
 
 impl Settings {
     pub fn load() -> Settings {
-        let mut settings = std::fs::read_to_string(file()).map(|t| Settings::parse(&t)).unwrap_or_default();
+        let mut settings = std::fs::read(file())
+            .map(|bytes| Settings::parse(&String::from_utf8_lossy(&bytes)))
+            .unwrap_or_default();
         settings.keep_name();
         settings.settle_wardrobe();
         settings
@@ -855,5 +857,22 @@ mod tests {
         assert_eq!(hurt.outfit, kept.outfit);
         assert!(hurt.hoard.owns("mainecoon", Item { slot: pitterpat_core::wardrobe::Slot::Hat, design: 2 }));
         assert_eq!(hurt.hoard.coins, 18);
+    }
+
+    #[test]
+    fn a_damaged_settings_file_keeps_the_lines_it_can_still_read() {
+        let folder = scratch("damaged");
+        let mut bytes = b"look = mainecoon.butter\nname = Mochi\ncoins = 22\n".to_vec();
+        bytes.extend_from_slice(&[0xff, b'\n']);
+        bytes.extend_from_slice(b"speed = nope\nshow_home = true\n");
+        std::fs::write(folder.join("settings.conf"), bytes).unwrap();
+        let loaded = Settings::load();
+        assert_eq!(loaded.look.species, pitterpat_core::animals::Species::MaineCoon);
+        assert_eq!(loaded.name, "Mochi");
+        assert_eq!(loaded.hoard.coins, 22);
+        assert!(loaded.show_home);
+        assert_eq!(loaded.speed, 1.0);
+        let _ = std::fs::remove_dir_all(folder);
+        TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
     }
 }
