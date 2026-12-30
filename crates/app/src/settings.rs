@@ -7,7 +7,15 @@ use pitterpat_core::pet::INSTANT;
 use pitterpat_core::wardrobe::Outfit;
 use pitterpat_core::yard::{Tool, Toy};
 use std::path::PathBuf;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub const SAVE_WAIT: Duration = Duration::from_secs(2);
+pub const CHECKPOINT: Duration = Duration::from_secs(3600);
+pub const HOUR: u64 = 3600;
+
+pub fn unix_now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
 
 #[cfg(test)]
 thread_local! {
@@ -61,6 +69,9 @@ pub struct Settings {
     pub bowl_skin: u8,
     pub bowl_colour: u32,
     pub wardrobe: u8,
+    pub session_started: u64,
+    pub checkpoint_at: u64,
+    pub session_open: bool,
 }
 
 impl Default for Settings {
@@ -111,6 +122,9 @@ impl Default for Settings {
             bowl_skin: 0,
             bowl_colour: 0,
             wardrobe: 2,
+            session_started: 0,
+            checkpoint_at: 0,
+            session_open: false,
         }
     }
 }
@@ -198,23 +212,7 @@ impl Settings {
             *seen = stamp;
             return Self::load();
         }
-        let disk = Self::load();
-        if memory.kept() != disk.kept() {
-            match memory.save() {
-                Ok(()) => *seen = Self::changed_at(),
-                Err(e) => eprintln!("pitterpat: could not save settings: {e}"),
-            }
-        }
         memory
-    }
-
-    fn kept(&self) -> Settings {
-        let mut kept = self.clone();
-        kept.keep_name();
-        kept.settle_wardrobe();
-        kept.play = 0.0;
-        kept.needs = pitterpat_core::care::Needs::default();
-        kept
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -222,6 +220,39 @@ impl Settings {
         let draft = folder().join(format!("settings.{}.tmp", std::process::id()));
         std::fs::write(&draft, self.render())?;
         std::fs::rename(draft, file())
+    }
+
+    pub fn away_coins(&self) -> u32 {
+        if !self.session_open || !self.gacha {
+            return 0;
+        }
+        if self.session_started == 0 || self.checkpoint_at < self.session_started.saturating_add(HOUR) {
+            return 0;
+        }
+        pitterpat_core::gacha::idle_coins(HOUR as f32)
+    }
+
+    pub fn take_away_credit(&mut self, now: u64) -> u32 {
+        let coins = self.away_coins();
+        if coins > 0 {
+            self.hoard.add(coins);
+        }
+        self.session_started = now;
+        self.checkpoint_at = 0;
+        self.session_open = true;
+        coins
+    }
+
+    pub fn mark_checkpoint(&mut self, now: u64) {
+        if self.session_started == 0 {
+            self.session_started = now.saturating_sub(HOUR);
+        }
+        self.checkpoint_at = now;
+        self.session_open = true;
+    }
+
+    pub fn mark_clean(&mut self) {
+        self.session_open = false;
     }
 
     pub fn changed_at() -> Option<SystemTime> {
@@ -309,6 +340,9 @@ impl Settings {
                     s.bowl_skin = value.parse().unwrap_or(0).min(pitterpat_core::bowls::BOWL_SKINS as u8 - 1)
                 }
                 "bowl_colour" => s.bowl_colour = colour(value),
+                "session_started" => s.session_started = value.parse().unwrap_or(s.session_started),
+                "checkpoint_at" => s.checkpoint_at = value.parse().unwrap_or(s.checkpoint_at),
+                "session_open" => s.session_open = switch,
                 "starter" => {
                     if let Some(item) = Item::parse(value) {
                         s.hoard.choose_starter(s.look.species.id(), item);
@@ -387,7 +421,10 @@ impl Settings {
              name_edge = {}\n\
              bowl_skin = {}\n\
              bowl_colour = {}\n\
-             wardrobe = {}\n",
+             wardrobe = {}\n\
+             session_started = {}\n\
+             checkpoint_at = {}\n\
+             session_open = {}\n",
             self.look.code(),
             self.cursor.map_or("off".into(), |c| c.code()),
             self.speed,
@@ -434,7 +471,10 @@ impl Settings {
             pitterpat_core::yard::name_colour_text(self.name_edge),
             self.bowl_skin,
             show_colour(self.bowl_colour),
-            self.wardrobe
+            self.wardrobe,
+            self.session_started,
+            self.checkpoint_at,
+            self.session_open
         );
         text.push_str(&self.hoard.write_lines());
         for (id, outfit) in &self.outfits {
@@ -485,6 +525,55 @@ fn colour(value: &str) -> u32 {
 
 fn show_colour(hex: u32) -> String {
     if hex == 0 { "default".into() } else { format!("{hex:06X}") }
+}
+
+pub struct Saves {
+    soon: Option<Instant>,
+    background: bool,
+    checkpoint: Instant,
+}
+
+impl Saves {
+    pub fn new(now: Instant) -> Saves {
+        Saves { soon: None, background: false, checkpoint: now + CHECKPOINT }
+    }
+
+    pub fn user(&mut self, now: Instant) {
+        self.soon = Some(now + SAVE_WAIT);
+    }
+
+    pub fn background(&mut self) {
+        self.background = true;
+    }
+
+    pub fn due(&mut self, now: Instant, settings: &Settings, seen: &mut Option<SystemTime>) {
+        if self.soon.is_some_and(|at| now >= at) {
+            write(settings, seen);
+            self.soon = None;
+            self.background = false;
+        }
+    }
+
+    pub fn checkpoint(&mut self, now: Instant, settings: &mut Settings, seen: &mut Option<SystemTime>) {
+        if now < self.checkpoint {
+            return;
+        }
+        self.checkpoint = now + CHECKPOINT;
+        if !self.background {
+            return;
+        }
+        settings.mark_checkpoint(unix_now());
+        write(settings, seen);
+        self.soon = None;
+        self.background = false;
+    }
+}
+
+fn write(settings: &Settings, seen: &mut Option<SystemTime>) {
+    if let Err(e) = settings.save() {
+        eprintln!("pitterpat: could not save settings: {e}");
+    }
+    *seen = Settings::changed_at();
 }
 
 #[cfg(test)]
@@ -692,7 +781,9 @@ mod tests {
         settings.play = 2.0;
         let kept = Settings::settle(settings.clone(), &mut seen);
         assert_eq!(kept.home, settings.home);
-        assert_eq!(Settings::load().home, Some((-640.5, 900.0)));
+        assert_eq!(Settings::load().home, Some((120.0, 80.0)));
+        kept.save().unwrap();
+        seen = Settings::changed_at();
         let again = Settings::settle(kept, &mut seen);
         assert_eq!(again.home, Some((-640.5, 900.0)));
         assert_eq!(Settings::parse(&again.render()).home, Some((-640.5, 900.0)));
@@ -792,6 +883,7 @@ mod tests {
         settings.outfit.hat = 20;
         settings.needs.hunger = 0.4;
         settings.food_fill = 0.5;
+        settings.save().unwrap();
         let kept = Settings::settle(settings, &mut seen);
         let loaded = Settings::load();
         assert_eq!(kept.name, "Pip");
@@ -900,5 +992,139 @@ mod tests {
         assert_eq!(loaded.speed, 1.0);
         let _ = std::fs::remove_dir_all(folder);
         TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
+    }
+
+    fn hour_session() -> Settings {
+        let mut settings = Settings {
+            gacha: true,
+            session_started: 1_000,
+            checkpoint_at: 1_000 + HOUR,
+            session_open: true,
+            ..Settings::default()
+        };
+        settings.hoard.coins = 7;
+        settings
+    }
+
+    #[test]
+    fn a_clean_quit_does_not_credit_away_coins() {
+        let mut settings = hour_session();
+        settings.mark_clean();
+        assert_eq!(settings.away_coins(), 0);
+        assert_eq!(settings.take_away_credit(9_000), 0);
+        assert_eq!(settings.hoard.coins, 7);
+    }
+
+    #[test]
+    fn a_session_shorter_than_an_hour_gets_no_away_credit() {
+        let mut settings = hour_session();
+        settings.checkpoint_at = 0;
+        assert_eq!(settings.away_coins(), 0);
+        settings.checkpoint_at = settings.session_started + HOUR - 1;
+        assert_eq!(settings.away_coins(), 0);
+        assert_eq!(settings.take_away_credit(9_000), 0);
+        assert_eq!(settings.hoard.coins, 7);
+    }
+
+    #[test]
+    fn an_unclean_hour_credits_one_hour_of_idle_coins() {
+        let mut settings = hour_session();
+        let credit = pitterpat_core::gacha::idle_coins(HOUR as f32);
+        assert!(credit > 0);
+        assert_eq!(settings.away_coins(), credit);
+        assert_eq!(settings.take_away_credit(9_000), credit);
+        assert_eq!(settings.hoard.coins, 7 + credit);
+        assert_eq!(settings.checkpoint_at, 0);
+        assert!(settings.session_open);
+    }
+
+    #[test]
+    fn away_credit_stays_at_one_hour_when_the_clock_jumped() {
+        let mut settings = hour_session();
+        settings.checkpoint_at = 1_000 + HOUR;
+        let later = 1_000 + HOUR * 6;
+        let credit = settings.take_away_credit(later);
+        assert_eq!(credit, pitterpat_core::gacha::idle_coins(HOUR as f32));
+        assert_ne!(credit, pitterpat_core::gacha::idle_coins((HOUR * 5) as f32));
+    }
+
+    #[test]
+    fn away_credit_is_not_paid_twice() {
+        let mut settings = hour_session();
+        let first = settings.take_away_credit(9_000);
+        assert!(first > 0);
+        assert_eq!(settings.take_away_credit(9_100), 0);
+        assert_eq!(settings.hoard.coins, 7 + first);
+    }
+
+    #[test]
+    fn a_save_replaces_the_file_and_leaves_no_draft() {
+        let folder = scratch("atomic");
+        let settings = Settings { name: "Pip".into(), ..Settings::default() };
+        settings.save().unwrap();
+        let draft = folder.join(format!("settings.{}.tmp", std::process::id()));
+        assert!(!draft.exists());
+        assert_eq!(Settings::load().name, "Pip");
+        let text = std::fs::read_to_string(folder.join("settings.conf")).unwrap();
+        assert!(text.contains("name = Pip"));
+        assert!(!text.contains("print_at"));
+        let _ = std::fs::remove_dir_all(folder);
+        TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
+    }
+
+    #[test]
+    fn idle_progress_writes_nothing_until_the_hourly_checkpoint() {
+        let folder = scratch("hourly");
+        let mut settings =
+            Settings { play: 1.0, session_started: 50, session_open: true, ..Settings::default() };
+        settings.save().unwrap();
+        let before = std::fs::read(folder.join("settings.conf")).unwrap();
+        let start = Instant::now();
+        let mut saves = Saves::new(start);
+        let mut seen = Settings::changed_at();
+        settings.play = 40.0;
+        settings.needs.hunger = 0.3;
+        saves.background();
+        saves.due(start + Duration::from_secs(30), &settings, &mut seen);
+        saves.checkpoint(start + Duration::from_secs(30), &mut settings, &mut seen);
+        saves.checkpoint(start + CHECKPOINT - Duration::from_secs(1), &mut settings, &mut seen);
+        assert_eq!(std::fs::read(folder.join("settings.conf")).unwrap(), before);
+        saves.checkpoint(start + CHECKPOINT, &mut settings, &mut seen);
+        let written = Settings::load();
+        assert_eq!(written.play, 40.0);
+        assert!(written.checkpoint_at > 0);
+        assert!(written.session_open);
+        let _ = std::fs::remove_dir_all(folder);
+        TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
+    }
+
+    #[test]
+    fn a_user_change_saves_once_after_two_seconds() {
+        let folder = scratch("debounce");
+        let mut settings = Settings { name: "Mochi".into(), ..Settings::default() };
+        settings.save().unwrap();
+        let start = Instant::now();
+        let mut saves = Saves::new(start);
+        let mut seen = Settings::changed_at();
+        settings.name = "Pip".into();
+        saves.user(start);
+        saves.user(start + Duration::from_millis(400));
+        saves.due(start + Duration::from_secs(1), &settings, &mut seen);
+        assert_eq!(Settings::load().name, "Mochi");
+        saves.due(start + SAVE_WAIT + Duration::from_millis(400), &settings, &mut seen);
+        assert_eq!(Settings::load().name, "Pip");
+        let stamp = Settings::changed_at();
+        saves.due(start + SAVE_WAIT + Duration::from_secs(3), &settings, &mut seen);
+        assert_eq!(Settings::changed_at(), stamp);
+        let _ = std::fs::remove_dir_all(folder);
+        TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
+    }
+
+    #[test]
+    fn live_paw_prints_are_not_part_of_the_settings_file() {
+        let text = Settings::default().render();
+        assert!(text.contains("prints = true"));
+        assert!(!text.contains("print_at"));
+        assert!(!text.contains("planted"));
     }
 }

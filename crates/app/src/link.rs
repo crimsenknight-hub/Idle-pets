@@ -2,9 +2,7 @@ use crate::menu::Order;
 use crate::platform;
 use crate::settings::Settings;
 use crate::stage::FILMS;
-use pitterpat_core::link::{
-    Address, CHANGEABLE, HIDE, IDLE_MINUTES, MARK, PROTOCOL, Version, pairs, query, slug,
-};
+use pitterpat_core::link::{Address, CHANGEABLE, HIDE, MARK, PROTOCOL, Version, pairs, query, slug};
 use pitterpat_core::moves::Mood;
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
@@ -15,7 +13,7 @@ use std::time::{Duration, Instant};
 
 include!(concat!(env!("OUT_DIR"), "/page_files.rs"));
 
-const IDLE: Duration = Duration::from_secs(IDLE_MINUTES as u64 * 60);
+const IDLE: Duration = Duration::from_secs(5 * 60);
 const PATIENCE: Duration = Duration::from_secs(2);
 const SEND: Duration = Duration::from_secs(10);
 const MOST_VISITORS: usize = 8;
@@ -88,6 +86,7 @@ struct Room {
 pub struct Link {
     room: Arc<Room>,
     heard: Receiver<Wish>,
+    server: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Link {
@@ -112,8 +111,8 @@ impl Link {
             wishes,
         });
         let shared = room.clone();
-        std::thread::spawn(move || receive(&listener, &shared));
-        Link { room, heard }
+        let server = std::thread::spawn(move || receive(&listener, &shared));
+        Link { room, heard, server: Some(server) }
     }
 
     pub fn page(&self) -> String {
@@ -145,6 +144,13 @@ impl Drop for Link {
         self.room.closed.store(true, Ordering::SeqCst);
         let here = SocketAddr::from((Ipv4Addr::LOCALHOST, self.room.address.port));
         let _ = TcpStream::connect_timeout(&here, PATIENCE);
+        if let Some(server) = self.server.take() {
+            let _ = server.join();
+        }
+        let began = Instant::now();
+        while self.room.visitors.load(Ordering::SeqCst) > 0 && began.elapsed() < PATIENCE {
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }
 
@@ -348,7 +354,9 @@ impl Room {
         if file.is_empty() || file == "index.html" || !matches!(file, "state" | "set" | "do") {
             return self.asset(r, file);
         }
-        *lock(&self.used) = Instant::now();
+        if file != "state" {
+            *lock(&self.used) = Instant::now();
+        }
         let state = || Reply::text("200 OK", lock(&self.status).render());
         match (r.method.as_str(), file) {
             ("OPTIONS", _) if !r.origins.is_empty() => STAY_ON_THE_PAGE,
@@ -384,7 +392,9 @@ impl Room {
         let Some((kind, bytes)) = page_file(name) else {
             return NOTHING_HERE;
         };
-        *lock(&self.used) = Instant::now();
+        if name == "index.html" {
+            *lock(&self.used) = Instant::now();
+        }
         if r.method == "OPTIONS" {
             return if r.origins.is_empty() { NOTHING_HERE } else { STAY_ON_THE_PAGE };
         }
@@ -408,6 +418,16 @@ impl Room {
     }
 
     fn act(&self, text: &str) {
+        if pairs(text).any(|(key, _)| key == "close") {
+            if let Some(ago) = Instant::now().checked_sub(IDLE + Duration::from_secs(1)) {
+                *lock(&self.used) = ago;
+            }
+            return;
+        }
+        if pairs(text).any(|(key, _)| key == "active") {
+            *lock(&self.used) = Instant::now();
+            return;
+        }
         let species = lock(&self.status).settings.look.species;
         let trick = |name: &str| match name {
             HIDE => Some(Mood::Hide),
@@ -757,7 +777,16 @@ mod tests {
         ask(&link, "GET", "state", "Origin: https://evil.example\r\n", "");
         assert!(link.idle());
         ask(&link, "GET", "state", &from_ours(&link), "");
+        assert!(link.idle());
+        ask(&link, "POST", "do", &from_ours(&link), "active=1");
         assert!(!link.idle());
+        *lock(&link.room.used) = Instant::now().checked_sub(IDLE + Duration::from_secs(1)).unwrap();
+        ask(&link, "GET", "state", &from_ours(&link), "");
+        assert!(link.idle());
+        ask(&link, "POST", "do", &from_ours(&link), "active=1");
+        assert!(!link.idle());
+        ask(&link, "POST", "do", &from_ours(&link), "close=1");
+        assert!(link.idle());
         drop(link);
         let begun = Instant::now();
         while TcpStream::connect(&host).is_ok() {

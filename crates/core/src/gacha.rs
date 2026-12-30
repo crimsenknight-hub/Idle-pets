@@ -233,6 +233,10 @@ pub fn sleep_rate() -> f32 {
     awake_rate() * SLEEP_SHARE
 }
 
+pub fn idle_coins(seconds: f32) -> u32 {
+    (awake_rate() * seconds.max(0.0)).floor() as u32
+}
+
 pub fn refund_for(dupes: usize) -> u32 {
     ((PULL_COST as f32) * DUP_REFUND * dupes as f32).round() as u32
 }

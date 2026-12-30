@@ -57,6 +57,14 @@ impl Layer {
         self.pixels.fill(0);
     }
 
+    pub fn fit(&mut self, width: usize, height: usize) {
+        if self.width != width || self.height != height {
+            *self = Layer::new(width, height);
+        } else {
+            self.clear();
+        }
+    }
+
     pub fn disc(&mut self, at: Vec2, radius: f32, hex: u32, alpha: f32) {
         let colour = rgb(hex);
         let r = radius.max(1.0);

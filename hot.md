@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2026-12-30 (log.md to 2026-12-30).
+As of 2026-12-30 (log.md to 2026-12-30). Saves wait for a quiet moment after a user change, and background progress waits for the hourly checkpoint. The settings server stops after five minutes without a click or a change.
 
 ## In progress
 

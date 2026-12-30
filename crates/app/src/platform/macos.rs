@@ -17,6 +17,14 @@ use std::time::{Duration, Instant};
 
 pub fn prepare_console() {}
 
+pub fn leaving() -> bool {
+    false
+}
+
+pub fn save_now() -> bool {
+    false
+}
+
 pub fn browse(page: &str) -> std::io::Result<()> {
     if !page.starts_with("http://127.0.0.1:") {
         return Err(std::io::Error::other("the settings page is only opened on this computer"));
