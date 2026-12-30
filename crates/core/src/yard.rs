@@ -516,13 +516,19 @@ fn name_plate(
     let size = scale * 0.7;
     let shown: String = name.chars().take(20).collect();
     let text = text_size(&shown, size);
-    let pad = Vec2::new(if border > 0 { 10.0 } else { 6.0 }, if border > 0 { 7.0 } else { 4.0 }) * scale;
+    let pad = match border {
+        9 | 15 => Vec2::new(3.2, 2.0),
+        0 => Vec2::new(6.0, 4.0),
+        _ => Vec2::new(10.0, 7.0),
+    } * scale;
     let half = text * 0.5 + pad;
     if border > 0 {
         let paint = if edge != 0 { edge } else { border_colour(border) };
         border_plate(layer, at, half, scale, border, paint, edge == 0);
     }
-    if matches!(border, 6 | 7 | 9 | 13 | 15) {
+    if matches!(border, 9 | 15) {
+        layer.slab(at, half, 2.0 * scale, hex, 1.0);
+    } else if matches!(border, 6 | 7 | 13) {
         layer.slab(at, half, 6.0 * scale, hex, 1.0);
     } else {
         layer.oval(at, half, hex, 1.0);
@@ -629,9 +635,9 @@ fn border_plate(layer: &mut Layer, at: Vec2, half: Vec2, scale: f32, border: u8,
             }
         }
         9 => {
-            layer.slab(at, outer + Vec2::splat(2.2 * scale), 7.0 * scale, hex, 1.0);
-            layer.slab(at, outer, 6.0 * scale, accent, 1.0);
-            layer.slab(at, half + Vec2::splat(2.4 * scale), 5.0 * scale, hex, 1.0);
+            layer.slab(at, half + Vec2::splat(3.3 * scale), 5.3 * scale, hex, 1.0);
+            layer.slab(at, half + Vec2::splat(2.2 * scale), 4.2 * scale, accent, 1.0);
+            layer.slab(at, half + Vec2::splat(1.1 * scale), 3.1 * scale, hex, 1.0);
         }
         13 => {
             layer.slab(at, outer, half.y + 3.0 * scale, hex, 1.0);
@@ -643,7 +649,7 @@ fn border_plate(layer: &mut Layer, at: Vec2, half: Vec2, scale: f32, border: u8,
                 layer.disc(Vec2::new(x, at.y + outer.y), 2.4 * scale, stripe, 1.0);
             }
         }
-        15 => layer.slab(at, outer + Vec2::splat(1.6 * scale), 6.0 * scale, hex, 1.0),
+        15 => layer.slab(at, half + Vec2::splat(2.0 * scale), 4.0 * scale, hex, 1.0),
         _ => layer.oval(at, outer, hex, 1.0),
     }
     for i in 0..n {
@@ -800,6 +806,58 @@ mod tests {
             let mut layer = Layer::new(280, 280);
             home(&mut layer, Vec2::new(140.0, 230.0), 1.0, style);
             assert!(layer.pixels.iter().any(|p| *p >> 24 > 20), "home {style}");
+        }
+    }
+
+    fn name_plate_dimensions(name: &str, scale: f32, border: u8, edge: u32) -> (usize, usize) {
+        let mut layer = Layer::new(480, 160);
+        let at = Vec2::new(240.0, 80.0);
+        plate(&mut layer, at, scale, Plate { name, design: 0, border, ink: 0, back: 0, edge });
+        let (mut x0, mut y0) = (layer.width, layer.height);
+        let (mut x1, mut y1) = (0, 0);
+        for (i, pixel) in layer.pixels.iter().enumerate() {
+            if pixel >> 24 > 20 {
+                let (x, y) = (i % layer.width, i / layer.width);
+                x0 = x0.min(x);
+                x1 = x1.max(x);
+                y0 = y0.min(y);
+                y1 = y1.max(y);
+            }
+        }
+        assert!(x0 < x1 && y0 < y1);
+        assert!(x0 > 0 && x1 < layer.width - 1 && y0 > 0 && y1 < layer.height - 1);
+        (x1 - x0 + 1, y1 - y0 + 1)
+    }
+
+    #[test]
+    fn every_name_plate_border_grows_with_the_name() {
+        for border in 0..=crate::wardrobe::BORDER_DESIGNS as u8 {
+            for scale in [0.75, 1.0, 1.5, 2.0] {
+                let widths = ["Al", "Terry", "Bartholomew", "ABCDEFGHIJKLMNOPQRST"]
+                    .map(|name| name_plate_dimensions(name, scale, border, 0).0);
+                assert!(widths.windows(2).all(|pair| pair[0] < pair[1]), "border {border} at {scale}");
+            }
+        }
+    }
+
+    #[test]
+    fn double_line_and_crimson_name_plates_hug_the_text() {
+        for border in [9, 15] {
+            for scale in [0.75, 1.0, 1.5, 2.0] {
+                for edge in [0, 0x375A8B] {
+                    for name in ["I", "Al", "Terry", "Bartholomew", "ABCDEFGHIJKLMNOPQRST"] {
+                        let (width, height) = name_plate_dimensions(name, scale, border, edge);
+                        let text = text_size(name, scale * 0.7);
+                        assert!(width as f32 >= text.x && height as f32 >= text.y);
+                        assert!(width as f32 <= text.x + 15.0 * scale + 2.0, "{border}: {name} width {width}");
+                        assert!(height as f32 <= text.y + 12.0 * scale + 2.0, "{border}: {name} height {height}");
+                    }
+                }
+            }
+        }
+        for border in [9, 15] {
+            let (width, height) = name_plate_dimensions("Terry", 1.0, border, 0);
+            assert!(width <= 36 && height <= 20, "{border}: {width} by {height}");
         }
     }
 

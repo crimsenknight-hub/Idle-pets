@@ -28,6 +28,7 @@ jobs:
           fallback: none
       - run: trunk build --config crates/web/Trunk.toml
       - run: cargo test --locked -p pitterpat-core random_outfits
+      - run: cargo test --locked -p pitterpat-core name_plate
       - run: cargo test --locked -p pitterpat --bin pitterpat
       - run: cargo build --locked --release -p pitterpat
       - name: Prepare portable Windows preview
