@@ -29,4 +29,6 @@ jobs:
       - run: trunk build --config crates/web/Trunk.toml
       - run: cargo test --locked -p pitterpat --bin pitterpat
       - run: cargo test --locked -p pitterpat-web --test page
+        env:
+          CHROME: 'C:\Program Files\Google\Chrome\Application\chrome.exe'
       - run: cargo build --locked --release -p pitterpat
