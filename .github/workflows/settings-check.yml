@@ -1,0 +1,32 @@
+name: settings check
+
+on:
+  pull_request:
+    paths:
+      - "crates/web/**"
+      - "crates/app/**"
+      - "crates/core/**"
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install && rustup target add wasm32-unknown-unknown
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: trunk@0.22.3
+          fallback: none
+      - run: trunk build --config crates/web/Trunk.toml
+      - run: cargo test --locked -p pitterpat --bin pitterpat
+      - run: cargo test --locked -p pitterpat-web --test page
+      - run: cargo build --locked --release -p pitterpat
