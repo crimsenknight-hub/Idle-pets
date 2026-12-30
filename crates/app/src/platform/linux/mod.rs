@@ -21,16 +21,25 @@ pub fn save_now() -> bool {
     false
 }
 
+pub fn show_page(page: &str) -> std::io::Result<()> {
+    browse(page)
+}
+
+pub fn release_unused() {}
+
 pub fn browse(page: &str) -> std::io::Result<()> {
     if !page.starts_with("http://127.0.0.1:") {
         return Err(std::io::Error::other("the settings page is only opened on this computer"));
     }
-    Command::new("xdg-open")
+    let mut child = Command::new("xdg-open")
         .arg(page)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
     Ok(())
 }
 

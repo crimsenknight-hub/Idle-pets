@@ -61,6 +61,7 @@ fn command(words: &[&str]) -> Result<(), Failure> {
     };
     match words {
         [] | ["run"] => start(),
+        ["open-page", page] => Ok(platform::show_page(page)?),
         ["settings"] => ask_for_settings(),
         ["wear", code] => {
             let look = Look::parse(code)?;

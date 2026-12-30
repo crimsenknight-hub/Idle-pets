@@ -166,6 +166,32 @@ pub fn browse(page: &str) -> io::Result<()> {
     if !page.starts_with("http://127.0.0.1:") {
         return Err(io::Error::other("the settings page is only opened on this computer"));
     }
+    let mut child = std::process::Command::new(std::env::current_exe()?)
+        .arg("open-page")
+        .arg(page)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+pub fn release_unused() {
+    unsafe {
+        let heap = windows_sys::Win32::System::Memory::GetProcessHeap();
+        if !heap.is_null() {
+            windows_sys::Win32::System::Memory::HeapCompact(heap, 0);
+        }
+    }
+}
+
+pub fn show_page(page: &str) -> io::Result<()> {
+    if !page.starts_with("http://127.0.0.1:") {
+        return Err(io::Error::other("the settings page is only opened on this computer"));
+    }
     let (open, page) = (wide("open"), wide(page));
     let done =
         unsafe { ShellExecuteW(null_mut(), open.as_ptr(), page.as_ptr(), null(), null(), SW_SHOWNORMAL) };
@@ -1065,6 +1091,17 @@ mod tests {
         let src = include_str!("windows.rs");
         assert!(!src.contains(concat!("SetSystem", "Cursor(")));
         assert!(!src.contains(concat!("SPI_SET", "CURSORS")));
+    }
+
+    #[test]
+    fn opening_settings_does_not_load_the_browser_inside_this_process() {
+        let src = include_str!("windows.rs");
+        let browse =
+            src.split("pub fn browse").nth(1).unwrap().split("pub fn release_unused").next().unwrap();
+        assert!(browse.contains("open-page"), "{browse}");
+        assert!(!browse.contains("ShellExecuteW"), "{browse}");
+        let show = src.split("pub fn show_page").nth(1).unwrap().split("pub fn random").next().unwrap();
+        assert!(show.contains("ShellExecuteW"), "{show}");
     }
 
     #[test]
