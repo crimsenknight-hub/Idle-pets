@@ -25,14 +25,28 @@ setTimeout(() => {
   document.dispatchEvent(new Event('visibilitychange'));
 }, 1000);
 setInterval(() => {
-  document.body.dataset.returned = !document.getElementById('big').from_before;
+  const big = document.getElementById('big');
+  document.body.dataset.returned = !big.from_before;
+  if (innerWidth >= 736 && !big.from_before && big.style.width && big.style.height) {
+    const waiting = [...document.querySelectorAll('#lanes canvas')].find(c => !c.style.width || !c.style.height);
+    if (waiting) waiting.parentElement.scrollIntoView({block: 'center', behavior: 'instant'});
+  }
 }, 1100);
 ";
 const CHOOSING: &str = "
-const press = (which, after) => setTimeout(() => document.querySelector(which).click(), after);
-press('#paces [data-value=\"1.5\"]', 1500);
-press('#moods button', 2000);
-press('#animals [data-id=fox]', 2500);
+const go = (tab, which) => {
+  document.querySelector('[data-page=' + tab + ']').click();
+  document.querySelector(which).click();
+};
+const ready = setInterval(() => {
+  const reach = document.getElementById('reach');
+  if (!document.body.classList.contains('connected') ||
+      !reach || !reach.textContent || reach.textContent.startsWith('Connecting')) return;
+  clearInterval(ready);
+  go('behavior', '#paces [data-value=\"1.5\"]');
+  setTimeout(() => go('general', '#moods button'), 3000);
+  setTimeout(() => go('pets', '#animals [data-id=fox]'), 6000);
+}, 100);
 setInterval(() => { document.body.dataset.at = location.href; }, 100);
 ";
 const TABS: &str = "
@@ -69,7 +83,7 @@ setInterval(() => {
   document.body.dataset.swimmer = `${chosen} ${race} ${asked}`;
 }, 300);
 ";
-const CHOOSING_TAKES: u64 = 5;
+const CHOOSING_TAKES: u64 = 15;
 const RETURNED: &str = "data-returned=\"true\"";
 const PATIENCE: [u64; 3] = [2, 8, 25];
 
@@ -138,8 +152,9 @@ fn settings_reach_the_app_and_never_offer_an_update() {
     assert!(!visit.page.contains(&app.token_text()), "the token is still in the page or its address");
     assert!(visit.page.contains("doesn’t know that one yet") && !visit.page.contains("Update Pitterpat"));
     assert!(visit.page.contains("Hide Me!"));
-    let look = format!("POST set look={fox}");
-    app.expect(&["GET state ", "POST set speed=1.5", "POST do perform=", &look]);
+    app.expect(&["GET state ", "POST do perform="]);
+    assert!(app.has_setting("POST", "speed", "1.5"));
+    assert!(app.has_setting("POST", "look", &fox));
 }
 
 #[test]
@@ -152,15 +167,20 @@ fn settings_reach_the_app_even_when_the_browser_hides_its_answers() {
     let (mut command, profile) = visit(&site, &browser, &SCREENS[1], 0, &app.hash(), CHOOSING, None);
     let mut running =
         command.arg("--remote-debugging-port=0").stderr(Stdio::null()).spawn().expect("it starts");
-    let look = format!("GET set?speed=1.5&look={fox} ");
     let begun = Instant::now();
-    while !app.has(&look) && begun.elapsed() < Duration::from_secs(PATIENCE[2]) {
+    while !(app.has_setting("GET", "speed", "1.5")
+        && app.has_setting("GET", "look", &fox)
+        && app.has("GET do?perform="))
+        && begun.elapsed() < Duration::from_secs(PATIENCE[2])
+    {
         std::thread::sleep(Duration::from_millis(100));
     }
     let _ = running.kill();
     let _ = running.wait();
     let _ = std::fs::remove_dir_all(profile);
-    app.expect(&["GET set?speed=1.5 ", "GET do?perform=", &look]);
+    app.expect(&["GET do?perform="]);
+    assert!(app.has_setting("GET", "speed", "1.5"));
+    assert!(app.has_setting("GET", "look", &fox));
 }
 
 impl FakeApp {
@@ -182,6 +202,25 @@ impl FakeApp {
 
     fn has(&self, request: &str) -> bool {
         self.heard.lock().unwrap().iter().any(|h| h.contains(request))
+    }
+
+    fn has_setting(&self, method: &str, key: &str, value: &str) -> bool {
+        self.heard.lock().unwrap().iter().any(|request| {
+            let mut parts = request.splitn(3, ' ');
+            if parts.next() != Some(method) {
+                return false;
+            }
+            let path = parts.next().unwrap_or_default();
+            let body = parts.next().unwrap_or_default();
+            let data = if method == "GET" {
+                path.strip_prefix("set?").unwrap_or_default()
+            } else if path == "set" {
+                body
+            } else {
+                ""
+            };
+            pairs(data).any(|(k, v)| k == key && v == value)
+        })
     }
 
     fn expect(&self, requests: &[&str]) {
