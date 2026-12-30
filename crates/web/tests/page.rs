@@ -99,7 +99,20 @@ setTimeout(() => {
     byId('settings-unlocks').contains(byId('chest-card')) &&
     byId('sizes').textContent.includes('Microscopic') &&
     byId('sizes').textContent.includes('Eats The Taskbar');
-  document.body.dataset.tabs = initial && optIn && pages && !!grouped ? 'pass' : 'fail';
+  const box = byId('preview').getBoundingClientRect();
+  const plate = byId('preview-name').getBoundingClientRect();
+  const marks = byId('preview-prints').getBoundingClientRect();
+  const meta = byId('preview-meta').getBoundingClientRect();
+  const share = box.width / innerWidth;
+  const gap = marks.left - plate.right;
+  const mid = (meta.left + meta.right) / 2;
+  const clustered = plate.right <= mid + 8 && marks.left >= mid - 8 &&
+    gap > 4 && gap < meta.width * 0.18 &&
+    plate.left > meta.left + meta.width * 0.08 &&
+    marks.right < meta.right - meta.width * 0.08;
+  const scaled = share > 0.22 && share <= 0.32 &&
+    byId('stage').getBoundingClientRect().width <= box.width + 1;
+  document.body.dataset.tabs = initial && optIn && pages && !!grouped && clustered && scaled ? 'pass' : 'fail';
 }, 1700);
 ";
 const RANDOM_OUTFITS: &str = "
@@ -286,7 +299,8 @@ fn settings_reach_the_app_even_when_the_browser_hides_its_answers() {
 }
 
 impl FakeApp {
-    const STATE: &str = "version = 0.0.1\nlook = cat.ginger\ncursor = off\ncursors = true\nspeed = 1\n";
+    const STATE: &str =
+        "version = 0.0.1\nlook = cat.ginger\ncursor = off\ncursors = true\nspeed = 1\nname = Mochi\n";
 
     fn token_text(&self) -> String {
         self.address.token.clone()
@@ -413,6 +427,11 @@ fn live_animals_never_get_a_black_box_on_phones() {
     assert!(!read("src/view.rs").contains("bitmaprenderer"), "some phones show such a canvas as solid");
     let blended = "#pet, #big, .lanes canvas { opacity: var(--always-blended); }";
     assert!(read("style.css").contains(blended), "a canvas at full opacity can lose its transparency");
+    let css = read("style.css");
+    assert!(css.contains("grid-template-columns: minmax(0, 1fr) minmax(0, 30%);"));
+    assert!(css.contains("justify-content: center; gap: 4%; width: 100%;"));
+    assert!(!css.contains("justify-content: space-between; gap: .8rem; width: 100%;"));
+    assert!(!css.contains("minmax(min(100%, 38.4rem), 30%)"));
 }
 
 fn check(site: &Path, browser: &Path, screen: &Screen) {
