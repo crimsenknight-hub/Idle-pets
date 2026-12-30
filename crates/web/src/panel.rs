@@ -32,6 +32,7 @@ pub struct Panel {
     turn: u32,
     watching: bool,
     last_told: f64,
+    preview_signature: String,
 }
 
 impl Panel {
@@ -63,15 +64,9 @@ impl Panel {
             turn: 0,
             watching: false,
             last_told: js_sys::Date::now(),
+            preview_signature: String::new(),
         };
         panel.keep();
-        if panel.app.get("focus") == "name" {
-            let field: web_sys::HtmlInputElement = find("pet-name");
-            let _ = field.focus();
-        }
-        if panel.app.get("focus") == "starter" {
-            find::<HtmlElement>("hoard").scroll_into_view();
-        }
         Some(panel)
     }
 
@@ -124,6 +119,15 @@ pub fn open(page: &Shared) {
     offer_hoard(page);
     offer_pets(page);
     offer_looks(page);
+    arrange_pages();
+    match with(page, |p| p.app.get("focus").to_string()).as_deref() {
+        Some("starter") => select_page("unlocks"),
+        Some("name") => {
+            select_page("general");
+            let _ = find::<HtmlElement>("pet-name").focus();
+        }
+        _ => select_page("general"),
+    }
     let p = page.clone();
     on(&find::<HtmlElement>("retry"), "click", move |_: web_sys::Event| connect(&p));
     on(&find::<HtmlElement>("leave"), "click", move |_: web_sys::Event| {
@@ -139,6 +143,67 @@ pub fn open(page: &Shared) {
         }
     });
     connect(page);
+}
+
+fn move_into(id: &str, parent: &str) {
+    let _ = find::<Element>(parent).append_child(&find::<Element>(id));
+}
+
+fn fold(id: &str, label: &str) {
+    let row: Element = find(id);
+    let details: HtmlElement = make("details");
+    let summary: HtmlElement = make("summary");
+    summary.set_text_content(Some(label));
+    let _ = details.append_child(&summary);
+    let _ = row.parent_element().map(|p| p.insert_before(&details, Some(&row)));
+    let _ = details.append_child(&row);
+}
+
+fn arrange_pages() {
+    for id in ["name-row", "size-row", "outline-row", "opacity-row", "name-colours-row", "print-colour"] {
+        move_into(id, "general-appearance");
+    }
+    for id in ["pet-switches", "home-row", "bowl-look", "toy-box-row"] {
+        move_into(id, "general-home");
+    }
+    for (id, label) in [("home-row", "Bed / home style"), ("bowl-look", "Bowls"), ("toy-box-row", "Toy chest")] {
+        fold(id, label);
+    }
+    for id in ["care-block", "toys-row", "ask"] {
+        move_into(id, "general-care");
+    }
+    move_into("animals", "pet-list");
+    move_into("coat-row", "pet-appearance");
+    for id in ["home-ways", "speed-row", "nap-row"] {
+        move_into(id, "behavior-motion");
+    }
+    for id in ["places", "placing-hint"] {
+        move_into(id, "behavior-placement");
+    }
+    move_into("controls", "behavior-performance");
+    move_into("hoard", "unlocks-gacha");
+    for id in ["wear-row", "wardrobe-actions", "wardrobe"] {
+        move_into(id, "unlocks-wardrobe");
+    }
+    show("choose", false);
+    show("settings-nav", true);
+    show("settings-pages", true);
+    each("#settings-nav [data-page]", |button| {
+        let page = button.get_attribute("data-page").unwrap_or_default();
+        on(&button, "click", move |_: web_sys::Event| {
+            select_page(&page);
+            window().scroll_to_with_x_and_y(0.0, 0.0);
+        });
+    });
+}
+
+fn select_page(page: &str) {
+    for id in ["general", "pets", "behavior", "unlocks"] {
+        show(&format!("settings-{id}"), id == page);
+    }
+    each("#settings-nav [data-page]", |button| {
+        press(&button, button.get_attribute("data-page").as_deref() == Some(page));
+    });
 }
 
 fn with<T>(page: &Shared, run: impl FnOnce(&mut Panel) -> T) -> Option<T> {
@@ -246,8 +311,8 @@ fn offer_pets(page: &Shared) {
     for (key, label) in [
         ("bell", "Bell sound"),
         ("prints", "Paw prints"),
-        ("toy_box", "Toy box"),
-        ("show_home", "Home"),
+        ("toy_box", "Show toy chest"),
+        ("show_home", "Show bed / home"),
         ("show_bowls", "Bowls"),
     ] {
         let button: HtmlElement = make("button");
@@ -257,8 +322,7 @@ fn offer_pets(page: &Shared) {
         button.set_text_content(Some(label));
         let page = page.clone();
         on(&button, "click", move |_: web_sys::Event| {
-            let fallback = matches!(key, "prints" | "toy_box" | "show_home" | "show_bowls");
-            let on = !with(&page, |p| p.app.is_on(key)).unwrap_or(fallback);
+            let on = !with(&page, |p| pet_switch(&p.app, key)).unwrap_or(false);
             change(&page, key, on.to_string());
         });
         let _ = row.append_child(&button);
@@ -363,21 +427,29 @@ fn offer_pets(page: &Shared) {
         on(&button, "click", move |_: web_sys::Event| change(&page, "roam", roam.into()));
         let _ = ways.append_child(&button);
     }
-    let places: Element = find("places");
-    for (label, placing) in
-        [("Place bed", "1"), ("Place food bowl", "2"), ("Place water bowl", "3"), ("Place toy box", "4")]
-    {
+    for (row, label, placing, visible) in [
+        ("home-placement", "Place home", "1", "show_home"),
+        ("places", "Place bed", "1", "show_home"),
+        ("places", "Place food bowl", "2", "show_bowls"),
+        ("places", "Place water bowl", "3", "show_bowls"),
+        ("places", "Place toy box", "4", "toy_box"),
+    ] {
         let button: HtmlElement = make("button");
         let _ = button.set_attribute("type", "button");
         let _ = button.set_attribute("data-placing", placing);
         button.set_text_content(Some(label));
         let page = page.clone();
         on(&button, "click", move |_: web_sys::Event| {
-            change(&page, "placing", placing.into());
-            change(&page, "roam", "false".into());
+            let active = with(&page, |p| p.app.get("placing") == placing).unwrap_or(false);
+            if active {
+                change(&page, "placing", "0".into());
+            } else {
+                change_many(&page, &[(visible, "true"), ("placing", placing)]);
+            }
         });
-        let _ = places.append_child(&button);
+        let _ = find::<Element>(row).append_child(&button);
     }
+
 }
 
 fn offer_wardrobe(page: &Shared) {
@@ -514,6 +586,105 @@ fn say(id: &str, text: &str) {
     }
 }
 
+fn pet_switch(app: &App, key: &str) -> bool {
+    if app.knows(key) {
+        app.is_on(key)
+    } else {
+        matches!(key, "bell" | "prints" | "show_home" | "show_bowls")
+    }
+}
+
+fn preview(panel: &mut Panel) {
+    use pitterpat_core::glam::vec2;
+    use pitterpat_core::yard::{self, Layer, Plate};
+
+    let app = &panel.app;
+    let fields = [
+        "name", "name_ink", "name_back", "name_edge", "see_through", "show_home", "home_style", "show_bowls",
+        "bowl_skin", "bowl_colour", "toy_box", "toy_box_style", "toy_box_colour", "prints", "print_ink",
+    ];
+    let signature = format!(
+        "{:?}|{}|{}",
+        fields.map(|key| app.get(key)),
+        panel.look.code(),
+        panel.outfit.code()
+    );
+    if panel.preview_signature == signature {
+        return;
+    }
+    panel.preview_signature = signature;
+    let colour = |key| u32::from_str_radix(app.get(key).trim_start_matches('#'), 16).unwrap_or(0);
+    let style = |key| app.get(key).parse::<u8>().unwrap_or(0);
+    let alpha = 1.0 - app.get("see_through").parse::<f32>().unwrap_or(0.0).clamp(0.0, 80.0) / 100.0;
+    let size = panel.look.size;
+    let width = (45.0 + (size as f32 - 48.0) / 192.0 * 55.0).clamp(45.0, 100.0);
+    let _ = find::<HtmlElement>("preview-pet").style().set_property("opacity", &alpha.to_string());
+    let _ = find::<HtmlElement>("preview-home").style().set_property("opacity", &alpha.to_string());
+    let _ = find::<HtmlElement>("stage").style().set_property("width", &format!("{width}%"));
+    say("preview-label", &format!("{} · {} px", panel.look.species.habits().name, size));
+
+    let mut name = Layer::new(300, 52);
+    yard::plate(
+        &mut name,
+        vec2(150.0, 26.0),
+        2.0,
+        Plate {
+            name: app.get("name"),
+            design: 0,
+            border: panel.outfit.border,
+            ink: colour("name_ink"),
+            back: colour("name_back"),
+            edge: colour("name_edge"),
+        },
+    );
+    paint_preview("preview-name", &name);
+
+    let mut home = Layer::new(300, 160);
+    if pet_switch(app, "show_home") {
+        let style = style("home_style");
+        let scale = if style == 7 { 0.53 } else { 0.82 };
+        yard::home(&mut home, vec2(87.0, 126.0), scale, style);
+    }
+    if pet_switch(app, "show_bowls") {
+        yard::bowl_look(
+            &mut home, vec2(192.0, 116.0), 1.0, 1.0, false, style("bowl_skin"), colour("bowl_colour"),
+        );
+        yard::bowl_look(
+            &mut home, vec2(253.0, 116.0), 1.0, 1.0, true, style("bowl_skin"), colour("bowl_colour"),
+        );
+    }
+    if pet_switch(app, "toy_box") {
+        pitterpat_core::toybox::paint(
+            &mut home, vec2(223.0, 46.0), 0.8, style("toy_box_style"), colour("toy_box_colour"),
+        );
+    }
+    if pet_switch(app, "prints")
+        && let Some(kind) = panel.look.species.tracks()
+    {
+        for at in [vec2(166.0, 66.0), vec2(146.0, 87.0)] {
+            yard::track_in(&mut home, at, 1.4, 1.0, kind, colour("print_ink"));
+        }
+    }
+    paint_preview("preview-home", &home);
+}
+
+fn paint_preview(id: &str, layer: &pitterpat_core::yard::Layer) {
+    let canvas: web_sys::HtmlCanvasElement = find(id);
+    let Some(context) =
+        canvas.get_context("2d").ok().flatten().and_then(|c| c.dyn_into::<web_sys::CanvasRenderingContext2d>().ok())
+    else {
+        return;
+    };
+    let bytes: Vec<[u8; 4]> = layer.pixels.iter().map(|p| crate::hand::straight(*p)).collect();
+    if let Ok(image) = web_sys::ImageData::new_with_u8_clamped_array(
+        wasm_bindgen::Clamped(bytes.as_flattened()), layer.width as u32,
+    ) {
+        canvas.set_width(layer.width as u32);
+        canvas.set_height(layer.height as u32);
+        let _ = context.put_image_data(&image, 0.0, 0.0);
+    }
+}
+
 fn draw(page: &Shared) {
     let mut page = page.borrow_mut();
     let Some(p) = page.panel.as_mut() else {
@@ -529,10 +700,10 @@ fn draw(page: &Shared) {
     if let Some(body) = document().body() {
         let _ = body.class_list().toggle_with_force("lost", lost);
     }
-    each("#controls, .choose, .ask, #hoard", |part| {
+    each(".settings-page", |part| {
         let _ = part.toggle_attribute_with_force("inert", lost);
     });
-    each("#controls [data-value], #toy-size [data-value]", |b| {
+    each("#settings-pages [data-value]", |b| {
         let (key, value) = (b.get_attribute("data-key"), b.get_attribute("data-value"));
         press(&b, value.as_deref() == Some(p.app.get(&key.unwrap_or_default())));
     });
@@ -562,17 +733,14 @@ fn draw(page: &Shared) {
         let wanted = if roam.is_empty() { "false" } else { roam };
         press(&b, b.get_attribute("data-roam").as_deref() == Some(wanted));
     });
-    each("#places [data-placing]", |b| {
+    each("[data-placing]", |b| {
         press(&b, b.get_attribute("data-placing").as_deref() == Some(p.app.get("placing")));
     });
     show("placing-hint", matches!(p.app.get("placing"), "1" | "2" | "3" | "4"));
+    show("home-placement-hint", p.app.get("placing") == "1");
     each("#pet-switches [role=switch]", |b| {
         let key = b.get_attribute("data-key").unwrap_or_default();
-        let on = if p.app.knows(&key) {
-            p.app.is_on(&key)
-        } else {
-            matches!(key.as_str(), "prints" | "toy_box" | "show_home" | "show_bowls")
-        };
+        let on = pet_switch(&p.app, &key);
         let _ = b.set_attribute("aria-checked", if on { "true" } else { "false" });
     });
     let slider: web_sys::HtmlInputElement = find("see-through");
@@ -701,15 +869,25 @@ fn draw(page: &Shared) {
     let thirst = p.app.get("thirst").parse::<f32>().unwrap_or(0.0) * 100.0;
     let energy = p.app.get("energy").parse::<f32>().unwrap_or(0.0) * 100.0;
     say("needs", &format!("Hunger {hunger:.0}%  thirst {thirst:.0}%  energy {energy:.0}%"));
+    preview(p);
 }
 
 fn change(page: &Shared, key: &str, value: String) {
+    change_many(page, &[(key, &value)]);
+}
+
+fn change_many(page: &Shared, changes: &[(&str, &str)]) {
     with(page, |p| {
-        p.app.hear(&format!("{key}={value}"));
-        p.changed.put(key, &value);
+        for &(key, value) in changes {
+            p.app.hear(&format!("{key}={value}"));
+            p.changed.put(key, value);
+        }
         p.turn += 1;
         p.refused = false;
     });
+    if let Some(outfit) = with(page, |p| p.outfit) {
+        page.borrow_mut().outfit = outfit;
+    }
     draw(page);
     let all = with(page, |p| p.changed.render()).unwrap_or_default();
     tell(page, "set", all);
