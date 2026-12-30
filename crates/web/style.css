@@ -239,7 +239,7 @@ footer { border-radius: 50% 50% 0 0 / clamp(1.5rem, 5vw, 5rem) clamp(1.5rem, 5vw
 .connected .hero {
   max-width: none;
   margin-inline: auto;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(min(100%, 38.4rem), 30%);
   gap: 1.5rem;
   padding: 1.5rem clamp(1rem, 3vw, 3rem);
   background: none;
@@ -309,15 +309,15 @@ footer { border-radius: 50% 50% 0 0 / clamp(1.5rem, 5vw, 5rem) clamp(1.5rem, 5vw
   align-self: start;
   justify-items: center;
   align-content: start;
-  gap: .4rem;
+  gap: .2rem;
   min-width: 0;
   height: calc(100svh - 1.5rem);
   max-height: calc(100svh - 1.5rem);
   overflow: hidden;
-  padding: .85rem;
+  padding: .35rem .3rem;
   background: color-mix(in oklab, var(--mist) 70%, white);
   border: 1px solid var(--chip);
-  border-radius: 1.1rem;
+  border-radius: .7rem;
 }
 .connected .preview-only { display: block; }
 .connected #preview h2 { font-size: 1.05rem; }
@@ -325,7 +325,7 @@ footer { border-radius: 50% 50% 0 0 / clamp(1.5rem, 5vw, 5rem) clamp(1.5rem, 5vw
 .connected #stage { position: relative; top: auto; order: initial; aspect-ratio: 2.5 / 2.35; width: min(100%, 38rem); height: auto; margin: 0; max-height: none; }
 .connected #big { width: 100%; height: auto; }
 .connected #preview-name { width: 100%; max-width: 18.75rem; margin-top: -.7rem; }
-.connected #preview-home { width: 100%; max-width: 18.75rem; height: auto; }
+.connected #preview-home { width: 100%; max-width: 100%; height: auto; }
 .connected #preview-label { text-align: center; font-weight: 700; }
 .connected.lost .settings-page { opacity: .45; }
 .connected .settings-card #wardrobe button[disabled] { opacity: .55; }

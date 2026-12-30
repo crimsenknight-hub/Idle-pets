@@ -117,8 +117,8 @@ mod tests {
 
     #[test]
     fn a_huge_pet_shrinks_to_fit_a_small_screen() {
-        assert_eq!(Look::fitted(540, 1920.0, 1080.0, 1.0), 540.0);
-        assert_eq!(Look::fitted(540, 800.0, 400.0, 1.0), 400.0);
+        assert_eq!(Look::fitted(680, 1920.0, 1080.0, 1.0), 680.0);
+        assert_eq!(Look::fitted(680, 800.0, 400.0, 1.0), 400.0);
         assert_eq!(Look::fitted(36, 1920.0, 1080.0, 1.0), 36.0);
     }
 }

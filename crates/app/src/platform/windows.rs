@@ -340,6 +340,7 @@ impl Windows {
                 return Err(failed("could not open the window"));
             }
             SetPropW(window, wide("NonRudeHWND").as_ptr(), 1 as HANDLE);
+            SetPropW(yard, wide("NonRudeHWND").as_ptr(), 1 as HANDLE);
             DESKTOP.with_borrow_mut(|d| {
                 d.taskbar_created = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
                 d.pet = window;
@@ -515,6 +516,34 @@ fn picture((w, h): (i32, i32)) -> Result<(HBITMAP, *mut u32), Failure> {
         }
         Ok((bitmap, bits.cast()))
     }
+}
+
+fn monitors() -> Vec<Screen> {
+    let mut screens: Vec<Screen> = Vec::new();
+    unsafe {
+        EnumDisplayMonitors(null_mut(), null(), Some(collect), &raw mut screens as LPARAM);
+    }
+    screens
+}
+
+fn covers(area: Area, screen: &Screen) -> bool {
+    area.left <= screen.x as i32
+        && area.top <= screen.y as i32
+        && area.right >= (screen.x + screen.w) as i32
+        && area.bottom >= (screen.y + screen.h) as i32
+}
+
+fn shy(mut area: Area, screens: &[Screen]) -> Area {
+    for screen in screens {
+        while covers(area, screen) && area.right - area.left > 1 && area.bottom - area.top > 1 {
+            if area.right > (screen.x + screen.w) as i32 || area.left < screen.x as i32 {
+                area.right -= 1;
+            } else {
+                area.bottom -= 1;
+            }
+        }
+    }
+    area
 }
 
 fn manners(filmed: bool) -> u32 {
@@ -732,11 +761,7 @@ unsafe extern "system" fn collect(monitor: HMONITOR, _: HDC, _: *mut RECT, list:
 
 impl Stage for Windows {
     fn desk(&mut self) -> Desk {
-        let mut screens: Vec<Screen> = Vec::new();
-        unsafe {
-            EnumDisplayMonitors(null_mut(), null(), Some(collect), &raw mut screens as LPARAM);
-        }
-        Desk::new(screens)
+        Desk::new(monitors())
     }
 
     fn pointer(&mut self) -> Option<(f64, f64)> {
@@ -765,7 +790,7 @@ impl Stage for Windows {
 
     fn show(&mut self, f: &Frame) -> Result<(), Failure> {
         let pet = Area::at(f.left, f.top, f.canvas.width as i32, f.canvas.height as i32);
-        let page = if self.filmed { Area::of(&f.screen) } else { pet };
+        let page = shy(if self.filmed { Area::of(&f.screen) } else { pet }, &monitors());
         let (w, h) = page.size();
         self.resize((w, h))?;
         let pixels = unsafe { std::slice::from_raw_parts_mut(self.bits, (w * h) as usize) };
@@ -878,7 +903,10 @@ impl Stage for Windows {
         left: i32,
         top: i32,
     ) -> Result<(), Failure> {
-        let size = (width as i32, height as i32);
+        let shown = shy(Area::at(left, top, width as i32, height as i32), &monitors());
+        let size = shown.size();
+        let left = shown.left;
+        let top = shown.top;
         if self.yard_size != size {
             let (bitmap, bits) = picture(size)?;
             unsafe {
@@ -891,9 +919,14 @@ impl Stage for Windows {
             self.yard_bits = bits;
             self.yard_size = size;
         }
-        let dest = unsafe { std::slice::from_raw_parts_mut(self.yard_bits, width * height) };
-        for (to, from) in dest.iter_mut().zip(pixels) {
-            *to = bgra(*from);
+        let dest =
+            unsafe { std::slice::from_raw_parts_mut(self.yard_bits, size.0 as usize * size.1 as usize) };
+        for y in 0..size.1 as usize {
+            let from = &pixels[y * width..y * width + size.0 as usize];
+            let to = &mut dest[y * size.0 as usize..(y + 1) * size.0 as usize];
+            for (to, from) in to.iter_mut().zip(from) {
+                *to = bgra(*from);
+            }
         }
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
@@ -1030,6 +1063,18 @@ mod tests {
         assert_eq!(manners(false) & (WS_EX_APPWINDOW | WS_EX_TOOLWINDOW), WS_EX_TOOLWINDOW);
         let quiet = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
         assert!([true, false].iter().all(|on| manners(*on) & quiet == quiet));
+    }
+
+    #[test]
+    fn a_window_never_covers_a_whole_monitor() {
+        let screen = Screen { x: 0.0, y: 0.0, w: 1920.0, h: 1080.0, scale: 1.0, density: 1.0 };
+        let full = shy(Area::at(0, 0, 1920, 1080), &[screen]);
+        assert!(!covers(full, &screen));
+        assert_eq!(full.size(), (1920, 1079));
+        let bigger = shy(Area::at(-40, -20, 2100, 1200), &[screen]);
+        assert!(!covers(bigger, &screen));
+        let small = Area::at(100, 80, 240, 220);
+        assert_eq!(shy(small, &[screen]), small);
     }
 
     #[test]

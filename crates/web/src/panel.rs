@@ -175,10 +175,11 @@ fn arrange_pages() {
     {
         fold(id, label);
     }
-    for id in ["care-block", "toys-row", "ask"] {
+    for id in ["care-block", "toys-row"] {
         move_into(id, "general-care");
     }
     move_into("animals", "pet-list");
+    move_into("ask", "behavior-ask");
     for id in ["home-ways", "speed-row", "nap-row"] {
         move_into(id, "behavior-motion");
     }
@@ -203,7 +204,7 @@ fn arrange_pages() {
 }
 
 fn select_page(page: &str) {
-    for id in ["general", "pets", "unlocks"] {
+    for id in ["general", "pets", "behavior", "unlocks"] {
         show(&format!("settings-{id}"), id == page);
     }
     each("#settings-nav [data-page]", |button| {

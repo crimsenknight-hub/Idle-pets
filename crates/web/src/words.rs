@@ -59,7 +59,7 @@ pub const SIZES: [(&str, u32); 11] = [
     ("Absolute Unit", 320),
     ("Chonkzilla", 352),
     ("Landlord", 480),
-    ("Eats The Taskbar", 540),
+    ("Eats The Taskbar", 680),
 ];
 
 pub fn label(id: &str) -> String {
