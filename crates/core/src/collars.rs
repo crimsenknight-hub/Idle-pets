@@ -1,13 +1,13 @@
 use crate::anatomy::*;
 use crate::model::field;
 use crate::sdf::Shape;
-use crate::wardrobe::{charm_colour, tag_colour};
+use crate::wardrobe::charm_colour;
 use crate::wear::{neck_lean, snug, trunk, turned};
 use glam::{Quat, Vec3, vec3};
 use std::f32::consts::TAU;
 
 fn part(bone: usize, shape: Shape, hex: u32) -> Part {
-    Part { bone, shape, paint: Paint::Fixed(rgb(hex)), k: 0.022 }
+    Part { bone, shape, paint: Paint::Fixed(rgb(hex)), k: 0.010 }
 }
 
 fn ball(bone: usize, c: Vec3, r: Vec3, hex: u32) -> Part {
@@ -43,510 +43,484 @@ pub fn hang(b: &Blueprint) -> Vec3 {
     neck + lean * vec3(reach + 0.048, 0.0, -0.034)
 }
 
+fn oval(c: Vec3, r: Vec3, q: Quat, hex: u32) -> Part {
+    part(NECK, Shape::Ball { c, r, q }, hex)
+}
+
 fn hook(parts: &mut Vec<Part>, at: Vec3, s: f32) {
-    parts.push(ring(NECK, at + vec3(0.0, 0.0, s * 0.22), s * 0.10, s * 0.035, 0xE6C35C));
+    parts.push(ring(NECK, at + vec3(0.0, 0.0, s * 0.28), s * 0.09, s * 0.028, 0xE6C35C));
 }
 
-pub fn charm(parts: &mut Vec<Part>, b: &Blueprint, design: u8) {
-    let at = hang(b);
+pub fn charm(parts: &mut Vec<Part>, b: &Blueprint, design: u8, side: f32) {
+    let at = hang(b) + vec3(0.030, side * b.neck_ring * 0.62, -0.055);
     let hex = charm_colour(design);
-    let s = (b.neck_ring * if b.swim.is_some() { 1.35 } else { 2.05 }).max(0.16);
+    let s = (b.neck_ring * if b.swim.is_some() { 1.45 } else { 1.85 }).clamp(0.108, 0.150);
     hook(parts, at, s);
+    let d = at + vec3(0.0, 0.0, -s * 0.18);
     match design {
-        1 => {
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.06), vec3(s * 0.34, s * 0.34, s * 0.30), hex));
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, 0.0, -s * 0.22),
-                at + vec3(0.0, 0.0, -s * 0.40),
-                s * 0.28,
-                s * 0.16,
-                hex,
-            ));
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.46), Vec3::splat(s * 0.10), 0xC9A24A));
-        }
-        2 => {
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.08), vec3(s * 0.28, s * 0.26, s * 0.34), hex));
-            parts.push(ball(
-                NECK,
-                at + vec3(0.0, 0.0, s * 0.16),
-                vec3(s * 0.18, s * 0.16, s * 0.08),
-                0x7CB87A,
-            ));
-            parts.push(ball(
-                NECK,
-                at + vec3(s * 0.10, 0.0, s * 0.22),
-                vec3(s * 0.08, s * 0.06, s * 0.10),
-                0x7CB87A,
-            ));
-        }
-        3 => {
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, 0.0, s * 0.10),
-                at + vec3(0.0, 0.0, -s * 0.48),
-                s * 0.16,
-                s * 0.07,
-                hex,
-            ));
-            parts.push(ball(
-                NECK,
-                at + vec3(0.0, 0.0, s * 0.20),
-                vec3(s * 0.08, s * 0.08, s * 0.14),
-                0x7CB87A,
-            ));
-            parts.push(ball(
-                NECK,
-                at + vec3(s * 0.08, 0.0, s * 0.28),
-                vec3(s * 0.05, s * 0.05, s * 0.12),
-                0x9ED0A0,
-            ));
-        }
-        4 => {
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.04), Vec3::splat(s * 0.34), hex));
-            parts.push(ring(NECK, at + vec3(0.0, 0.0, -s * 0.04), s * 0.22, s * 0.07, 0xF7F1EA));
-            parts.push(ring(NECK, at + vec3(0.0, 0.0, -s * 0.04), s * 0.12, s * 0.05, 0xE8D2F0));
-        }
-        5 => {
-            parts.push(ball(
-                NECK,
-                at + vec3(0.0, s * 0.28, -s * 0.04),
-                vec3(s * 0.14, s * 0.30, s * 0.20),
-                hex,
-            ));
-            parts.push(ball(
-                NECK,
-                at + vec3(0.0, -s * 0.28, -s * 0.04),
-                vec3(s * 0.14, s * 0.30, s * 0.20),
-                hex,
-            ));
-            parts.push(ball(
-                NECK,
-                at + vec3(0.0, s * 0.22, -s * 0.04),
-                vec3(s * 0.08, s * 0.16, s * 0.10),
-                0xF7D6E4,
-            ));
-            parts.push(ball(
-                NECK,
-                at + vec3(0.0, -s * 0.22, -s * 0.04),
-                vec3(s * 0.08, s * 0.16, s * 0.10),
-                0xF7D6E4,
-            ));
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.04), Vec3::splat(s * 0.10), 0xF6E27A));
-        }
-        6 => {
-            parts.push(cone(NECK, at, at + vec3(0.0, s * 0.38, s * 0.06), s * 0.08, s * 0.20, hex));
-            parts.push(cone(NECK, at, at + vec3(0.0, -s * 0.38, s * 0.06), s * 0.08, s * 0.20, hex));
-            parts.push(cone(NECK, at, at + vec3(0.0, s * 0.16, -s * 0.28), s * 0.07, s * 0.12, hex));
-            parts.push(cone(NECK, at, at + vec3(0.0, -s * 0.16, -s * 0.28), s * 0.07, s * 0.12, hex));
-            parts.push(ball(NECK, at, Vec3::splat(s * 0.12), 0xFFD1DE));
-        }
-        7 => {
-            parts.push(ball(
-                NECK,
-                at + vec3(0.0, 0.0, s * 0.14),
-                vec3(s * 0.10, s * 0.40, s * 0.10),
-                0xF2A0B0,
-            ));
-            parts.push(ball(NECK, at, vec3(s * 0.10, s * 0.40, s * 0.10), 0xF6E27A));
-            parts.push(ball(
-                NECK,
-                at + vec3(0.0, 0.0, -s * 0.14),
-                vec3(s * 0.10, s * 0.40, s * 0.10),
-                0xA9D4F5,
-            ));
-        }
-        8 => {
-            parts.push(ring(NECK, at + vec3(0.0, 0.0, -s * 0.06), s * 0.26, s * 0.12, hex));
-            parts.push(ball(NECK, at + vec3(s * 0.18, s * 0.08, s * 0.04), Vec3::splat(s * 0.07), 0xF7F1EA));
-            parts.push(ball(
-                NECK,
-                at + vec3(-s * 0.10, -s * 0.16, s * 0.02),
-                Vec3::splat(s * 0.06),
-                0xF2A0B0,
-            ));
-        }
-        9 => {
-            parts.push(ball(NECK, at + vec3(0.0, s * 0.16, -s * 0.16), Vec3::splat(s * 0.20), hex));
-            parts.push(ball(NECK, at + vec3(0.0, -s * 0.16, -s * 0.16), Vec3::splat(s * 0.20), hex));
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, 0.0, s * 0.18),
-                at + vec3(0.0, s * 0.16, -s * 0.02),
-                s * 0.045,
-                s * 0.045,
-                0x7CB87A,
-            ));
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, 0.0, s * 0.18),
-                at + vec3(0.0, -s * 0.16, -s * 0.02),
-                s * 0.045,
-                s * 0.045,
-                0x7CB87A,
-            ));
-        }
-        10 => {
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.04), Vec3::splat(s * 0.16), hex));
-            for i in 0..5 {
-                let a = i as f32 / 5.0 * TAU - 0.3;
-                parts.push(cone(
-                    NECK,
-                    at + vec3(0.0, 0.0, -s * 0.04),
-                    at + vec3(a.cos() * s * 0.08, a.sin() * s * 0.38, -s * 0.04 + a.cos() * s * 0.28),
-                    s * 0.09,
-                    s * 0.03,
-                    hex,
-                ));
-            }
-        }
-        _ => {
-            parts.push(ball(NECK, at + vec3(0.0, s * 0.12, -s * 0.02), Vec3::splat(s * 0.16), hex));
-            parts.push(ball(NECK, at + vec3(0.0, -s * 0.12, -s * 0.02), Vec3::splat(s * 0.16), hex));
-            parts.push(cone(NECK, at, at + vec3(0.0, 0.0, -s * 0.32), s * 0.24, s * 0.04, hex));
-        }
+        1 => bell(parts, d, s, hex),
+        2 => strawberry(parts, d, s, hex),
+        3 => carrot(parts, d, s, hex),
+        4 => yarn(parts, d, s, hex),
+        5 => butterfly(parts, d, s, hex),
+        6 => bow(parts, d, s, hex, 0xFFD1DE),
+        7 => rainbow(parts, d, s),
+        8 => donut(parts, d, s, hex),
+        9 => cherries(parts, d, s, hex),
+        10 => star(parts, d, s, hex),
+        11 => heart(parts, d, s, hex),
+        12 => heart(parts, d, s * 0.92, hex),
+        13 => bone(parts, d, s, hex),
+        14 => fish(parts, d, s),
+        15 => star(parts, d, s, hex),
+        16 => cloud(parts, d, s, hex),
+        17 => paw(parts, d, s, hex),
+        18 => moon(parts, d, s, hex, false),
+        19 => clover(parts, d, s, hex),
+        20 => daisy(parts, d, s, hex),
+        21 => crest(parts, d, s, hex),
+        22 => apple(parts, d, s, hex),
+        23 => bee(parts, d, s, hex),
+        24 => bell(parts, d, s * 0.92, hex),
+        25 => pumpkin(parts, d, s, hex),
+        26 => drop(parts, d, s, hex),
+        27 => corn(parts, d, s),
+        28 => bow(parts, d, s, hex, 0xF7F1EA),
+        29 => moon(parts, d, s, hex, true),
+        30 => bean(parts, d, s, hex),
+        31 => cupcake(parts, d, s, hex),
+        32 => gem(parts, d, s, hex),
+        33 => acorn(parts, d, s, hex),
+        34 => wand(parts, d, s, hex),
+        35 => kitty(parts, d, s, hex),
+        _ => cap(parts, d, s, hex),
     }
 }
 
-pub fn tag(parts: &mut Vec<Part>, b: &Blueprint, design: u8) {
-    let at = hang(b) + vec3(0.012, b.neck_ring * 0.50, -0.018);
-    let hex = tag_colour(design);
-    let s = (b.neck_ring * if b.swim.is_some() { 1.70 } else { 2.55 }).max(0.20);
-    hook(parts, at, s);
-    match design {
-        1 => {
-            parts.push(ball(NECK, at + vec3(0.0, s * 0.14, s * 0.02), Vec3::splat(s * 0.18), hex));
-            parts.push(ball(NECK, at + vec3(0.0, -s * 0.14, s * 0.02), Vec3::splat(s * 0.18), hex));
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, 0.0, s * 0.02),
-                at + vec3(0.0, 0.0, -s * 0.34),
-                s * 0.26,
-                s * 0.04,
-                hex,
-            ));
-        }
-        2 => {
-            parts.push(ball(NECK, at, vec3(s * 0.34, s * 0.12, s * 0.12), hex));
-            parts.push(ball(NECK, at + vec3(s * 0.28, s * 0.10, 0.0), Vec3::splat(s * 0.13), hex));
-            parts.push(ball(NECK, at + vec3(s * 0.28, -s * 0.10, 0.0), Vec3::splat(s * 0.13), hex));
-            parts.push(ball(NECK, at + vec3(-s * 0.28, s * 0.10, 0.0), Vec3::splat(s * 0.13), hex));
-            parts.push(ball(NECK, at + vec3(-s * 0.28, -s * 0.10, 0.0), Vec3::splat(s * 0.13), hex));
-        }
-        3 => {
-            parts.push(ball(NECK, at, vec3(s * 0.38, s * 0.14, s * 0.18), hex));
-            parts.push(cone(
-                NECK,
-                at + vec3(-s * 0.28, 0.0, 0.0),
-                at + vec3(-s * 0.54, 0.0, 0.0),
-                s * 0.16,
-                s * 0.04,
-                hex,
-            ));
-            parts.push(ball(NECK, at + vec3(s * 0.18, 0.0, s * 0.04), Vec3::splat(s * 0.06), 0x41335A));
-        }
-        4 => {
-            parts.push(ball(NECK, at, Vec3::splat(s * 0.14), hex));
-            for i in 0..5 {
-                let a = i as f32 / 5.0 * TAU - 0.3;
-                parts.push(cone(
-                    NECK,
-                    at,
-                    at + vec3(a.cos() * s * 0.06, a.sin() * s * 0.34, a.cos() * s * 0.26),
-                    s * 0.08,
-                    s * 0.03,
-                    hex,
-                ));
-            }
-        }
-        5 => {
-            parts.push(ball(NECK, at, vec3(s * 0.30, s * 0.22, s * 0.16), hex));
-            parts.push(ball(NECK, at + vec3(s * 0.04, s * 0.18, s * 0.04), Vec3::splat(s * 0.16), hex));
-            parts.push(ball(NECK, at + vec3(-s * 0.02, -s * 0.16, s * 0.02), Vec3::splat(s * 0.14), hex));
-            parts.push(ball(NECK, at + vec3(s * 0.02, 0.0, s * 0.10), Vec3::splat(s * 0.12), 0xF7F1EA));
-        }
-        6 => {
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.06), vec3(s * 0.22, s * 0.20, s * 0.12), hex));
-            parts.push(ball(NECK, at + vec3(s * 0.04, s * 0.16, s * 0.10), Vec3::splat(s * 0.10), hex));
-            parts.push(ball(NECK, at + vec3(s * 0.04, -s * 0.16, s * 0.10), Vec3::splat(s * 0.10), hex));
-            parts.push(ball(NECK, at + vec3(-s * 0.02, s * 0.08, s * 0.16), Vec3::splat(s * 0.09), hex));
-            parts.push(ball(NECK, at + vec3(-s * 0.02, -s * 0.08, s * 0.16), Vec3::splat(s * 0.09), hex));
-        }
-        7 => {
-            parts.push(ball(NECK, at, vec3(s * 0.28, s * 0.14, s * 0.28), hex));
-            parts.push(ball(
-                NECK,
-                at + vec3(s * 0.12, 0.0, s * 0.04),
-                vec3(s * 0.22, s * 0.12, s * 0.22),
-                0xF7F1EA,
-            ));
-        }
-        8 => {
-            parts.push(ball(NECK, at, Vec3::splat(s * 0.10), hex));
-            for i in 0..3 {
-                let a = i as f32 / 3.0 * TAU + 0.5;
-                parts.push(ball(
-                    NECK,
-                    at + vec3(a.cos() * s * 0.06, a.sin() * s * 0.22, a.cos() * s * 0.18),
-                    Vec3::splat(s * 0.14),
-                    hex,
-                ));
-            }
-        }
-        9 => {
-            parts.push(ball(NECK, at, Vec3::splat(s * 0.12), 0xF6E27A));
-            for i in 0..6 {
-                let a = i as f32 / 6.0 * TAU;
-                parts.push(ball(
-                    NECK,
-                    at + vec3(a.cos() * s * 0.05, a.sin() * s * 0.24, a.cos() * s * 0.20),
-                    Vec3::splat(s * 0.11),
-                    hex,
-                ));
-            }
-        }
-        10 => {
-            parts.push(ball(NECK, at, vec3(s * 0.26, s * 0.22, s * 0.28), hex));
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, 0.0, s * 0.10),
-                at + vec3(0.0, 0.0, s * 0.32),
-                s * 0.16,
-                s * 0.04,
-                0xE6C35C,
-            ));
-            parts.push(ball(
-                NECK,
-                at + vec3(0.0, 0.0, -s * 0.04),
-                vec3(s * 0.14, s * 0.12, s * 0.10),
-                0xF7F1EA,
-            ));
-        }
-        n => tag_shape(parts, at, s, n, hex),
+fn bell(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, s * 0.10), vec3(s * 0.22, s * 0.22, s * 0.16), hex));
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, s * 0.04),
+        at + vec3(0.0, 0.0, -s * 0.22),
+        s * 0.16,
+        s * 0.26,
+        hex,
+    ));
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.28), Vec3::splat(s * 0.07), 0xC9A24A));
+}
+
+fn strawberry(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.04), vec3(s * 0.20, s * 0.18, s * 0.24), hex));
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, s * 0.16), vec3(s * 0.14, s * 0.12, s * 0.06), 0x7CB87A));
+    parts.push(ball(NECK, at + vec3(s * 0.08, 0.0, s * 0.22), vec3(s * 0.05, s * 0.04, s * 0.08), 0x7CB87A));
+}
+
+fn carrot(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, s * 0.12),
+        at + vec3(0.0, 0.0, -s * 0.36),
+        s * 0.12,
+        s * 0.04,
+        hex,
+    ));
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, s * 0.20), vec3(s * 0.05, s * 0.05, s * 0.10), 0x7CB87A));
+    parts.push(ball(NECK, at + vec3(s * 0.06, 0.0, s * 0.26), vec3(s * 0.04, s * 0.04, s * 0.08), 0x9ED0A0));
+}
+
+fn yarn(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at, Vec3::splat(s * 0.24), hex));
+    parts.push(ring(NECK, at, s * 0.16, s * 0.045, 0xF7F1EA));
+    parts.push(ring(NECK, at + vec3(0.0, 0.0, s * 0.02), s * 0.09, s * 0.035, 0xE8D2F0));
+}
+
+fn butterfly(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at + vec3(0.0, s * 0.20, 0.0), vec3(s * 0.10, s * 0.20, s * 0.14), hex));
+    parts.push(ball(NECK, at + vec3(0.0, -s * 0.20, 0.0), vec3(s * 0.10, s * 0.20, s * 0.14), hex));
+    parts.push(ball(NECK, at + vec3(0.0, s * 0.16, 0.0), vec3(s * 0.06, s * 0.10, s * 0.07), 0xF7D6E4));
+    parts.push(ball(NECK, at + vec3(0.0, -s * 0.16, 0.0), vec3(s * 0.06, s * 0.10, s * 0.07), 0xF7D6E4));
+    parts.push(ball(NECK, at, Vec3::splat(s * 0.07), 0xF6E27A));
+}
+
+fn bow(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32, knot: u32) {
+    parts.push(cone(NECK, at, at + vec3(0.0, s * 0.28, s * 0.04), s * 0.06, s * 0.14, hex));
+    parts.push(cone(NECK, at, at + vec3(0.0, -s * 0.28, s * 0.04), s * 0.06, s * 0.14, hex));
+    parts.push(cone(NECK, at, at + vec3(0.0, s * 0.12, -s * 0.20), s * 0.05, s * 0.08, hex));
+    parts.push(cone(NECK, at, at + vec3(0.0, -s * 0.12, -s * 0.20), s * 0.05, s * 0.08, hex));
+    parts.push(ball(NECK, at, Vec3::splat(s * 0.08), knot));
+}
+
+fn rainbow(parts: &mut Vec<Part>, at: Vec3, s: f32) {
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, s * 0.12), vec3(s * 0.07, s * 0.28, s * 0.07), 0xF2A0B0));
+    parts.push(ball(NECK, at, vec3(s * 0.07, s * 0.28, s * 0.07), 0xF6E27A));
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.12), vec3(s * 0.07, s * 0.28, s * 0.07), 0xA9D4F5));
+}
+
+fn donut(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ring(NECK, at, s * 0.18, s * 0.09, hex));
+    parts.push(ball(NECK, at + vec3(s * 0.12, s * 0.06, s * 0.04), Vec3::splat(s * 0.045), 0xF7F1EA));
+    parts.push(ball(NECK, at + vec3(-s * 0.08, -s * 0.12, s * 0.02), Vec3::splat(s * 0.04), 0xF2A0B0));
+}
+
+fn cherries(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at + vec3(0.0, s * 0.12, -s * 0.10), Vec3::splat(s * 0.14), hex));
+    parts.push(ball(NECK, at + vec3(0.0, -s * 0.12, -s * 0.10), Vec3::splat(s * 0.14), hex));
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, s * 0.16),
+        at + vec3(0.0, s * 0.12, -s * 0.02),
+        s * 0.03,
+        s * 0.03,
+        0x7CB87A,
+    ));
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, s * 0.16),
+        at + vec3(0.0, -s * 0.12, -s * 0.02),
+        s * 0.03,
+        s * 0.03,
+        0x7CB87A,
+    ));
+}
+
+fn star(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at, Vec3::splat(s * 0.11), hex));
+    for i in 0..5 {
+        let a = i as f32 / 5.0 * TAU - 0.3;
+        parts.push(cone(
+            NECK,
+            at,
+            at + vec3(a.cos() * s * 0.06, a.sin() * s * 0.28, a.cos() * s * 0.22),
+            s * 0.065,
+            s * 0.02,
+            hex,
+        ));
     }
 }
 
-fn tag_shape(parts: &mut Vec<Part>, at: Vec3, s: f32, design: u8, hex: u32) {
-    let ink = 0x5A4638;
-    if design != 14 && design != 21 {
-        parts.push(ball(NECK, at + vec3(-s * 0.02, 0.0, 0.0), Vec3::splat(s * 0.34), ink));
+fn heart(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at + vec3(0.0, s * 0.09, s * 0.04), Vec3::splat(s * 0.12), hex));
+    parts.push(ball(NECK, at + vec3(0.0, -s * 0.09, s * 0.04), Vec3::splat(s * 0.12), hex));
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, s * 0.02),
+        at + vec3(0.0, 0.0, -s * 0.24),
+        s * 0.18,
+        s * 0.03,
+        hex,
+    ));
+}
+
+fn bone(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    let hang = at + vec3(0.0, 0.0, -s * 0.16);
+    parts.push(ball(NECK, hang, vec3(s * 0.10, s * 0.40, s * 0.10), hex));
+    parts.push(ball(NECK, hang + vec3(0.0, s * 0.38, s * 0.10), Vec3::splat(s * 0.15), hex));
+    parts.push(ball(NECK, hang + vec3(0.0, s * 0.38, -s * 0.10), Vec3::splat(s * 0.15), hex));
+    parts.push(ball(NECK, hang + vec3(0.0, -s * 0.38, s * 0.10), Vec3::splat(s * 0.15), hex));
+    parts.push(ball(NECK, hang + vec3(0.0, -s * 0.38, -s * 0.10), Vec3::splat(s * 0.15), hex));
+}
+
+fn fish(parts: &mut Vec<Part>, at: Vec3, s: f32) {
+    let body = 0xE4574A;
+    let hang = at + vec3(0.0, 0.0, -s * 0.18);
+    parts.push(ball(NECK, hang + vec3(0.0, s * 0.04, 0.0), vec3(s * 0.11, s * 0.36, s * 0.18), body));
+    parts.push(ball(
+        NECK,
+        hang + vec3(s * 0.04, s * 0.02, -s * 0.06),
+        vec3(s * 0.05, s * 0.18, s * 0.07),
+        0xF6C27A,
+    ));
+    parts.push(cone(
+        NECK,
+        hang + vec3(0.0, -s * 0.22, 0.0),
+        hang + vec3(0.0, -s * 0.46, s * 0.12),
+        s * 0.11,
+        s * 0.03,
+        body,
+    ));
+    parts.push(cone(
+        NECK,
+        hang + vec3(0.0, -s * 0.22, 0.0),
+        hang + vec3(0.0, -s * 0.46, -s * 0.12),
+        s * 0.11,
+        s * 0.03,
+        body,
+    ));
+    parts.push(ball(NECK, hang + vec3(s * 0.08, s * 0.18, s * 0.04), Vec3::splat(s * 0.04), 0x41335A));
+}
+
+fn cloud(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.04), vec3(s * 0.12, s * 0.24, s * 0.12), hex));
+    parts.push(ball(NECK, at + vec3(0.0, s * 0.14, s * 0.02), Vec3::splat(s * 0.12), hex));
+    parts.push(ball(NECK, at + vec3(0.0, -s * 0.14, 0.0), Vec3::splat(s * 0.11), hex));
+    parts.push(ball(NECK, at + vec3(s * 0.04, 0.0, s * 0.04), Vec3::splat(s * 0.09), 0xF7F1EA));
+}
+
+fn paw(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.10), vec3(s * 0.10, s * 0.16, s * 0.12), hex));
+    parts.push(ball(NECK, at + vec3(0.0, s * 0.12, s * 0.06), Vec3::splat(s * 0.07), hex));
+    parts.push(ball(NECK, at + vec3(0.0, -s * 0.12, s * 0.06), Vec3::splat(s * 0.07), hex));
+    parts.push(ball(NECK, at + vec3(0.0, s * 0.05, s * 0.14), Vec3::splat(s * 0.065), hex));
+    parts.push(ball(NECK, at + vec3(0.0, -s * 0.05, s * 0.14), Vec3::splat(s * 0.065), hex));
+}
+
+fn moon(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32, sleepy: bool) {
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.04), vec3(s * 0.10, s * 0.22, s * 0.22), hex));
+    parts.push(ball(
+        NECK,
+        at + vec3(s * 0.04, s * 0.08, -s * 0.02),
+        vec3(s * 0.08, s * 0.16, s * 0.16),
+        0xF7F1EA,
+    ));
+    if sleepy {
+        parts.push(ball(
+            NECK,
+            at + vec3(s * 0.08, -s * 0.06, -s * 0.02),
+            vec3(s * 0.02, s * 0.06, s * 0.02),
+            0x5A4638,
+        ));
     }
-    match design {
-        11 => {
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.02), vec3(s * 0.22, s * 0.24, s * 0.24), hex));
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, s * 0.16), vec3(s * 0.16, s * 0.18, s * 0.12), hex));
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, 0.0, s * 0.20),
-                at + vec3(0.0, 0.0, s * 0.34),
-                s * 0.04,
-                s * 0.03,
-                0x7CB87A,
-            ));
-            parts.push(ball(
-                NECK,
-                at + vec3(s * 0.08, 0.0, s * 0.26),
-                vec3(s * 0.10, s * 0.04, s * 0.05),
-                0x7CB87A,
-            ));
-        }
-        12 => {
-            parts.push(ball(NECK, at, vec3(s * 0.28, s * 0.16, s * 0.16), hex));
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, s * 0.02), vec3(s * 0.08, s * 0.17, s * 0.17), ink));
-            parts.push(ball(NECK, at + vec3(-s * 0.22, 0.0, 0.0), Vec3::splat(s * 0.10), hex));
-            parts.push(ball(
-                NECK,
-                at + vec3(s * 0.06, s * 0.16, s * 0.10),
-                vec3(s * 0.04, s * 0.14, s * 0.08),
-                0xF7F1EA,
-            ));
-            parts.push(ball(
-                NECK,
-                at + vec3(s * 0.06, -s * 0.16, s * 0.10),
-                vec3(s * 0.04, s * 0.14, s * 0.08),
-                0xF7F1EA,
-            ));
-        }
-        13 => {
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, s * 0.04), vec3(s * 0.20, s * 0.22, s * 0.18), hex));
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, 0.0, -s * 0.02),
-                at + vec3(0.0, 0.0, -s * 0.22),
-                s * 0.16,
-                s * 0.24,
-                hex,
-            ));
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.26), Vec3::splat(s * 0.07), 0xC9A24A));
-            parts.push(ring(NECK, at + vec3(0.0, 0.0, s * 0.20), s * 0.08, s * 0.03, 0xC9A24A));
-        }
-        14 => {
-            let s = s * 0.75;
-            parts.push(ball(NECK, at, vec3(s * 0.22, s * 0.36, s * 0.32), hex));
-            parts.push(ball(NECK, at + vec3(0.0, s * 0.22, 0.0), vec3(s * 0.16, s * 0.20, s * 0.24), hex));
-            parts.push(ball(NECK, at + vec3(0.0, -s * 0.22, 0.0), vec3(s * 0.16, s * 0.20, s * 0.24), hex));
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, 0.0, s * 0.26),
-                at + vec3(0.0, 0.0, s * 0.42),
-                s * 0.05,
-                s * 0.035,
-                0x7A9A4A,
-            ));
-        }
-        15 => {
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.06), Vec3::splat(s * 0.18), hex));
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, 0.0, -s * 0.02),
-                at + vec3(0.0, 0.0, s * 0.28),
-                s * 0.16,
-                s * 0.03,
-                hex,
-            ));
-        }
-        16 => {
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, 0.0, -s * 0.22),
-                at + vec3(0.0, 0.0, s * 0.24),
-                s * 0.22,
-                s * 0.04,
-                hex,
-            ));
-            parts.push(ball(
-                NECK,
-                at + vec3(s * 0.04, 0.0, -s * 0.10),
-                vec3(s * 0.06, s * 0.16, s * 0.08),
-                0xF0A45A,
-            ));
-            parts.push(ball(
-                NECK,
-                at + vec3(s * 0.05, 0.0, s * 0.12),
-                vec3(s * 0.05, s * 0.10, s * 0.06),
-                0xFFF6EA,
-            ));
-        }
-        17 => {
-            parts.push(cone(NECK, at, at + vec3(0.0, s * 0.32, 0.0), s * 0.07, s * 0.18, hex));
-            parts.push(cone(NECK, at, at + vec3(0.0, -s * 0.32, 0.0), s * 0.07, s * 0.18, hex));
-            parts.push(ball(NECK, at, Vec3::splat(s * 0.09), 0xF7F1EA));
-        }
-        18 => {
-            parts.push(ball(NECK, at, vec3(s * 0.12, s * 0.26, s * 0.26), hex));
-            parts.push(ball(
-                NECK,
-                at + vec3(s * 0.06, s * 0.08, 0.0),
-                vec3(s * 0.10, s * 0.18, s * 0.18),
-                0xF7F1EA,
-            ));
-            parts.push(ball(NECK, at + vec3(s * 0.10, -s * 0.06, s * 0.04), Vec3::splat(s * 0.035), ink));
-        }
-        19 => {
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, s * 0.06), vec3(s * 0.16, s * 0.14, s * 0.16), hex));
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.10), vec3(s * 0.14, s * 0.12, s * 0.16), hex));
-            parts.push(ball(
-                NECK,
-                at + vec3(s * 0.06, 0.0, 0.0),
-                vec3(s * 0.08, s * 0.08, s * 0.10),
-                0x8FCB8A,
-            ));
-        }
-        20 => {
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, 0.0, -s * 0.18),
-                at + vec3(0.0, 0.0, s * 0.02),
-                s * 0.16,
-                s * 0.20,
-                0xE8C98A,
-            ));
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, s * 0.10), vec3(s * 0.20, s * 0.20, s * 0.12), hex));
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, s * 0.22), Vec3::splat(s * 0.06), 0xE4576A));
-        }
-        21 => {
-            let s = s * 0.75;
-            parts.push(ball(NECK, at, vec3(s * 0.16, s * 0.36, s * 0.36), hex));
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, 0.0, s * 0.12),
-                at + vec3(0.0, 0.0, s * 0.46),
-                s * 0.26,
-                s * 0.04,
-                hex,
-            ));
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, 0.0, -s * 0.12),
-                at + vec3(0.0, 0.0, -s * 0.46),
-                s * 0.26,
-                s * 0.04,
-                hex,
-            ));
-            parts.push(ball(NECK, at + vec3(s * 0.12, 0.0, s * 0.06), Vec3::splat(s * 0.08), 0xF7FBFE));
-        }
-        22 => {
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.06), vec3(s * 0.18, s * 0.16, s * 0.20), hex));
-            parts.push(ball(
-                NECK,
-                at + vec3(0.0, 0.0, s * 0.12),
-                vec3(s * 0.20, s * 0.20, s * 0.10),
-                0x8E6A4A,
-            ));
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, 0.0, s * 0.18),
-                at + vec3(0.0, 0.0, s * 0.30),
-                s * 0.04,
-                s * 0.03,
-                0x8E6A4A,
-            ));
-        }
-        23 => {
-            parts.push(ring(NECK, at + vec3(0.0, 0.0, s * 0.08), s * 0.16, s * 0.04, hex));
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, 0.0, -s * 0.06),
-                at + vec3(0.0, 0.0, -s * 0.28),
-                s * 0.035,
-                s * 0.03,
-                0xC4A574,
-            ));
-            parts.push(ball(NECK, at + vec3(s * 0.10, 0.0, s * 0.22), Vec3::splat(s * 0.08), 0xF7F1EA));
-        }
-        24 => {
-            parts.push(ball(NECK, at, Vec3::splat(s * 0.22), hex));
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, s * 0.12, s * 0.08),
-                at + vec3(0.0, s * 0.20, s * 0.30),
-                s * 0.10,
-                s * 0.03,
-                hex,
-            ));
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, -s * 0.12, s * 0.08),
-                at + vec3(0.0, -s * 0.20, s * 0.30),
-                s * 0.10,
-                s * 0.03,
-                hex,
-            ));
-            parts.push(ball(NECK, at + vec3(s * 0.16, s * 0.07, s * 0.02), Vec3::splat(s * 0.04), ink));
-            parts.push(ball(NECK, at + vec3(s * 0.16, -s * 0.07, s * 0.02), Vec3::splat(s * 0.04), ink));
-            parts.push(ball(NECK, at + vec3(s * 0.18, 0.0, -s * 0.04), Vec3::splat(s * 0.035), 0xE4576A));
-        }
-        _ => {
-            parts.push(ball(NECK, at + vec3(0.0, 0.0, s * 0.06), vec3(s * 0.22, s * 0.20, s * 0.16), hex));
-            parts.push(cone(
-                NECK,
-                at + vec3(0.0, 0.0, -s * 0.02),
-                at + vec3(0.0, 0.0, -s * 0.28),
-                s * 0.22,
-                s * 0.04,
-                hex,
-            ));
-            parts.push(ball(NECK, at + vec3(s * 0.08, 0.0, s * 0.04), Vec3::splat(s * 0.06), 0xF7F1EA));
-        }
+}
+
+fn clover(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.04), Vec3::splat(s * 0.07), hex));
+    for i in 0..3 {
+        let a = i as f32 / 3.0 * TAU + 0.5;
+        parts.push(ball(
+            NECK,
+            at + vec3(0.0, a.sin() * s * 0.16, -s * 0.04 + a.cos() * s * 0.14),
+            Vec3::splat(s * 0.10),
+            hex,
+        ));
     }
+}
+
+fn daisy(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.04), Vec3::splat(s * 0.08), 0xF6E27A));
+    for i in 0..6 {
+        let a = i as f32 / 6.0 * TAU;
+        parts.push(ball(
+            NECK,
+            at + vec3(0.0, a.sin() * s * 0.16, -s * 0.04 + a.cos() * s * 0.14),
+            Vec3::splat(s * 0.08),
+            hex,
+        ));
+    }
+}
+
+fn crest(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.02), vec3(s * 0.08, s * 0.18, s * 0.20), hex));
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, -s * 0.08),
+        at + vec3(0.0, 0.0, -s * 0.28),
+        s * 0.16,
+        s * 0.03,
+        hex,
+    ));
+    parts.push(ball(NECK, at + vec3(s * 0.05, 0.0, s * 0.02), vec3(s * 0.03, s * 0.10, s * 0.08), 0x8E0E1E));
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, s * 0.12),
+        at + vec3(0.0, 0.0, s * 0.26),
+        s * 0.10,
+        s * 0.03,
+        0xE6C35C,
+    ));
+}
+
+fn apple(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at + vec3(0.0, -s * 0.04, -s * 0.10), vec3(s * 0.12, s * 0.16, s * 0.16), hex));
+    parts.push(ball(NECK, at + vec3(0.0, s * 0.06, -s * 0.08), vec3(s * 0.11, s * 0.14, s * 0.15), hex));
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, s * 0.04),
+        at + vec3(0.0, 0.0, s * 0.18),
+        s * 0.03,
+        s * 0.02,
+        0x6B8F3A,
+    ));
+    parts.push(ball(
+        NECK,
+        at + vec3(s * 0.02, s * 0.12, s * 0.12),
+        vec3(s * 0.03, s * 0.10, s * 0.05),
+        0x7CB87A,
+    ));
+}
+
+fn bee(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    let hang = at + vec3(0.0, 0.0, -s * 0.10);
+    parts.push(ball(NECK, hang, vec3(s * 0.10, s * 0.24, s * 0.13), hex));
+    parts.push(ball(NECK, hang, vec3(s * 0.11, s * 0.05, s * 0.14), 0x3D322C));
+    parts.push(ball(NECK, hang + vec3(0.0, s * 0.10, 0.0), vec3(s * 0.11, s * 0.04, s * 0.14), 0x3D322C));
+    parts.push(ball(NECK, hang + vec3(0.0, -s * 0.20, s * 0.02), Vec3::splat(s * 0.09), hex));
+    parts.push(ball(
+        NECK,
+        hang + vec3(s * 0.02, s * 0.08, s * 0.12),
+        vec3(s * 0.03, s * 0.14, s * 0.08),
+        0xF7FBFE,
+    ));
+    parts.push(ball(
+        NECK,
+        hang + vec3(s * 0.02, -s * 0.06, s * 0.12),
+        vec3(s * 0.03, s * 0.14, s * 0.08),
+        0xF7FBFE,
+    ));
+}
+
+fn pumpkin(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.06), vec3(s * 0.12, s * 0.16, s * 0.16), hex));
+    parts.push(ball(NECK, at + vec3(0.0, s * 0.12, -s * 0.06), vec3(s * 0.10, s * 0.10, s * 0.14), hex));
+    parts.push(ball(NECK, at + vec3(0.0, -s * 0.12, -s * 0.06), vec3(s * 0.10, s * 0.10, s * 0.14), hex));
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, s * 0.08),
+        at + vec3(0.0, 0.0, s * 0.20),
+        s * 0.035,
+        s * 0.025,
+        0x7A9A4A,
+    ));
+}
+
+fn drop(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.10), Vec3::splat(s * 0.14), hex));
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, -s * 0.04),
+        at + vec3(0.0, 0.0, s * 0.20),
+        s * 0.12,
+        s * 0.025,
+        hex,
+    ));
+}
+
+fn corn(parts: &mut Vec<Part>, at: Vec3, s: f32) {
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, -s * 0.28),
+        at + vec3(0.0, 0.0, -s * 0.08),
+        s * 0.16,
+        s * 0.12,
+        0xFFF6EA,
+    ));
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, -s * 0.08),
+        at + vec3(0.0, 0.0, s * 0.06),
+        s * 0.12,
+        s * 0.08,
+        0xF0A45A,
+    ));
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, s * 0.06),
+        at + vec3(0.0, 0.0, s * 0.20),
+        s * 0.08,
+        s * 0.03,
+        0xF6E27A,
+    ));
+}
+
+fn bean(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(oval(
+        at + vec3(0.0, 0.0, -s * 0.06),
+        vec3(s * 0.10, s * 0.12, s * 0.22),
+        Quat::from_rotation_x(0.6),
+        hex,
+    ));
+    parts.push(ball(
+        NECK,
+        at + vec3(s * 0.04, s * 0.04, s * 0.02),
+        vec3(s * 0.04, s * 0.06, s * 0.08),
+        0x8FCB8A,
+    ));
+}
+
+fn cupcake(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, -s * 0.20),
+        at + vec3(0.0, 0.0, -s * 0.02),
+        s * 0.12,
+        s * 0.16,
+        0xE8C98A,
+    ));
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, s * 0.06), vec3(s * 0.10, s * 0.16, s * 0.10), hex));
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, s * 0.16), Vec3::splat(s * 0.05), 0xE4576A));
+}
+
+fn gem(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, s * 0.16),
+        at + vec3(0.0, 0.0, -s * 0.02),
+        s * 0.04,
+        s * 0.16,
+        hex,
+    ));
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, -s * 0.02),
+        at + vec3(0.0, 0.0, -s * 0.24),
+        s * 0.16,
+        s * 0.03,
+        hex,
+    ));
+    parts.push(ball(NECK, at + vec3(s * 0.06, 0.0, s * 0.02), Vec3::splat(s * 0.04), 0xF7FBFE));
+}
+
+fn acorn(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.14), vec3(s * 0.11, s * 0.15, s * 0.16), hex));
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, s * 0.02), vec3(s * 0.12, s * 0.18, s * 0.09), 0x8E6A4A));
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, s * 0.08),
+        at + vec3(0.0, 0.0, s * 0.20),
+        s * 0.035,
+        s * 0.02,
+        0x6E5238,
+    ));
+}
+
+fn wand(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, 0.0, s * 0.08),
+        at + vec3(0.0, 0.0, -s * 0.32),
+        s * 0.03,
+        s * 0.03,
+        0xC4A574,
+    ));
+    parts.push(ring(NECK, at + vec3(0.0, 0.0, s * 0.16), s * 0.14, s * 0.035, hex));
+    parts.push(ball(NECK, at + vec3(s * 0.10, s * 0.08, s * 0.28), Vec3::splat(s * 0.07), 0xD7F1FF));
+}
+
+fn kitty(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.08), Vec3::splat(s * 0.18), hex));
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, s * 0.08, s * 0.02),
+        at + vec3(0.0, s * 0.16, s * 0.24),
+        s * 0.08,
+        s * 0.02,
+        hex,
+    ));
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, -s * 0.08, s * 0.02),
+        at + vec3(0.0, -s * 0.16, s * 0.24),
+        s * 0.08,
+        s * 0.02,
+        hex,
+    ));
+    parts.push(ball(NECK, at + vec3(s * 0.14, s * 0.06, -s * 0.04), Vec3::splat(s * 0.035), 0x41335A));
+    parts.push(ball(NECK, at + vec3(s * 0.14, -s * 0.06, -s * 0.04), Vec3::splat(s * 0.035), 0x41335A));
+    parts.push(ball(NECK, at + vec3(s * 0.15, 0.0, -s * 0.10), Vec3::splat(s * 0.03), 0xE4576A));
+}
+
+fn cap(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, s * 0.02), vec3(s * 0.10, s * 0.18, s * 0.12), hex));
+    parts.push(ball(NECK, at + vec3(s * 0.06, 0.0, -s * 0.04), vec3(s * 0.08, s * 0.16, s * 0.05), hex));
+    parts.push(ball(NECK, at + vec3(s * 0.08, 0.0, s * 0.04), Vec3::splat(s * 0.04), 0xF7F1EA));
 }

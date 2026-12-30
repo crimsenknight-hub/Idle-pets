@@ -30,7 +30,7 @@ struct Flag {
 }
 
 fn slots() -> [(Slot, u8); 4] {
-    [(Slot::Collar, 10), (Slot::Charm, 10), (Slot::Tag, 10), (Slot::Hat, 40)]
+    [(Slot::Collar, 10), (Slot::CharmLeft, 10), (Slot::CharmRight, 10), (Slot::Hat, 40)]
 }
 
 fn outfit_of(slot: Slot, design: u8) -> Outfit {
@@ -431,8 +431,8 @@ fn sheet_group(dir: &str, name: &str, species: &[Species]) {
     let picks = [
         Outfit::NONE,
         Outfit { collar: 1, ..Outfit::NONE },
-        Outfit { charm: 1, ..Outfit::NONE },
-        Outfit { tag: 1, ..Outfit::NONE },
+        Outfit { charm_left: 1, ..Outfit::NONE },
+        Outfit { charm_right: 12, ..Outfit::NONE },
         Outfit { hat: 2, ..Outfit::NONE },
     ];
     for (row, &who) in species.iter().enumerate() {
@@ -487,8 +487,8 @@ fn run_sheets(dir: &str) {
     for (row, who) in collar_who.into_iter().enumerate() {
         for (col, outfit) in [
             Outfit { collar: 1, ..Outfit::NONE },
-            Outfit { charm: 2, ..Outfit::NONE },
-            Outfit { tag: 3, ..Outfit::NONE },
+            Outfit { charm_left: 2, ..Outfit::NONE },
+            Outfit { charm_right: 14, ..Outfit::NONE },
             Outfit { hat: 16, ..Outfit::NONE },
             Outfit { hat: 5, ..Outfit::NONE },
         ]
@@ -518,8 +518,8 @@ fn dump_worst(dir: &str, report: &str) {
         let Some(species) = Species::from_id(id) else { continue };
         let slot = match slot {
             "collar" => Slot::Collar,
-            "charm" => Slot::Charm,
-            "tag" => Slot::Tag,
+            "charm" | "charm-left" => Slot::CharmLeft,
+            "charm-right" | "tag" => Slot::CharmRight,
             "hat" => Slot::Hat,
             _ => continue,
         };
@@ -576,11 +576,11 @@ fn closeups(dir: &str) {
             ],
             &[
                 Outfit::NONE,
-                Outfit { charm: 3, ..Outfit::NONE },
-                Outfit { charm: 10, ..Outfit::NONE },
-                Outfit { tag: 3, ..Outfit::NONE },
-                Outfit { tag: 4, ..Outfit::NONE },
-                Outfit { collar: 1, charm: 1, tag: 1, ..Outfit::NONE },
+                Outfit { charm_left: 3, ..Outfit::NONE },
+                Outfit { charm_left: 10, ..Outfit::NONE },
+                Outfit { charm_right: 14, ..Outfit::NONE },
+                Outfit { charm_right: 15, ..Outfit::NONE },
+                Outfit { collar: 1, charm_left: 1, charm_right: 12, ..Outfit::NONE },
             ],
         ),
     ];

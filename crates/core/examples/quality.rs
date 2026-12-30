@@ -36,9 +36,14 @@ fn tags() {
     let width = cols * side;
     let height = 5 * side;
     let mut sheet = vec![255u8; width * height * 4];
-    for tag in 1u8..=25 {
-        let tile = portrait(Species::MaineCoon, Outfit { tag, collar: 1, ..Outfit::NONE }, side, -PI * 0.5);
-        let i = tag as usize - 1;
+    for charm in 12u8..=36 {
+        let tile = portrait(
+            Species::MaineCoon,
+            Outfit { charm_right: charm, collar: 1, ..Outfit::NONE },
+            side,
+            -PI * 0.5,
+        );
+        let i = charm as usize - 12;
         blit(&mut sheet, width, &tile, side, i % cols, i / cols);
     }
     write_rgba("/tmp/acc-tags-worn.pam", width, height, &sheet);
@@ -65,16 +70,16 @@ fn accessories() {
     let cols = 8usize;
     hat_sheet(1, 21, "/tmp/acc-hats-a.pam");
     hat_sheet(22, 41, "/tmp/acc-hats-b.pam");
-    let charms = 11usize;
+    let charms = 36usize;
     let extras = 11usize;
     let rows = (charms * 2).div_ceil(cols) + (extras * 2).div_ceil(cols);
     let width = cols * side;
     let height = rows * side;
     let mut sheet = vec![255u8; width * height * 4];
     let mut i = 0usize;
-    for charm in 1u8..=11 {
+    for charm in 1u8..=36 {
         for yaw in [-PI * 0.5, 0.0] {
-            let tile = portrait(Species::MaineCoon, Outfit { charm, ..Outfit::NONE }, side, yaw);
+            let tile = portrait(Species::MaineCoon, Outfit { charm_left: charm, ..Outfit::NONE }, side, yaw);
             blit(&mut sheet, width, &tile, side, i % cols, i / cols);
             i += 1;
         }
@@ -124,8 +129,8 @@ fn closeups() {
         Outfit { extra: 5, ..Outfit::NONE },
         Outfit { extra: 11, ..Outfit::NONE },
         Outfit { extra: 9, ..Outfit::NONE },
-        Outfit { tag: 14, ..Outfit::NONE },
-        Outfit { tag: 21, ..Outfit::NONE },
+        Outfit { charm_right: 25, ..Outfit::NONE },
+        Outfit { charm_right: 32, ..Outfit::NONE },
     ];
     let cols = 4usize;
     let width = cols * side;
@@ -148,7 +153,7 @@ fn spots() {
     let outfits = [
         Outfit { hat: 12, ..Outfit::NONE },
         Outfit { hat: 6, ..Outfit::NONE },
-        Outfit { charm: 1, collar: 13, ..Outfit::NONE },
+        Outfit { charm_left: 1, collar: 13, ..Outfit::NONE },
         Outfit { extra: 6, ..Outfit::NONE },
         Outfit { extra: 1, ..Outfit::NONE },
     ];

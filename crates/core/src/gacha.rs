@@ -65,13 +65,25 @@ pub struct Item {
 impl Item {
     pub fn parse(text: &str) -> Option<Item> {
         let (slot, design) = text.split_once('.')?;
-        let slot = Slot::ALL.into_iter().find(|s| s.id() == slot)?;
-        let design = design.parse().ok().filter(|d| (1..=slot.most()).contains(d))?;
-        Some(Item { slot, design })
+        let design: u8 = design.parse().ok()?;
+        if slot == "tag" {
+            if design == 0 {
+                return None;
+            }
+            let design = design.checked_add(crate::wardrobe::OLD_CHARMS)?;
+            return (1..=Slot::CharmLeft.most())
+                .contains(&design)
+                .then_some(Item { slot: Slot::CharmLeft, design });
+        }
+        let slot = match slot {
+            "charm" | "charm-left" | "charm-right" => Slot::CharmLeft,
+            other => Slot::ALL.into_iter().find(|s| s.id() == other)?,
+        };
+        (1..=slot.most()).contains(&design).then_some(Item { slot, design })
     }
 
     pub fn code(self) -> String {
-        format!("{}.{}", self.slot.id(), self.design)
+        format!("{}.{}", self.slot.item_id(), self.design)
     }
 
     pub fn rarity(self) -> Rarity {
@@ -118,7 +130,7 @@ pub struct Pull {
 
 pub fn catalog() -> Vec<Item> {
     let mut items = Vec::new();
-    for slot in Slot::ALL {
+    for slot in Slot::ITEMS {
         for design in 1..=slot.most() {
             items.push(Item { slot, design });
         }
@@ -143,11 +155,15 @@ pub fn rarity(slot: Slot, design: u8) -> Rarity {
             _ => Rarity::Common,
         };
     }
-    if slot == Slot::Tag && design > 10 {
+    if matches!(slot, Slot::CharmLeft | Slot::CharmRight) && design > 10 {
         return match design {
-            25 => Rarity::Legendary,
-            18 | 22 => Rarity::Epic,
-            12 | 15 | 20 => Rarity::Rare,
+            11 => Rarity::Rare,
+            21 => Rarity::Legendary,
+            20 => Rarity::Epic,
+            18 | 19 => Rarity::Rare,
+            36 => Rarity::Legendary,
+            29 | 33 => Rarity::Epic,
+            23 | 26 | 31 => Rarity::Rare,
             _ => Rarity::Common,
         };
     }
@@ -159,14 +175,14 @@ pub fn rarity(slot: Slot, design: u8) -> Rarity {
             _ => Rarity::Common,
         };
     }
-    if matches!(slot, Slot::Charm | Slot::Extra) && design > 10 {
+    if slot == Slot::Extra && design > 10 {
         return Rarity::Rare;
     }
     if slot == Slot::Hat && design > 40 {
         return Rarity::Epic;
     }
     let most = match slot {
-        Slot::Collar | Slot::Charm | Slot::Tag | Slot::Extra => 10,
+        Slot::Collar | Slot::CharmLeft | Slot::CharmRight | Slot::Extra => 10,
         Slot::Hat => 40,
         Slot::Clothes => 20,
         _ => slot.most().max(1) as u16,
@@ -186,7 +202,15 @@ pub fn rarity(slot: Slot, design: u8) -> Rarity {
     }
 }
 
+fn canon(item: Item) -> Item {
+    match item.slot {
+        Slot::CharmRight => Item { slot: Slot::CharmLeft, design: item.design },
+        _ => item,
+    }
+}
+
 pub fn starter_ok(item: Item) -> bool {
+    let item = canon(item);
     item.design > 0 && item.design <= item.slot.most() && item.rarity() != Rarity::Legendary
 }
 
@@ -215,10 +239,15 @@ pub fn refund_for(dupes: usize) -> u32 {
 
 impl Hoard {
     pub fn owns(&self, pet: &str, item: Item) -> bool {
+        let item = canon(item);
         self.owned.iter().find(|(who, _)| who == pet).is_some_and(|(_, bag)| bag.contains(&item))
     }
 
     pub fn unlocked(&self, gacha: bool, pet: &str, slot: Slot, design: u8) -> bool {
+        let slot = match slot {
+            Slot::CharmRight => Slot::CharmLeft,
+            other => other,
+        };
         design == 0 || !gacha || self.owns(pet, Item { slot, design })
     }
 
@@ -235,6 +264,7 @@ impl Hoard {
     }
 
     pub fn grant(&mut self, pet: &str, item: Item) -> bool {
+        let item = canon(item);
         if item.design == 0 || item.design > item.slot.most() || self.owns(pet, item) {
             return false;
         }
@@ -259,7 +289,7 @@ impl Hoard {
         if self.starter(pet).is_none() {
             let worn = Slot::ALL.into_iter().find_map(|slot| {
                 let design = outfit.get(slot);
-                let item = Item { slot, design };
+                let item = canon(Item { slot, design });
                 (design > 0 && starter_ok(item)).then_some(item)
             });
             if let Some(item) = worn {
@@ -609,17 +639,20 @@ mod tests {
         assert_eq!(super::rarity(Slot::Collar, 20), Rarity::Legendary);
         assert_eq!(Slot::Collar.most(), 21);
         assert_eq!(super::rarity(Slot::Collar, 21), Rarity::Legendary);
-        assert_eq!(super::rarity(Slot::Tag, 1), Rarity::Common);
+        assert_eq!(super::rarity(Slot::CharmLeft, 12), Rarity::Common);
+        assert_eq!(super::rarity(Slot::CharmRight, 36), Rarity::Legendary);
         assert_eq!(super::rarity(Slot::Border, 15), Rarity::Legendary);
     }
 
     #[test]
     fn catalog_follows_the_wardrobe_slots() {
         let items = catalog();
-        let expect: usize = Slot::ALL.into_iter().map(|slot| slot.most() as usize).sum();
+        let expect: usize = Slot::ITEMS.into_iter().map(|slot| slot.most() as usize).sum();
         assert_eq!(items.len(), expect);
         assert!(items.iter().all(|item| item.design >= 1 && item.design <= item.slot.most()));
-        assert!(Slot::ALL.into_iter().all(|slot| items.iter().any(|item| item.slot == slot)));
+        assert!(Slot::ITEMS.into_iter().all(|slot| items.iter().any(|item| item.slot == slot)));
+        assert_eq!(items.iter().filter(|item| item.slot == Slot::CharmLeft).count(), 36);
+        assert!(!items.iter().any(|item| item.slot == Slot::CharmRight));
         assert_eq!(rarity(Slot::Clothes, 1), Rarity::Common);
         assert_eq!(rarity(Slot::Clothes, 11), Rarity::Rare);
         assert_eq!(rarity(Slot::Clothes, 17), Rarity::Epic);
@@ -903,8 +936,8 @@ mod tests {
     #[test]
     fn catalog_indices_and_rarities_stay_stable_after_the_wardrobe_grew() {
         assert_eq!(Slot::Collar.most(), 21);
-        assert_eq!(Slot::Charm.most(), 11);
-        assert_eq!(Slot::Tag.most(), 25);
+        assert_eq!(Slot::CharmLeft.most(), 36);
+        assert_eq!(Slot::CharmRight.most(), 36);
         assert_eq!(Slot::Hat.most(), 41);
         assert_eq!(Slot::Clothes.most(), 70);
         assert_eq!(Slot::Extra.most(), 11);
@@ -919,5 +952,10 @@ mod tests {
         let outfit = Outfit::parse("21.11.25.41.70.11.15");
         assert_eq!(outfit.code(), "21.11.25.41.70.11.15");
         assert_eq!(Outfit::parse("99.99.99.99.99.99.99").collar, 21);
+        assert_eq!(Item::parse("tag.3"), Some(Item { slot: Slot::CharmLeft, design: 14 }));
+        assert_eq!(Item::parse("charm-right.4"), Some(Item { slot: Slot::CharmLeft, design: 4 }));
+        assert!(Item::parse("tag.nope").is_none());
+        assert!(Item::parse("charm.99").is_none());
+        assert!(Hoard::parse_owned("tag.1,??? ,charm.2,tag.bad").len() == 2);
     }
 }

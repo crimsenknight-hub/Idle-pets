@@ -70,8 +70,7 @@ fn main() {
     for species in [Species::MaineCoon, Species::Wolf] {
         let id = species.id();
         sheet(&format!("{dir}/{id}-collars.pam"), species, &designs(Slot::Collar), Accessory::None);
-        sheet(&format!("{dir}/{id}-charms.pam"), species, &designs(Slot::Charm), Accessory::None);
-        sheet(&format!("{dir}/{id}-tags.pam"), species, &designs(Slot::Tag), Accessory::None);
+        sheet(&format!("{dir}/{id}-charms.pam"), species, &designs(Slot::CharmLeft), Accessory::None);
         sheet(&format!("{dir}/{id}-hats.pam"), species, &designs(Slot::Hat), Accessory::None);
         sheet(&format!("{dir}/{id}-clothes.pam"), species, &designs(Slot::Clothes), Accessory::None);
         sheet(&format!("{dir}/{id}-extras.pam"), species, &designs(Slot::Extra), Accessory::None);
@@ -90,34 +89,90 @@ fn main() {
         sheet(
             &format!("{dir}/{id}-stacked.pam"),
             species,
-            &[Outfit { collar: 1, charm: 1, tag: 1, hat: 2, clothes: 4, extra: 6, ..Outfit::NONE }],
+            &[Outfit {
+                collar: 1,
+                charm_left: 1,
+                charm_right: 12,
+                hat: 2,
+                clothes: 4,
+                extra: 6,
+                ..Outfit::NONE
+            }],
             Accessory::Scarf,
         );
     }
     let mixed = [
         (
             Species::MaineCoon,
-            Outfit { collar: 1, clothes: 1, hat: 11, charm: 2, tag: 1, extra: 1, ..Outfit::NONE },
+            Outfit {
+                collar: 1,
+                clothes: 1,
+                hat: 11,
+                charm_left: 2,
+                charm_right: 12,
+                extra: 1,
+                ..Outfit::NONE
+            },
         ),
         (
             Species::Wolf,
-            Outfit { collar: 4, clothes: 4, hat: 14, charm: 5, tag: 4, extra: 2, ..Outfit::NONE },
+            Outfit {
+                collar: 4,
+                clothes: 4,
+                hat: 14,
+                charm_left: 5,
+                charm_right: 15,
+                extra: 2,
+                ..Outfit::NONE
+            },
         ),
         (
             Species::Bunny,
-            Outfit { collar: 5, clothes: 6, hat: 12, charm: 9, tag: 9, extra: 6, ..Outfit::NONE },
+            Outfit {
+                collar: 5,
+                clothes: 6,
+                hat: 12,
+                charm_left: 9,
+                charm_right: 20,
+                extra: 6,
+                ..Outfit::NONE
+            },
         ),
         (
             Species::Penguin,
-            Outfit { collar: 2, clothes: 5, hat: 8, charm: 1, tag: 3, extra: 8, ..Outfit::NONE },
+            Outfit {
+                collar: 2,
+                clothes: 5,
+                hat: 8,
+                charm_left: 1,
+                charm_right: 14,
+                extra: 8,
+                ..Outfit::NONE
+            },
         ),
         (
             Species::Horse,
-            Outfit { collar: 10, clothes: 9, hat: 17, charm: 7, tag: 7, extra: 5, ..Outfit::NONE },
+            Outfit {
+                collar: 10,
+                clothes: 9,
+                hat: 17,
+                charm_left: 7,
+                charm_right: 18,
+                extra: 5,
+                ..Outfit::NONE
+            },
         ),
         (
             Species::Kitten,
-            Outfit { collar: 3, clothes: 3, hat: 20, charm: 8, tag: 5, extra: 10, ..Outfit::NONE },
+            Outfit {
+                collar: 3,
+                clothes: 3,
+                hat: 20,
+                charm_left: 8,
+                charm_right: 16,
+                extra: 10,
+                ..Outfit::NONE
+            },
         ),
     ];
     let side = 200usize;

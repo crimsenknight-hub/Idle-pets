@@ -499,7 +499,8 @@ fn offer_wardrobe(page: &Shared) {
                 button.set_text_content(Some(name));
             }
             if design > 0 {
-                let item = Item { slot, design };
+                let item =
+                    Item { slot: if slot == Slot::CharmRight { Slot::CharmLeft } else { slot }, design };
                 let _ = button.set_attribute("data-rarity", item.rarity().id());
             }
             let page = page.clone();
@@ -561,7 +562,7 @@ fn locked(page: &Shared, slot: Slot, design: u8) -> bool {
             return false;
         }
         let owned = p.app.get("owned");
-        !owned.split(',').any(|code| code == format!("{}.{}", slot.id(), design))
+        !owned.split(',').any(|code| code == format!("{}.{}", slot.item_id(), design))
     })
     .unwrap_or(false)
 }
@@ -895,7 +896,11 @@ fn draw(page: &Shared) {
             press(&b, p.outfit.get(slot) == design);
             let locked = design > 0
                 && p.app.is_on("gacha")
-                && !p.app.get("owned").split(',').any(|code| code == format!("{}.{}", slot.id(), design));
+                && !p
+                    .app
+                    .get("owned")
+                    .split(',')
+                    .any(|code| code == format!("{}.{}", slot.item_id(), design));
             let _ = b.toggle_attribute_with_force("disabled", locked);
             if locked {
                 b.set_attribute("title", "Locked").ok();

@@ -60,6 +60,7 @@ pub struct Settings {
     pub name_edge: u32,
     pub bowl_skin: u8,
     pub bowl_colour: u32,
+    pub wardrobe: u8,
 }
 
 impl Default for Settings {
@@ -109,6 +110,7 @@ impl Default for Settings {
             name_edge: 0,
             bowl_skin: 0,
             bowl_colour: 0,
+            wardrobe: 2,
         }
     }
 }
@@ -215,11 +217,16 @@ impl Settings {
     }
 
     pub fn parse(text: &str) -> Settings {
-        Settings::default().with(text)
+        Settings { wardrobe: 0, ..Settings::default() }.with(text)
     }
 
     pub fn with(&self, text: &str) -> Settings {
         let mut s = self.clone();
+        let migrate = self.wardrobe < 2
+            && !text.lines().any(|line| {
+                let line = line.trim();
+                line.starts_with("wardrobe") && line.split('=').nth(1).is_some_and(|v| v.trim() == "2")
+            });
         for (key, raw) in pairs(text) {
             let decoded = pitterpat_core::link::plain(text, raw);
             let value = decoded.as_ref();
@@ -249,7 +256,10 @@ impl Settings {
                 "food_fill" => s.food_fill = number(0.0, 1.0, s.food_fill),
                 "water_fill" => s.water_fill = number(0.0, 1.0, s.water_fill),
                 "needs" => s.needs = Needs::parse(&value.replace(';', "\n")),
-                "outfit" => s.outfit = Outfit::parse(value),
+                "outfit" => {
+                    s.outfit = if migrate { Outfit::parse_legacy(value) } else { Outfit::parse(value) }
+                }
+                "wardrobe" => s.wardrobe = value.parse().unwrap_or(s.wardrobe),
                 "play" => s.play = number(0.0, 1.0e9, s.play),
                 "unlock_minutes" => s.unlock_minutes = number(1.0, 180.0, s.unlock_minutes),
                 "name" => s.name = clean_name(value),
@@ -293,7 +303,7 @@ impl Settings {
                 key if s.hoard.read_line(key, value) => {}
                 key if key.starts_with("outfit.") => {
                     let id = key.trim_start_matches("outfit.").to_string();
-                    let outfit = Outfit::parse(value);
+                    let outfit = if migrate { Outfit::parse_legacy(value) } else { Outfit::parse(value) };
                     if let Some(slot) = s.outfits.iter_mut().find(|(who, _)| who == &id) {
                         slot.1 = outfit;
                     } else {
@@ -312,6 +322,7 @@ impl Settings {
                 _ => {}
             }
         }
+        s.wardrobe = 2;
         s
     }
 
@@ -358,7 +369,8 @@ impl Settings {
              name_back = {}\n\
              name_edge = {}\n\
              bowl_skin = {}\n\
-             bowl_colour = {}\n",
+             bowl_colour = {}\n\
+             wardrobe = {}\n",
             self.look.code(),
             self.cursor.map_or("off".into(), |c| c.code()),
             self.speed,
@@ -404,7 +416,8 @@ impl Settings {
             pitterpat_core::yard::name_colour_text(self.name_back),
             pitterpat_core::yard::name_colour_text(self.name_edge),
             self.bowl_skin,
-            show_colour(self.bowl_colour)
+            show_colour(self.bowl_colour),
+            self.wardrobe
         );
         text.push_str(&self.hoard.write_lines());
         for (id, outfit) in &self.outfits {
@@ -517,9 +530,10 @@ mod tests {
         let s = Settings::parse("play = 12\nunlock_minutes = 25\noutfit = 1.2.3.4.5\n");
         assert_eq!(s.play, 12.0);
         assert_eq!(s.unlock_minutes, 25.0);
-        assert_eq!(s.outfit.code(), "1.2.3.4.5.0.0");
+        assert_eq!(s.outfit.code(), "1.2.14.4.5.0.0");
         assert!(s.gacha);
         assert_eq!(Settings::parse(&s.render()).outfit, s.outfit);
+        assert_eq!(s.wardrobe, 2);
         assert_eq!(s.bowl_skin, 0);
         assert_eq!(s.bowl_colour, 0);
     }
@@ -804,5 +818,29 @@ mod tests {
         assert_eq!(bad.food, None);
         assert_eq!(bad.water, None);
         assert_eq!(bad.toy_box_at, None);
+    }
+
+    #[test]
+    fn old_tags_become_charms_and_bad_lines_stay_quiet() {
+        let s = Settings::parse(
+            "outfit = 1.2.5.0.0.0.0\noutfit.wolf = 0.0.3.0.0.0.0\nowned.mainecoon = charm.2,tag.5,tag.nope,???\nstarter.mainecoon = tag.5\n",
+        );
+        assert_eq!(s.outfit.charm_left, 2);
+        assert_eq!(s.outfit.charm_right, 16);
+        assert_eq!(s.outfits.iter().find(|(id, _)| id == "wolf").map(|(_, o)| o.charm_right), Some(14));
+        assert!(
+            s.hoard.owns("mainecoon", Item { slot: pitterpat_core::wardrobe::Slot::CharmLeft, design: 2 })
+        );
+        assert!(
+            s.hoard.owns("mainecoon", Item { slot: pitterpat_core::wardrobe::Slot::CharmLeft, design: 16 })
+        );
+        assert_eq!(s.hoard.starter("mainecoon").map(|item| item.design), Some(16));
+        let again = Settings::parse(&s.render());
+        assert_eq!(again.outfit, s.outfit);
+        let fresh = again.with("outfit = 1.4.4.0.0.0.0\n");
+        assert_eq!(fresh.outfit.charm_left, 4);
+        assert_eq!(fresh.outfit.charm_right, 4);
+        let junk = Settings::parse("outfit = nope\nowned.cat = tag.\nstarter.cat = ???\nwardrobe = zz\n");
+        assert_eq!(junk.outfit, Outfit::NONE);
     }
 }
