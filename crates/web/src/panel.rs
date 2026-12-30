@@ -590,7 +590,7 @@ fn pet_switch(app: &App, key: &str) -> bool {
     if app.knows(key) {
         app.is_on(key)
     } else {
-        matches!(key, "bell" | "prints" | "show_home" | "show_bowls")
+        matches!(key, "bell" | "prints")
     }
 }
 

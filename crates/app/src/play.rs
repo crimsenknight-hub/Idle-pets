@@ -479,7 +479,7 @@ mod tests {
 
     #[test]
     fn hiding_home_hides_coin_art_without_losing_the_balance() {
-        let mut settings = Settings { home: Some((200.0, 200.0)), ..Settings::default() };
+        let mut settings = Settings { show_home: true, home: Some((200.0, 200.0)), ..Settings::default() };
         settings.hoard.coins = 30;
         settings.hoard.bowl = 10;
         let mut play = Play::new(1);

@@ -57,8 +57,16 @@ setTimeout(() => {
   const sections = ['general-appearance', 'pet-list', 'behavior-placement', 'unlocks-gacha'];
   const samePreview = () => byId('preview') === preview &&
     preview.getBoundingClientRect().width > 0 && preview.querySelector('#big');
+  const switches = ['show_home', 'show_bowls', 'toy_box'].map(key =>
+    byId('pet-switches').querySelector('[data-key=' + key + ']'));
   const initial = !byId('settings-general').hidden &&
-    byId('pet-switches').querySelector('[data-key=toy_box]').getAttribute('aria-checked') === 'false';
+    switches.every(button => button.getAttribute('aria-checked') === 'false');
+  const optIn = switches.every(button => {
+    button.click();
+    const enabled = button.getAttribute('aria-checked') === 'true';
+    button.click();
+    return enabled && button.getAttribute('aria-checked') === 'false';
+  });
   const pages = tabs.every((tab, i) => {
     document.querySelector('[data-page=' + tab + ']').click();
     return tabs.every(name => byId('settings-' + name).hidden === (name !== tab)) &&
@@ -71,7 +79,7 @@ setTimeout(() => {
     byId('settings-unlocks').contains(byId('wardrobe')) &&
     byId('bowl-look').closest('details') &&
     byId('toy-box-row').closest('details');
-  document.body.dataset.tabs = initial && pages && !!grouped ? 'pass' : 'fail';
+  document.body.dataset.tabs = initial && optIn && pages && !!grouped ? 'pass' : 'fail';
 }, 1700);
 ";
 const SWIMMING: &str = "

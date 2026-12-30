@@ -90,8 +90,8 @@ impl Default for Settings {
             toy_size: 1.0,
             toy_box: false,
             toy_box_at: None,
-            show_home: true,
-            show_bowls: true,
+            show_home: false,
+            show_bowls: false,
             toy_box_style: 0,
             toy_box_colour: 0,
             bell: true,
@@ -593,8 +593,7 @@ mod tests {
         let loaded = Settings::load();
         assert_eq!(loaded.look.species, pitterpat_core::animals::Species::MaineCoon);
         assert_eq!(loaded.look, Look::default());
-        assert!(!loaded.toy_box);
-        assert!(Settings::parse("toy_box = true\n").toy_box);
+        assert!(!loaded.show_home && !loaded.show_bowls && !loaded.toy_box);
         let kept = Settings::parse("look = cat.ginger\nname = Pip\n");
         assert_eq!(kept.look.species, pitterpat_core::animals::Species::Cat);
         assert_eq!(kept.name, "Pip");
@@ -771,17 +770,26 @@ mod tests {
     }
 
     #[test]
-    fn home_and_bowl_switches_default_on_and_survive_a_save() {
+    fn desktop_items_are_opt_in_and_keep_their_saved_preferences() {
         let fresh = Settings::parse("look = cat.ginger\n");
-        assert!(fresh.show_home && fresh.show_bowls);
-        let hidden =
-            Settings::parse("show_home = false\nshow_bowls = false\nhome = 10.0,20.0\nfood = 12.0,22.0\n");
-        assert!(!hidden.show_home && !hidden.show_bowls);
+        assert!(!fresh.show_home && !fresh.show_bowls && !fresh.toy_box);
+        let hidden = Settings::parse(
+            "home = 10.0,20.0\nfood = 12.0,22.0\nwater = 14.0,24.0\ntoy_box_at = 16.0,26.0\n",
+        );
         assert_eq!(hidden.shown_home(), None);
         assert_eq!(hidden.shown_food(), None);
-        assert_eq!(hidden.home, Some((10.0, 20.0)));
-        let again = Settings::parse(&hidden.render());
-        assert!(!again.show_home && !again.show_bowls);
+        assert_eq!(hidden.shown_water(), None);
+        assert!(!hidden.toy_box);
+        let visible = hidden.with("show_home = true\nshow_bowls = true\ntoy_box = true\n");
+        assert_eq!(visible.shown_home(), Some((10.0, 20.0)));
+        assert_eq!(visible.shown_food(), Some((12.0, 22.0)));
+        assert_eq!(visible.shown_water(), Some((14.0, 24.0)));
+        assert!(visible.toy_box);
+        assert_eq!(visible.toy_box_at, Some((16.0, 26.0)));
+        assert_eq!(Settings::parse(&visible.render()), visible);
+        let again = visible.with("show_home = false\nshow_bowls = false\ntoy_box = false\n");
+        assert_eq!(again, hidden);
+        assert_eq!(Settings::parse(&again.render()), hidden);
         let bad = Settings::parse("home = NaN,4\nfood = inf,1\nwater = 3,NaN\ntoy_box_at = -inf,2\n");
         assert_eq!(bad.home, None);
         assert_eq!(bad.food, None);
