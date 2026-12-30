@@ -89,6 +89,8 @@ pub struct Windows {
     yard_bits: *mut u32,
     yard_size: (i32, i32),
     yard_shown: bool,
+    yard_at: (i32, i32),
+    yard_pixels: Vec<u32>,
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -384,6 +386,8 @@ impl Windows {
                 yard_bits: null_mut(),
                 yard_size: (0, 0),
                 yard_shown: false,
+                yard_at: (0, 0),
+                yard_pixels: Vec::new(),
             })
         }
     }
@@ -914,6 +918,13 @@ impl Stage for Windows {
         let size = shown.size();
         let left = shown.left;
         let top = shown.top;
+        if self.yard_shown
+            && self.yard_size == size
+            && self.yard_at == (left, top)
+            && self.yard_pixels == pixels
+        {
+            return Ok(());
+        }
         if self.yard_size != size {
             let (bitmap, bits) = picture(size)?;
             unsafe {
@@ -966,6 +977,8 @@ impl Stage for Windows {
                 SetWindowPos(self.window, HWND_TOPMOST, 0, 0, 0, 0, keep);
             }
         }
+        self.yard_at = (left, top);
+        self.yard_pixels = pixels.to_vec();
         Ok(())
     }
 

@@ -198,13 +198,23 @@ impl Settings {
             *seen = stamp;
             return Self::load();
         }
-        if memory != Self::load() {
+        let disk = Self::load();
+        if memory.kept() != disk.kept() {
             match memory.save() {
                 Ok(()) => *seen = Self::changed_at(),
                 Err(e) => eprintln!("pitterpat: could not save settings: {e}"),
             }
         }
         memory
+    }
+
+    fn kept(&self) -> Settings {
+        let mut kept = self.clone();
+        kept.keep_name();
+        kept.settle_wardrobe();
+        kept.play = 0.0;
+        kept.needs = pitterpat_core::care::Needs::default();
+        kept
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -740,6 +750,22 @@ mod tests {
         let still = Settings::settle(hidden, &mut seen);
         assert!(still.paused);
         assert!(Settings::load().paused);
+        let _ = std::fs::remove_dir_all(folder);
+        TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
+    }
+
+    #[test]
+    fn drifting_play_and_needs_do_not_rewrite_the_settings_file() {
+        let folder = scratch("drift");
+        let mut settings = Settings { play: 1.0, ..Settings::default() };
+        settings.save().unwrap();
+        let mut seen = Settings::changed_at();
+        let before = std::fs::read(folder.join("settings.conf")).unwrap();
+        settings.play = 9.0;
+        settings.needs.hunger = 0.2;
+        let kept = Settings::settle(settings, &mut seen);
+        assert_eq!(kept.play, 9.0);
+        assert_eq!(std::fs::read(folder.join("settings.conf")).unwrap(), before);
         let _ = std::fs::remove_dir_all(folder);
         TEST_FOLDER.with(|slot| *slot.borrow_mut() = None);
     }
