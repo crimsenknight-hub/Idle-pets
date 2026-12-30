@@ -688,47 +688,58 @@ fn preview(panel: &mut Panel) {
     );
     paint_preview("preview-name", &name);
 
-    let mut home = Layer::new(300, 160);
+    let mut home = Layer::new(300, 200);
+    if pet_switch(app, "prints")
+        && let Some(kind) = panel.look.species.tracks()
+    {
+        for at in [vec2(162.0, 26.0), vec2(142.0, 46.0)] {
+            yard::track_in(&mut home, at, 1.4, 1.0, kind, colour("print_ink"));
+        }
+    }
+    let home_style = style("home_style");
+    let home_scale = if home_style == 7 { 0.46 } else { 0.78 };
+    let mut slots = Vec::new();
     if pet_switch(app, "show_home") {
-        let style = style("home_style");
-        let scale = if style == 7 { 0.53 } else { 0.82 };
-        yard::home(&mut home, vec2(87.0, 126.0), scale, style);
+        slots.push(pitterpat_core::homes::half_wide(home_scale) * 2.0);
     }
     if pet_switch(app, "show_bowls") {
-        yard::bowl_look(
-            &mut home,
-            vec2(192.0, 116.0),
-            1.0,
-            1.0,
-            false,
-            style("bowl_skin"),
-            colour("bowl_colour"),
-        );
-        yard::bowl_look(
-            &mut home,
-            vec2(253.0, 116.0),
-            1.0,
-            1.0,
-            true,
-            style("bowl_skin"),
-            colour("bowl_colour"),
-        );
+        slots.extend([36.0, 36.0]);
     }
     if pet_switch(app, "toy_box") {
+        slots.push(52.0);
+    }
+    let gap = ((300.0 - slots.iter().sum::<f32>()) / (slots.len() as f32 + 1.0)).max(6.0);
+    let mut x = gap;
+    let mut next = slots.into_iter();
+    if pet_switch(app, "show_home") {
+        let wide = next.next().unwrap_or(0.0);
+        yard::home(&mut home, vec2(x + wide * 0.5, 168.0), home_scale, home_style);
+        x += wide + gap;
+    }
+    if pet_switch(app, "show_bowls") {
+        for water in [false, true] {
+            let wide = next.next().unwrap_or(36.0);
+            yard::bowl_look(
+                &mut home,
+                vec2(x + wide * 0.5, 162.0),
+                1.0,
+                1.0,
+                water,
+                style("bowl_skin"),
+                colour("bowl_colour"),
+            );
+            x += wide + gap;
+        }
+    }
+    if pet_switch(app, "toy_box") {
+        let wide = next.next().unwrap_or(52.0);
         pitterpat_core::toybox::paint(
             &mut home,
-            vec2(223.0, 46.0),
+            vec2(x + wide * 0.5, 168.0),
             0.8,
             style("toy_box_style"),
             colour("toy_box_colour"),
         );
-    }
-    if pet_switch(app, "prints")
-        && let Some(kind) = panel.look.species.tracks()
-    {
-        for at in [vec2(166.0, 66.0), vec2(146.0, 87.0)] {
-            yard::track_in(&mut home, at, 1.4, 1.0, kind, colour("print_ink"));
-        }
     }
     paint_preview("preview-home", &home);
 }
