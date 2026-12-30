@@ -277,7 +277,8 @@ impl Hoard {
     }
 
     pub fn choose_starter(&mut self, pet: &str, item: Item) -> bool {
-        if self.starter(pet).is_some() || !starter_ok(item) {
+        let item = canon(item);
+        if self.starter(pet).is_some() || !starter_ok(item) || self.owns(pet, item) {
             return false;
         }
         self.starter.push((pet.to_string(), item));
@@ -290,7 +291,7 @@ impl Hoard {
             let worn = Slot::ALL.into_iter().find_map(|slot| {
                 let design = outfit.get(slot);
                 let item = canon(Item { slot, design });
-                (design > 0 && starter_ok(item)).then_some(item)
+                (design > 0 && starter_ok(item) && !self.owns(pet, item)).then_some(item)
             });
             if let Some(item) = worn {
                 self.choose_starter(pet, item);
@@ -380,6 +381,9 @@ impl Hoard {
             key if key.starts_with("owned.") => {
                 let pet = key.trim_start_matches("owned.").to_string();
                 let bag = Self::parse_owned(value);
+                if bag.is_empty() && !value.trim().is_empty() {
+                    return true;
+                }
                 if let Some(slot) = self.owned.iter_mut().find(|(who, _)| who == &pet) {
                     slot.1 = bag;
                 } else {
@@ -389,12 +393,10 @@ impl Hoard {
             }
             key if key.starts_with("starter.") => {
                 let pet = key.trim_start_matches("starter.").to_string();
-                if let Some(item) = Item::parse(value).filter(|item| starter_ok(*item)) {
-                    if let Some(slot) = self.starter.iter_mut().find(|(who, _)| who == &pet) {
-                        slot.1 = item;
-                    } else {
-                        self.starter.push((pet.clone(), item));
-                    }
+                if let Some(item) = Item::parse(value).filter(|item| starter_ok(*item))
+                    && self.starter(&pet).is_none()
+                {
+                    self.starter.push((pet.clone(), item));
                     self.grant(&pet, item);
                 }
                 true
@@ -734,6 +736,15 @@ mod tests {
         let legendary = catalog().into_iter().find(|item| item.rarity() == Rarity::Legendary).unwrap();
         let mut other = Hoard::default();
         assert!(!other.choose_starter("cat", legendary));
+        let mut owned = Hoard::default();
+        assert!(owned.grant("cat", first));
+        assert!(!owned.choose_starter("cat", first));
+        assert!(owned.starter("cat").is_none());
+        let mut outfit = Outfit::NONE;
+        outfit.set(first.slot, first.design);
+        let kept = owned.welcome("cat", outfit);
+        assert_eq!(kept.get(first.slot), first.design);
+        assert_ne!(owned.starter("cat"), Some(first));
     }
 
     #[test]

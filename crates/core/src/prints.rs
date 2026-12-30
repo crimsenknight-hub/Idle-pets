@@ -2,16 +2,57 @@ use crate::yard::Layer;
 use glam::Vec2;
 
 pub fn paint(layer: &mut Layer, at: Vec2, scale: f32, fade: f32, kind: u8, colour: u32) {
+    paint_turned(layer, at, scale, fade, kind, colour, 0.0);
+}
+
+pub fn paint_turned(layer: &mut Layer, at: Vec2, scale: f32, fade: f32, kind: u8, colour: u32, turn: f32) {
     let ink = (0.62 * fade).clamp(0.0, 0.72);
+    let mut stamp = Layer::new(48, 48);
+    let mid = Vec2::new(24.0, 24.0);
     match kind {
-        1 => hoof(layer, at, scale, ink, tint(colour, 0xB08978)),
-        2 => bird(layer, at, scale, ink, tint(colour, 0xC4A090)),
-        3 => padfoot(layer, at, scale, ink, tint(colour, 0xB7A090)),
-        4 => webbed(layer, at, scale, ink, tint(colour, 0xC4A090)),
-        5 => bunny(layer, at, scale, ink, tint(colour, 0xC49A88)),
-        6 => claw(layer, at, scale, ink, tint(colour, 0xB7A090)),
-        _ => paw(layer, at, scale, ink, tint(colour, 0xC49A88)),
+        1 => hoof(&mut stamp, mid, scale, ink, tint(colour, 0xB08978)),
+        2 => bird(&mut stamp, mid, scale, ink, tint(colour, 0xC4A090)),
+        3 => padfoot(&mut stamp, mid, scale, ink, tint(colour, 0xB7A090)),
+        4 => webbed(&mut stamp, mid, scale, ink, tint(colour, 0xC4A090)),
+        5 => bunny(&mut stamp, mid, scale, ink, tint(colour, 0xC49A88)),
+        6 => claw(&mut stamp, mid, scale, ink, tint(colour, 0xB7A090)),
+        _ => paw(&mut stamp, mid, scale, ink, tint(colour, 0xC49A88)),
     }
+    let (s, c) = turn.sin_cos();
+    for y in 0..stamp.height {
+        for x in 0..stamp.width {
+            let pixel = stamp.pixels[y * stamp.width + x];
+            if pixel >> 24 == 0 {
+                continue;
+            }
+            let local = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - mid;
+            let spun = Vec2::new(local.x * c - local.y * s, local.x * s + local.y * c);
+            let dest = at + spun;
+            let dx = dest.x.floor() as i32;
+            let dy = dest.y.floor() as i32;
+            if dx < 0 || dy < 0 || dx >= layer.width as i32 || dy >= layer.height as i32 {
+                continue;
+            }
+            let i = dy as usize * layer.width + dx as usize;
+            layer.pixels[i] = over_print(layer.pixels[i], pixel);
+        }
+    }
+}
+
+fn over_print(under: u32, over: u32) -> u32 {
+    let alpha = over >> 24;
+    if alpha == 0 {
+        return under;
+    }
+    if under >> 24 == 0 || alpha == 255 {
+        return over;
+    }
+    let mix = |shift: u32| {
+        let a = (over >> shift) & 255;
+        let b = (under >> shift) & 255;
+        (a * alpha + b * (255 - alpha)) / 255
+    };
+    mix(0) | mix(8) << 8 | mix(16) << 16 | alpha.max(under >> 24) << 24
 }
 
 fn tint(colour: u32, fallback: u32) -> u32 {
@@ -87,6 +128,34 @@ mod tests {
             paint(&mut layer, Vec2::new(20.0, 22.0), 1.4, 1.0, kind, 0);
             assert!(layer.pixels.iter().any(|p| *p >> 24 > 20), "track {kind}");
         }
+    }
+
+    #[test]
+    fn a_turned_print_points_along_the_step() {
+        let mut flat = Layer::new(48, 48);
+        let mut turned = Layer::new(48, 48);
+        paint_turned(&mut flat, Vec2::new(24.0, 24.0), 1.4, 1.0, 0, 0, 0.0);
+        paint_turned(&mut turned, Vec2::new(24.0, 24.0), 1.4, 1.0, 0, 0, std::f32::consts::FRAC_PI_2);
+        let mass = |layer: &Layer| {
+            let mut sx = 0.0;
+            let mut sy = 0.0;
+            let mut n = 0.0;
+            for y in 0..layer.height {
+                for x in 0..layer.width {
+                    if layer.pixels[y * layer.width + x] >> 24 > 20 {
+                        sx += x as f32;
+                        sy += y as f32;
+                        n += 1.0;
+                    }
+                }
+            }
+            (sx / n, sy / n)
+        };
+        let (fx, fy) = mass(&flat);
+        let (tx, ty) = mass(&turned);
+        assert!(fy < 24.0, "toes sit above the pad");
+        assert!(tx > 24.0, "a quarter turn points the toes right");
+        assert!((fx - 24.0).abs() < 3.0 && (ty - 24.0).abs() < 3.0);
     }
 
     #[test]

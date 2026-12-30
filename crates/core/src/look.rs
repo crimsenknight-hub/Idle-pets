@@ -2,8 +2,8 @@ use crate::animals::Species;
 use crate::raster::Outline;
 use crate::wear::Accessory;
 
-pub const MIN_SIZE: u32 = 48;
-pub const MAX_SIZE: u32 = 240;
+pub const MIN_SIZE: u32 = 36;
+pub const MAX_SIZE: u32 = 960;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
@@ -34,6 +34,11 @@ impl Look {
 
     pub fn pixels_per_unit(&self) -> f32 {
         self.size.clamp(MIN_SIZE, MAX_SIZE) as f32
+    }
+
+    pub fn fitted(size: u32, screen_w: f32, screen_h: f32, scale: f32) -> f32 {
+        let room = screen_w.min(screen_h) / scale;
+        (size.clamp(MIN_SIZE, MAX_SIZE) as f32).min(room).max(1.0)
     }
 
     pub fn code(&self) -> String {
@@ -108,5 +113,12 @@ mod tests {
     fn nonsense_is_explained() {
         assert!(Look::parse("unicorn").unwrap_err().contains("capybara"));
         assert!(Look::parse("cat.plaid").unwrap_err().contains("ginger"));
+    }
+
+    #[test]
+    fn a_huge_pet_shrinks_to_fit_a_small_screen() {
+        assert_eq!(Look::fitted(540, 1920.0, 1080.0, 1.0), 540.0);
+        assert_eq!(Look::fitted(540, 800.0, 400.0, 1.0), 400.0);
+        assert_eq!(Look::fitted(36, 1920.0, 1080.0, 1.0), 36.0);
     }
 }

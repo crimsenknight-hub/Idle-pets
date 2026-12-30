@@ -68,7 +68,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
     let mut chores = last;
     let ask_at = last + GOOD_MANNERS;
     let mut shown: Option<Picture> = None;
-    let mut prints: Vec<(f64, f64, u8)> = Vec::new();
+    let mut prints: Vec<(f64, f64, u8, f32)> = Vec::new();
     let mut planted = [false; 4];
     let mut play = Play::new(seed);
     let mut last_random_outfit = settings.outfit;
@@ -273,14 +273,16 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             next = now + HIDDEN_POLL;
             continue;
         };
-        let reach = settings.look.pixels_per_unit() as f64 * screen.scale;
+        let pet_px = Look::fitted(settings.look.size, screen.w as f32, screen.h as f32, screen.scale as f32);
+        let reach = pet_px as f64 * screen.scale;
         let dpi = (screen.scale * screen.density) as f32;
         play.set_dpi(dpi);
+        play.set_pet_px(pet_px);
         fetch.set_dpi(dpi);
         let pressed = stage.clicked();
         let down = stage.held();
         let hidden = settings.paused;
-        let swallow = carry.tick(&mut settings, pointer, pressed, down, elapsed, dpi, hidden);
+        let swallow = carry.tick(&mut settings, pointer, pressed, down, elapsed, dpi, hidden, pet_px);
         if carry.placed() {
             if let Err(e) = settings.save() {
                 eprintln!("pitterpat: could not save settings: {e}");
@@ -466,7 +468,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             second: chores,
         };
         if shown.as_ref().is_none_or(|s| picture.differs(s)) || (pet.mood() == Some(Mood::Nap) && near_bed) {
-            pet.draw(&mut canvas, scale, settings.look.outline, true);
+            pet.draw(&mut canvas, scale, settings.look.outline, scale < 280.0);
             if pet.mood() == Some(Mood::Nap)
                 && let Some(home) = settings.shown_home()
                 && near_bed
@@ -505,7 +507,10 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 let down = foot.z <= 0.045;
                 if down && !planted[leg] {
                     let screen = ground_to_screen(*foot);
-                    prints.push((at.0 + screen.x as f64 * reach, at.1 + screen.y as f64 * reach, kind));
+                    let ahead = pet.pose().rotation * pitterpat_core::glam::Vec3::X;
+                    let step = pitterpat_core::raster::ground_to_screen(ahead);
+                    let turn = step.y.atan2(step.x) + std::f32::consts::FRAC_PI_2;
+                    prints.push((at.0 + screen.x as f64 * reach, at.1 + screen.y as f64 * reach, kind, turn));
                     if prints.len() > 6 {
                         prints.remove(0);
                     }
@@ -519,7 +524,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         if settings.paused {
             stage.hide_yard();
         } else {
-            show_yard(stage, &settings, &pet, pointer, at, &prints, &play, &fetch, dpi)?;
+            show_yard(stage, &settings, &pet, pointer, at, &prints, &play, &fetch, dpi, pet_px)?;
             play.saved();
         }
         let pace = Duration::from_secs_f32(1.0 / pet.wanted_fps().min(settings.max_fps));
@@ -593,10 +598,11 @@ fn show_yard(
     pet: &Pet,
     pointer: Option<(f64, f64)>,
     pet_at: (f64, f64),
-    prints: &[(f64, f64, u8)],
+    prints: &[(f64, f64, u8, f32)],
     play: &Play,
     fetch: &Fetch,
     dpi: f32,
+    pet_px: f32,
 ) -> Result<(), Failure> {
     let mut spots = Vec::new();
     spots.push(pet_at);
@@ -618,10 +624,18 @@ fn show_yard(
     let at = |p: (f64, f64)| vec2((p.0 - left) as f32, (p.1 - top) as f32);
     for (i, print) in prints.iter().enumerate() {
         let fade = (i + 1) as f32 / prints.len().max(1) as f32;
-        yard::track_in(&mut layer, at((print.0, print.1)), dpi, fade, print.2, settings.print_ink);
+        yard::track_turned(
+            &mut layer,
+            at((print.0, print.1)),
+            dpi * (pet_px / 96.0).max(0.45),
+            fade,
+            print.2,
+            settings.print_ink,
+            print.3,
+        );
     }
     if let Some(home) = settings.shown_home() {
-        let home_scale = pitterpat_core::homes::scale_for(settings.look.pixels_per_unit()) * dpi;
+        let home_scale = pitterpat_core::homes::scale_for(pet_px) * dpi;
         yard::home(&mut layer, at(home), home_scale, settings.home_style);
     }
     if let Some(food) = settings.shown_food() {

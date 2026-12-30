@@ -34,6 +34,10 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::BOOL;
 
+fn topmost(window: HWND) -> bool {
+    unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 }
+}
+
 const TRAY: u32 = WM_APP + 1;
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APP: &str = "Pitterpat";
@@ -438,10 +442,12 @@ impl Windows {
         if self.frames.is_multiple_of(60) {
             let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
             unsafe {
-                if self.yard_shown {
+                if self.yard_shown && !topmost(self.yard) {
                     SetWindowPos(self.yard, HWND_TOPMOST, 0, 0, 0, 0, keep);
                 }
-                SetWindowPos(self.window, HWND_TOPMOST, 0, 0, 0, 0, keep);
+                if !topmost(self.window) {
+                    SetWindowPos(self.window, HWND_TOPMOST, 0, 0, 0, 0, keep);
+                }
             }
         }
         self.frames = self.frames.wrapping_add(1);

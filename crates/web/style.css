@@ -186,7 +186,7 @@ input[type="color"] { width: 2.4rem; height: 2rem; padding: 0; border: 2px solid
 .connected .panel-end { display: grid; gap: .5rem; }
 .connected .ask { max-width: none; }
 .hoard { display: none; gap: .75rem; max-width: 42rem; }
-.connected .hoard { display: grid; grid-template-columns: minmax(0, 1fr) minmax(11rem, 15rem); align-items: start; gap: 1rem; max-width: 56rem; }
+.connected .hoard { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 1rem; max-width: 56rem; }
 .chest-card { display: grid; gap: .45rem; padding: .9rem 1rem; border-radius: 1.2rem; background: var(--chip); }
 .chest-card h3 { margin: 0; font-size: 1rem; }
 .chest-card button { font-weight: 800; }
@@ -237,12 +237,13 @@ footer { border-radius: 50% 50% 0 0 / clamp(1.5rem, 5vw, 5rem) clamp(1.5rem, 5vw
 #preview, #preview-pet { display: contents; }
 .preview-only { display: none; }
 .connected .hero {
-  max-width: 90rem;
+  max-width: none;
   margin-inline: auto;
-  grid-template-columns: minmax(0, 1fr) minmax(15rem, 22rem);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 1.5rem;
   padding: 1.5rem clamp(1rem, 3vw, 3rem);
   background: none;
+  align-items: start;
 }
 .connected .hero::before, .connected .hero::after, .connected footer { display: none; }
 .connected .intro { min-width: 0; gap: 1rem; }
@@ -304,14 +305,15 @@ footer { border-radius: 50% 50% 0 0 / clamp(1.5rem, 5vw, 5rem) clamp(1.5rem, 5vw
 .connected #preview {
   display: grid;
   position: sticky;
-  top: 1rem;
+  top: .75rem;
   align-self: start;
   justify-items: center;
   align-content: start;
   gap: .4rem;
   min-width: 0;
-  max-height: calc(100svh - 2rem);
-  overflow-y: auto;
+  height: calc(100svh - 1.5rem);
+  max-height: calc(100svh - 1.5rem);
+  overflow: hidden;
   padding: .85rem;
   background: color-mix(in oklab, var(--mist) 70%, white);
   border: 1px solid var(--chip);
@@ -319,8 +321,9 @@ footer { border-radius: 50% 50% 0 0 / clamp(1.5rem, 5vw, 5rem) clamp(1.5rem, 5vw
 }
 .connected .preview-only { display: block; }
 .connected #preview h2 { font-size: 1.05rem; }
-.connected #preview-pet { display: grid; width: 100%; justify-items: center; align-content: center; min-height: 10rem; }
-.connected #stage { position: relative; top: auto; order: initial; aspect-ratio: 2.5 / 2.35; width: 60%; margin: 0; max-height: none; }
+.connected #preview-pet { display: grid; width: 100%; justify-items: center; align-content: center; min-height: 0; flex: 1; }
+.connected #stage { position: relative; top: auto; order: initial; aspect-ratio: 2.5 / 2.35; width: min(100%, 38rem); height: auto; margin: 0; max-height: none; }
+.connected #big { width: 100%; height: auto; }
 .connected #preview-name { width: 100%; max-width: 18.75rem; margin-top: -.7rem; }
 .connected #preview-home { width: 100%; max-width: 18.75rem; height: auto; }
 .connected #preview-label { text-align: center; font-weight: 700; }
@@ -328,11 +331,12 @@ footer { border-radius: 50% 50% 0 0 / clamp(1.5rem, 5vw, 5rem) clamp(1.5rem, 5vw
 .connected .settings-card #wardrobe button[disabled] { opacity: .55; }
 .connected .settings-card #wardrobe button[disabled]::after { content: " · Locked"; font-size: .75rem; }
 @media (max-width: 46rem) {
-  .connected .hero { grid-template-columns: minmax(0, 1fr) minmax(8rem, 32%); gap: .55rem; padding: .65rem; }
+  .connected .hero { grid-template-columns: minmax(0, 1fr); gap: .55rem; padding: .65rem; }
   .connected .settings-card { padding: .65rem; }
   .connected .settings-nav button { font-size: .8rem; padding: .35rem; }
-  .connected #preview { padding: .4rem; top: .4rem; }
-  .connected #preview-pet { min-height: 4rem; }
+  .connected #preview { position: sticky; top: .4rem; order: -1; height: auto; max-height: none; padding: .4rem; }
+  .connected #stage { width: min(100%, 20rem); height: auto; }
+  .connected #preview-pet { min-height: 8rem; }
   .connected #preview-label { font-size: .75rem; }
   .connected #preview-name { margin: 0; }
   .connected #animals { grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr)); }

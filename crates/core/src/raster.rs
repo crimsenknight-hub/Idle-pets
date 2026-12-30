@@ -88,6 +88,7 @@ pub struct Canvas {
     drawn: [usize; 4],
     snout: f32,
     tag: u32,
+    winged: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -176,6 +177,7 @@ impl Canvas {
         let view = View { scale: shot.scale * ss as f32, anchor: (self.anchor + self.nudge) * ss as f32 };
         self.snout = project(bones[HEAD].transform_point3(model.snout), view.scale, view.anchor).z;
         self.tag = SOLID;
+        self.winged = model.blueprint.wing.is_some() && model.blueprint.swim.is_none();
         self.mesh(&model.body, &bones, view, 0.0, true, |p| p);
         if pose.den > 0.01
             && let Some(walls) = &model.walls
@@ -355,6 +357,21 @@ impl Canvas {
             }
             let mut at = project(p.into(), view.scale, view.anchor);
             at.z += (self.snout - at.z) * v.flat + bias;
+            if self.winged {
+                let wing = v
+                    .bones
+                    .iter()
+                    .zip(v.weights)
+                    .filter(|(bone, _)| {
+                        let bone = **bone as usize;
+                        bone >= crate::anatomy::LIMBS && bone < crate::anatomy::limb(2, 0)
+                    })
+                    .map(|(_, w)| w)
+                    .sum::<f32>();
+                if wing > 0.45 {
+                    at.z -= 0.45;
+                }
+            }
             let colour =
                 if lit { glow(v.colour, Vec3::from(n).normalize_or(Vec3::Z), v.ao) } else { v.colour };
             Projected { at, colour: colour.clamp(Vec3::ZERO, Vec3::ONE) * 254.0 + 0.5 }
@@ -568,11 +585,16 @@ impl Canvas {
         self.contour = contour;
         self.runs = runs;
         if shot.shadow {
-            self.shade(&pools, [x0, y0, x1, y1]);
+            let feet = [0, 1].map(|leg| {
+                let bone = crate::anatomy::limb(leg, crate::anatomy::TOES);
+                let tip = bones[bone].transform_point3(glam::Vec3::ZERO);
+                ground_to_screen(tip) * shot.scale + self.anchor + self.nudge
+            });
+            self.shade(&pools, &feet, [x0, y0, x1, y1]);
         }
     }
 
-    fn shade(&mut self, pools: &[(Vec2, Vec2, f32); 3], [x0, y0, x1, y1]: [usize; 4]) {
+    fn shade(&mut self, pools: &[(Vec2, Vec2, f32); 3], feet: &[Vec2], [x0, y0, x1, y1]: [usize; 4]) {
         for y in y0..y1 {
             let row = y * self.width;
             for (o, x) in self.pixels[row + x0..row + x1].iter_mut().zip(x0..) {
@@ -581,6 +603,9 @@ impl Canvas {
                     continue;
                 }
                 let at = vec2(x as f32, y as f32) + 0.5;
+                if feet.iter().any(|foot| (*foot - at).length() < 7.0) {
+                    continue;
+                }
                 let mut light = 1.0;
                 for (centre, size, dark) in pools {
                     let ring = 1.0 - ((at - *centre) / *size).length_squared();

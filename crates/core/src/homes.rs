@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 const INK: u32 = 0x3A2742;
 
 pub fn scale_for(pet_px: f32) -> f32 {
-    (pet_px / 96.0).clamp(0.5, 2.5)
+    (pet_px / 96.0).clamp(0.5, 10.0)
 }
 
 pub fn sleep_ground(style: u8) -> Vec2 {

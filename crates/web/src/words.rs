@@ -48,8 +48,19 @@ pub const SYSTEMS: [System; 3] = [
 
 pub const STAGES: [&str; 5] = ["Round 0", "Round 130", "Round 433", "Round 1,300", "Round 2,600"];
 
-pub const SIZES: [(&str, u32); 5] =
-    [("Tiny", 64), ("Small", 80), ("Medium", 96), ("Large", 128), ("Huge", 176)];
+pub const SIZES: [(&str, u32); 11] = [
+    ("Microscopic", 36),
+    ("Very Tiny", 48),
+    ("Tiny", 64),
+    ("Small", 80),
+    ("Medium", 96),
+    ("Large", 128),
+    ("Huge", 176),
+    ("Absolute Unit", 320),
+    ("Chonkzilla", 352),
+    ("Landlord", 480),
+    ("Eats The Taskbar", 540),
+];
 
 pub fn label(id: &str) -> String {
     let words = id.replace('-', " ");

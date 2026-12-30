@@ -560,6 +560,10 @@ pub fn track_in(layer: &mut Layer, at: Vec2, scale: f32, fade: f32, kind: u8, co
     crate::prints::paint(layer, at, scale, fade, kind, colour);
 }
 
+pub fn track_turned(layer: &mut Layer, at: Vec2, scale: f32, fade: f32, kind: u8, colour: u32, turn: f32) {
+    crate::prints::paint_turned(layer, at, scale, fade, kind, colour, turn);
+}
+
 fn letters(layer: &mut Layer, at: Vec2, scale: f32, name: &str, ink: u32) {
     let mut x = at.x;
     for ch in name.chars().take(20) {

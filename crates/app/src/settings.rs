@@ -257,7 +257,9 @@ impl Settings {
                 "water_fill" => s.water_fill = number(0.0, 1.0, s.water_fill),
                 "needs" => s.needs = Needs::parse(&value.replace(';', "\n")),
                 "outfit" => {
-                    s.outfit = if migrate { Outfit::parse_legacy(value) } else { Outfit::parse(value) }
+                    if value.chars().any(|c| c.is_ascii_digit()) {
+                        s.outfit = if migrate { Outfit::parse_legacy(value) } else { Outfit::parse(value) };
+                    }
                 }
                 "wardrobe" => s.wardrobe = value.parse().unwrap_or(s.wardrobe),
                 "play" => s.play = number(0.0, 1.0e9, s.play),
@@ -303,6 +305,9 @@ impl Settings {
                 key if s.hoard.read_line(key, value) => {}
                 key if key.starts_with("outfit.") => {
                     let id = key.trim_start_matches("outfit.").to_string();
+                    if !value.chars().any(|c| c.is_ascii_digit()) {
+                        continue;
+                    }
                     let outfit = if migrate { Outfit::parse_legacy(value) } else { Outfit::parse(value) };
                     if let Some(slot) = s.outfits.iter_mut().find(|(who, _)| who == &id) {
                         slot.1 = outfit;
@@ -842,5 +847,13 @@ mod tests {
         assert_eq!(fresh.outfit.charm_right, 4);
         let junk = Settings::parse("outfit = nope\nowned.cat = tag.\nstarter.cat = ???\nwardrobe = zz\n");
         assert_eq!(junk.outfit, Outfit::NONE);
+        let kept = Settings::parse(
+            "look = mainecoon.butter\noutfit = 2.3.4.0.0.0.0\nowned.mainecoon = hat.2\ncoins = 18\nwardrobe = 2\n",
+        );
+        let hurt = kept.with("look = ???\noutfit = nope\nowned.mainecoon = ???\ncoins = nope\n");
+        assert_eq!(hurt.look.species, pitterpat_core::animals::Species::MaineCoon);
+        assert_eq!(hurt.outfit, kept.outfit);
+        assert!(hurt.hoard.owns("mainecoon", Item { slot: pitterpat_core::wardrobe::Slot::Hat, design: 2 }));
+        assert_eq!(hurt.hoard.coins, 18);
     }
 }

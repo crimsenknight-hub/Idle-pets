@@ -50,6 +50,7 @@ impl Carry {
         elapsed: f32,
         dpi: f32,
         hidden: bool,
+        pet_px: f32,
     ) -> bool {
         self.age += elapsed.max(0.0);
         if hidden || !still_there(settings, self.piece) {
@@ -89,7 +90,7 @@ impl Carry {
         if !twice {
             return false;
         }
-        let Some(piece) = hit(settings, p, dpi) else {
+        let Some(piece) = hit(settings, p, dpi, pet_px) else {
             return false;
         };
         if piece == Piece::Home && settings.toy_box && settings.toy_box_at.is_none() {
@@ -134,12 +135,12 @@ fn put(settings: &mut Settings, piece: Piece, at: (f64, f64)) {
     }
 }
 
-fn hit(settings: &Settings, p: (f64, f64), dpi: f32) -> Option<Piece> {
+fn hit(settings: &Settings, p: (f64, f64), dpi: f32, pet_px: f32) -> Option<Piece> {
     let near =
         |at: Option<(f64, f64)>, radius: f64| at.is_some_and(|s| (s.0 - p.0).hypot(s.1 - p.1) <= radius);
     let scale = f64::from(dpi);
     let home = settings.shown_home();
-    let home_scale = pitterpat_core::homes::scale_for(settings.look.pixels_per_unit()) * dpi;
+    let home_scale = pitterpat_core::homes::scale_for(pet_px) * dpi;
     let home_radius = f64::from(pitterpat_core::homes::half_wide(home_scale).max(72.0 * dpi));
     let choices = [
         (Piece::Box, settings.toy_box.then(|| crate::fetch::box_at(settings, dpi)).flatten(), 64.0 * scale),
@@ -163,9 +164,9 @@ mod tests {
     use super::*;
 
     fn click(carry: &mut Carry, settings: &mut Settings, at: (f64, f64), held_after: bool) -> bool {
-        let took = carry.tick(settings, Some(at), true, true, 0.05, 1.0, false);
+        let took = carry.tick(settings, Some(at), true, true, 0.05, 1.0, false, 96.0);
         if !held_after {
-            carry.tick(settings, Some(at), false, false, 0.05, 1.0, false);
+            carry.tick(settings, Some(at), false, false, 0.05, 1.0, false, 96.0);
         }
         took
     }
@@ -182,12 +183,12 @@ mod tests {
         assert!(!click(&mut carry, &mut settings, (120.0, 220.0), false));
         assert!(click(&mut carry, &mut settings, (124.0, 218.0), true));
         assert!(carry.holding());
-        carry.tick(&mut settings, Some((180.0, 260.0)), false, true, 0.05, 1.0, false);
+        carry.tick(&mut settings, Some((180.0, 260.0)), false, true, 0.05, 1.0, false, 96.0);
         assert_eq!(settings.toy_box_at, Some((180.0, 260.0)));
-        carry.tick(&mut settings, Some((180.0, 260.0)), false, false, 0.05, 1.0, false);
-        carry.tick(&mut settings, Some((300.0, 310.0)), false, false, 0.05, 1.0, false);
+        carry.tick(&mut settings, Some((180.0, 260.0)), false, false, 0.05, 1.0, false, 96.0);
+        carry.tick(&mut settings, Some((300.0, 310.0)), false, false, 0.05, 1.0, false, 96.0);
         assert_eq!(settings.toy_box_at, Some((300.0, 310.0)));
-        assert!(carry.tick(&mut settings, Some((300.0, 310.0)), true, true, 0.05, 1.0, false));
+        assert!(carry.tick(&mut settings, Some((300.0, 310.0)), true, true, 0.05, 1.0, false, 96.0));
         assert!(!carry.holding());
         assert!(carry.placed());
         assert_eq!(settings.toy_box_at, Some((300.0, 310.0)));
@@ -207,7 +208,7 @@ mod tests {
         click(&mut carry, &mut settings, (200.0, 200.0), false);
         assert!(click(&mut carry, &mut settings, (200.0, 200.0), false));
         assert_eq!(settings.toy_box_at, Some(spot));
-        carry.tick(&mut settings, Some((260.0, 240.0)), false, false, 0.05, 1.0, false);
+        carry.tick(&mut settings, Some((260.0, 240.0)), false, false, 0.05, 1.0, false, 96.0);
         assert_eq!(settings.home, Some((260.0, 240.0)));
         assert_eq!(crate::fetch::box_at(&settings, 1.0), Some(spot));
     }
@@ -218,9 +219,9 @@ mod tests {
         let mut carry = Carry::default();
         click(&mut carry, &mut settings, (40.0, 50.0), false);
         click(&mut carry, &mut settings, (42.0, 51.0), false);
-        carry.tick(&mut settings, Some((90.0, 90.0)), false, false, 0.05, 1.0, false);
+        carry.tick(&mut settings, Some((90.0, 90.0)), false, false, 0.05, 1.0, false, 96.0);
         assert_eq!(settings.food, Some((90.0, 90.0)));
-        carry.tick(&mut settings, Some((90.0, 90.0)), false, false, 0.05, 1.0, true);
+        carry.tick(&mut settings, Some((90.0, 90.0)), false, false, 0.05, 1.0, true, 96.0);
         assert!(!carry.holding());
         assert_eq!(settings.food, Some((40.0, 50.0)));
     }

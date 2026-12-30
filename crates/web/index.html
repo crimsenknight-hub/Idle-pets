@@ -32,9 +32,8 @@
     <h1><span class="sticker" data-text="Desktop Freeloaders">Desktop Freeloaders</span></h1>
     <p class="lead">A small animal that trots after your cursor. It naps when you stop, plays when you wander off, and hides when you choose Hide Me!.</p>
     <nav class="settings-nav" id="settings-nav" aria-label="Settings pages" hidden>
-      <button type="button" data-page="general" aria-pressed="true">General</button>
+      <button type="button" data-page="general" aria-pressed="true">Settings</button>
       <button type="button" data-page="pets" aria-pressed="false">Pets</button>
-      <button type="button" data-page="behavior" aria-pressed="false">Behavior</button>
       <button type="button" data-page="unlocks" aria-pressed="false">Gacha Unlocks</button>
     </nav>
     <div class="panel" id="panel" hidden>
@@ -51,20 +50,17 @@
     </div>
     <div id="settings-pages" hidden>
       <section id="settings-general" class="settings-page" aria-label="General settings">
-        <h2>General settings</h2>
+        <h2>Settings</h2>
         <div id="general-appearance" class="settings-card options"><h3>Appearance</h3></div>
         <div id="general-home" class="settings-card options"><h3>Home &amp; accessories</h3><div class="row" id="home-placement"></div><p class="small" id="home-placement-hint" hidden>Click on the desktop to place the home. Click Place home again to cancel.</p></div>
         <div id="general-care" class="settings-card options"><h3>Care &amp; play</h3></div>
+        <div id="behavior-motion" class="settings-card options"><h3>Movement</h3></div>
+        <div id="behavior-placement" class="settings-card options"><h3>Place items on your desktop</h3></div>
+        <div id="behavior-performance" class="settings-card options"><h3>App settings</h3></div>
       </section>
       <section id="settings-pets" class="settings-page" aria-label="Pet selection" hidden>
         <h2>Choose your pet</h2>
         <div id="pet-list" class="settings-card"></div>
-      </section>
-      <section id="settings-behavior" class="settings-page" aria-label="Behavior settings" hidden>
-        <h2>Behavior &amp; placement</h2>
-        <div id="behavior-motion" class="settings-card options"><h3>Movement</h3></div>
-        <div id="behavior-placement" class="settings-card options"><h3>Place items on your desktop</h3></div>
-        <div id="behavior-performance" class="settings-card options"><h3>App settings</h3></div>
       </section>
       <section id="settings-unlocks" class="settings-page" aria-label="Gacha unlocks" hidden>
         <h2>Gacha Unlocks</h2>
@@ -77,19 +73,19 @@
       <div class="row" id="moods" role="group" aria-labelledby="ask-title"></div>
     </div>
     <section class="hoard" id="hoard" hidden>
-      <div class="hoard-main">
-        <h2 id="hoard-title">Idle coins</h2>
-        <p class="small" id="coin-balance">0 coins</p>
-        <div class="switches" id="gacha-switch"></div>
-        <p class="small" id="starter-help">Pick one free starter gift for this pet. Legendary items stay in the chests.</p>
-        <div class="row" id="starters" role="group" aria-label="Starter gift"></div>
-        <p class="small" id="collection"></p>
-      </div>
       <div class="chest-card" id="chest-card">
         <h3>Chest</h3>
         <p class="small" id="chest-cost">50 coins</p>
         <p class="small" id="chest-ready">Need 50 coins</p>
         <button type="button" id="buy-chest">Open a chest</button>
+      </div>
+      <div class="hoard-main">
+        <h2 id="hoard-title">Idle coins</h2>
+        <p class="small" id="coin-balance">0 coins</p>
+        <div class="switches" id="gacha-switch"></div>
+        <p class="small" id="starter-help">This pet gets one free gift. Only items it does not already own are offered. Legendary items stay in the chests.</p>
+        <div class="row" id="starters" role="group" aria-label="Starter gift"></div>
+        <p class="small" id="collection"></p>
       </div>
     </section>
     <section id="choose" class="choose" aria-labelledby="choose-title">

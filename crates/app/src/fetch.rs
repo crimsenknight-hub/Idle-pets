@@ -271,11 +271,6 @@ impl Fetch {
         self.age = 0.0;
         self.ball = box_at(settings, self.dpi).map(|at| (at.0, at.1 - 10.0 * f64::from(self.dpi)));
     }
-
-    #[cfg(test)]
-    pub fn loose_at(&self) -> Option<(f64, f64)> {
-        if self.held || self.stored { None } else { self.ball }
-    }
 }
 
 pub fn box_at(settings: &Settings, dpi: f32) -> Option<(f64, f64)> {

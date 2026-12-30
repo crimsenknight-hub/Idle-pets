@@ -21,7 +21,7 @@ use web_sys::{
     MessageEvent, PointerEvent, Window,
 };
 
-const BIG_PIXELS: f32 = 560.0;
+const BIG_PIXELS: f32 = 980.0;
 const CANVAS_WIDTH: f32 = 2.5;
 const NARROW: f64 = 736.0;
 const LANE: f32 = 82.0;
@@ -290,9 +290,10 @@ fn feel(page: &Shared) {
     let p = page.clone();
     on(&window(), "pointerdown", move |e: PointerEvent| {
         let mut p = p.borrow_mut();
-        let unit = f64::from(p.look.pixels_per_unit());
+        let (wide, tall) = size_of_view();
+        let unit = f64::from(Look::fitted(p.look.size, wide as f32, tall as f32, 1.0));
         let off = (f64::from(e.client_x()) - p.at.0).hypot(f64::from(e.client_y()) - p.at.1 + unit * 0.4);
-        let on_it = off < unit * BODY && !p.still;
+        let on_it = off < (unit * BODY).max(14.0) && !p.still;
         let touched = e.target() == Some(p.handle.clone().into());
         p.small.held = if e.pointer_type() == "mouse" { e.button() == 0 } else { touched };
         if on_it
@@ -401,7 +402,7 @@ fn hear(p: &mut Page, helper: usize, m: &js_sys::Array) -> Option<()> {
             }
             if id == 0 {
                 let (w, h) = size_of_view();
-                let unit = f64::from(p.look.pixels_per_unit());
+                let unit = f64::from(Look::fitted(p.look.size, w as f32, h as f32, 1.0));
                 let step = ground_to_screen(travel.extend(0.0));
                 let beyond = unit * BEYOND;
                 p.at.0 = (p.at.0 + f64::from(step.x) * unit).clamp(-beyond, w + beyond);
@@ -480,7 +481,9 @@ pub fn refresh(page: &Shared) {
     if let Some(body) = document().body() {
         let _ = body.style().set_property("--ground", habits.ground);
     }
-    let wide = format!("{}px", look.pixels_per_unit() * BODY as f32 * 2.0);
+    let (view_w, view_h) = size_of_view();
+    let shown = Look::fitted(look.size, view_w as f32, view_h as f32, 1.0);
+    let wide = format!("{}px", (shown * BODY as f32 * 2.0).max(28.0));
     let _ = page.borrow().handle.style().set_property("--wide", &wide);
     let code = short_code(look);
     find::<Element>("wear").set_text_content(Some(&wear_command(look, None)));
@@ -749,11 +752,11 @@ fn tick(p: &mut Page, now: f64) {
     if p.helpers.len() < HELPERS {
         return;
     }
-    let (_, h) = size_of_view();
     let density = density() as f32;
     let look = p.look;
 
-    let scale = look.pixels_per_unit();
+    let (wide, tall) = size_of_view();
+    let scale = Look::fitted(look.size, wide as f32, tall as f32, 1.0);
     let pointer = p
         .pointer
         .filter(|_| !p.still)
@@ -788,7 +791,7 @@ fn tick(p: &mut Page, now: f64) {
             continue;
         };
         let area = lane.get_bounding_client_rect();
-        if area.bottom() < 0.0 || area.top() > h {
+        if area.bottom() < 0.0 || area.top() > tall {
             r.actor.last = now;
             continue;
         }

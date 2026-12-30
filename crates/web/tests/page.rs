@@ -43,7 +43,7 @@ const ready = setInterval(() => {
   if (!document.body.classList.contains('connected') ||
       !reach || !reach.textContent || reach.textContent.startsWith('Connecting')) return;
   clearInterval(ready);
-  go('behavior', '#paces [data-value=\"1.5\"]');
+  go('general', '#paces [data-value=\"1.5\"]');
   setTimeout(() => go('general', '#moods button'), 3000);
   setTimeout(() => go('pets', '#animals [data-id=fox]'), 6000);
 }, 100);
@@ -53,8 +53,8 @@ const TABS: &str = "
 setTimeout(() => {
   const byId = id => document.getElementById(id);
   const preview = byId('preview');
-  const tabs = ['general', 'pets', 'behavior', 'unlocks'];
-  const sections = ['general-appearance', 'pet-list', 'behavior-placement', 'unlocks-gacha'];
+  const tabs = ['general', 'pets', 'unlocks'];
+  const sections = ['general-appearance', 'pet-list', 'unlocks-gacha'];
   const samePreview = () => byId('preview') === preview &&
     preview.getBoundingClientRect().width > 0 && preview.querySelector('#big');
   const switches = ['show_home', 'show_bowls', 'toy_box'].map(key =>
@@ -79,8 +79,10 @@ setTimeout(() => {
     byId('coat-row').nextElementSibling === byId('opacity-row') &&
     byId('coats').childElementCount > 0 &&
     !byId('settings-pets').contains(byId('coat-row')) &&
-    byId('settings-behavior').contains(byId('home-ways')) &&
-    byId('settings-behavior').contains(byId('places')) &&
+    byId('settings-general').contains(byId('home-ways')) &&
+    byId('settings-general').contains(byId('places')) &&
+    byId('unlocks-gacha').firstElementChild === byId('hoard') &&
+    byId('hoard').firstElementChild === byId('chest-card') &&
     byId('settings-unlocks').contains(byId('wardrobe')) &&
     byId('bowl-look').closest('details') &&
     byId('toy-box-row').closest('details');

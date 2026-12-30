@@ -33,7 +33,9 @@ pub struct Play {
     seek_age: f32,
     dirty: bool,
     hold_chest: bool,
+    owner: String,
     dpi: f32,
+    pet_px: f32,
 }
 
 pub struct Tick<'a> {
@@ -60,12 +62,18 @@ impl Play {
             seek_age: 0.0,
             dirty: false,
             hold_chest: false,
+            owner: String::new(),
             dpi: 1.0,
+            pet_px: 96.0,
         }
     }
 
     pub fn set_dpi(&mut self, dpi: f32) {
         self.dpi = if dpi.is_finite() && dpi > 0.0 { dpi.clamp(0.5, 8.0) } else { 1.0 };
+    }
+
+    pub fn set_pet_px(&mut self, px: f32) {
+        self.pet_px = if px.is_finite() && px > 0.0 { px } else { 96.0 };
     }
 
     pub fn dirty(&self) -> bool {
@@ -86,6 +94,7 @@ impl Play {
         self.opening = 0.01;
         self.seek_age = 0.0;
         self.hold_chest = true;
+        self.owner = settings.look.species.id().to_string();
     }
 
     pub fn wear_gift(&mut self, settings: &mut Settings, slot: Slot, design: u8) {
@@ -173,6 +182,7 @@ impl Play {
             self.opening = 0.01;
             self.seek_age = 0.0;
             self.hold_chest = true;
+            self.owner = settings.look.species.id().to_string();
         }
         if clicked
             && let Some(p) = pointer
@@ -241,7 +251,7 @@ impl Play {
             return Vec::new();
         }
         let mut spots = Vec::new();
-        if settings.show_home {
+        if settings.shown_home().is_some() {
             spots.extend(self.drops.iter().map(|d| d.at));
         }
         if let Some(chest) = self.chest {
@@ -252,11 +262,11 @@ impl Play {
             spots.push((chest.0 + 26.0 * dpi, chest.1 + 18.0 * dpi));
             spots.push((chest.0 + 40.0 * dpi, chest.1 - 12.0 * dpi));
         }
-        if settings.show_home {
+        if settings.shown_home().is_some() {
             if settings.hoard.bowl > 0 {
                 spots.push(bowl_at(settings, pet_at, self.dpi));
             }
-            let counter = loot::beside_home(settings.shown_home(), pet_at, home_scale(settings, self.dpi));
+            let counter = loot::beside_home(settings.shown_home(), pet_at, home_scale(self.pet_px, self.dpi));
             let half = f64::from(loot::counter_half(settings.hoard.coins) * self.dpi);
             spots.push(counter);
             spots.push((counter.0 - half, counter.1));
@@ -281,7 +291,7 @@ impl Play {
             return;
         }
         let at = |p: (f64, f64)| Vec2::new((p.0 - origin.0) as f32, (p.1 - origin.1) as f32);
-        if settings.show_home {
+        if settings.shown_home().is_some() {
             for drop in &self.drops {
                 loot::coin(layer, at(drop.at), self.dpi, drop.kind, loot::bob(drop.age) * self.dpi);
             }
@@ -299,10 +309,10 @@ impl Play {
                 loot::gift(layer, at(gift_spot(origin_gift, i, self.dpi)), self.dpi, *item, reveal.fresh[i]);
             }
         }
-        if settings.show_home {
+        if settings.shown_home().is_some() {
             loot::counter(
                 layer,
-                at(loot::beside_home(settings.shown_home(), pet_at, home_scale(settings, self.dpi))),
+                at(loot::beside_home(settings.shown_home(), pet_at, home_scale(self.pet_px, self.dpi))),
                 self.dpi,
                 settings.hoard.coins,
             );
@@ -310,7 +320,7 @@ impl Play {
     }
 
     fn spawn_chest(&mut self, settings: &mut Settings, pet_at: (f64, f64)) {
-        let at = loot::chest_spot(settings.shown_home(), pet_at, home_scale(settings, self.dpi));
+        let at = loot::chest_spot(settings.shown_home(), pet_at, home_scale(self.pet_px, self.dpi));
         let at = (at.0.floor(), at.1.floor());
         self.chest = Some(at);
         self.stage = Some(at);
@@ -347,13 +357,16 @@ impl Play {
             self.opening += dt;
             return;
         }
-        if let Some(pull) = settings.hoard.open(settings.look.species.id(), self.roll()) {
+        let pet =
+            if self.owner.is_empty() { settings.look.species.id().to_string() } else { self.owner.clone() };
+        if let Some(pull) = settings.hoard.open(&pet, self.roll()) {
             self.show(pull);
             self.dirty = true;
         }
         self.chest = None;
         self.opening = 0.0;
         self.seek_age = 0.0;
+        self.owner.clear();
     }
 
     fn show(&mut self, pull: Pull) {
@@ -401,6 +414,7 @@ impl Play {
         self.opening = 0.0;
         self.reveal = None;
         self.hold_chest = false;
+        self.owner.clear();
         pet.go_for(None);
     }
 
@@ -441,8 +455,8 @@ fn ground(spot: (f64, f64), pet_at: (f64, f64), reach: f64) -> Vec2 {
     ))
 }
 
-fn home_scale(settings: &Settings, dpi: f32) -> f32 {
-    pitterpat_core::homes::scale_for(settings.look.pixels_per_unit()) * dpi
+fn home_scale(pet_px: f32, dpi: f32) -> f32 {
+    pitterpat_core::homes::scale_for(pet_px) * dpi
 }
 
 #[cfg(test)]
@@ -505,7 +519,7 @@ mod tests {
         let mut play = Play::new(3);
         play.ask_chest(&mut settings, (80.0, 90.0));
         let chest = play.chest.expect("chest");
-        let near_pet = loot::chest_spot(None, (80.0, 90.0), home_scale(&settings, 1.0));
+        let near_pet = loot::chest_spot(None, (80.0, 90.0), home_scale(play.pet_px, 1.0));
         assert!((chest.0 - near_pet.0).abs() < 1.0 && (chest.1 - near_pet.1).abs() < 1.0);
         assert_eq!(settings.hoard.coins, gacha::PULL_COST);
     }
@@ -570,5 +584,23 @@ mod tests {
         assert!(!play.blocks_click(&settings, Some((chest.0 + 60.0, chest.1))));
         play.set_dpi(2.0);
         assert!(play.blocks_click(&settings, Some((chest.0 + 60.0, chest.1))));
+    }
+
+    #[test]
+    fn switching_pets_while_a_chest_opens_keeps_the_gift_with_the_first_pet() {
+        let mut settings = Settings { gacha: true, ..Settings::default() };
+        settings.hoard.coins = gacha::PULL_COST;
+        let mut play = Play::new(9);
+        let mut pet = Pet::new(settings.look.species, 0, pitterpat_core::wear::Accessory::None, 1);
+        play.ask_chest(&mut settings, (200.0, 200.0));
+        settings.look.species = pitterpat_core::animals::Species::Fox;
+        for _ in 0..20 {
+            play.open_chest(&mut settings, &mut pet, (200.0, 200.0), 40.0, 0.1);
+        }
+        assert!(play.reveal.is_some());
+        assert!(!settings.hoard.bag("mainecoon").is_empty());
+        assert!(settings.hoard.bag("fox").is_empty());
+        assert!(settings.hoard.coins < gacha::PULL_COST + 20);
+        assert!(settings.hoard.coins + gacha::PULL_COST >= gacha::PULL_COST);
     }
 }

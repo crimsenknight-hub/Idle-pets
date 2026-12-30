@@ -203,7 +203,7 @@ fn arrange_pages() {
 }
 
 fn select_page(page: &str) {
-    for id in ["general", "pets", "behavior", "unlocks"] {
+    for id in ["general", "pets", "unlocks"] {
         show(&format!("settings-{id}"), id == page);
     }
     each("#settings-nav [data-page]", |button| {
@@ -542,7 +542,12 @@ fn offer_hoard(page: &Shared) {
         pick.set_text_content(Some(item.name()));
         let page_pick = page.clone();
         on(&pick, "click", move |_: web_sys::Event| {
-            if with(&page_pick, |p| !p.app.get("starter").is_empty()).unwrap_or(false) {
+            if with(&page_pick, |p| {
+                !p.app.get("starter").is_empty()
+                    || p.app.get("owned").split(',').any(|code| code == item.code())
+            })
+            .unwrap_or(false)
+            {
                 return;
             }
             change(&page_pick, "starter", item.code());
@@ -661,10 +666,10 @@ fn preview(panel: &mut Panel) {
     let style = |key| app.get(key).parse::<u8>().unwrap_or(0);
     let alpha = 1.0 - app.get("see_through").parse::<f32>().unwrap_or(0.0).clamp(0.0, 80.0) / 100.0;
     let size = panel.look.size;
-    let width = (45.0 + (size as f32 - 48.0) / 192.0 * 55.0).clamp(45.0, 100.0);
+    let _ = size;
     let _ = find::<HtmlElement>("preview-pet").style().set_property("opacity", &alpha.to_string());
     let _ = find::<HtmlElement>("preview-home").style().set_property("opacity", &alpha.to_string());
-    let _ = find::<HtmlElement>("stage").style().set_property("width", &format!("{width}%"));
+    let _ = find::<HtmlElement>("stage").style().set_property("width", "100%");
     say("preview-label", &format!("{} · {} px", panel.look.species.habits().name, size));
 
     let mut name = Layer::new(300, 80);
@@ -915,6 +920,7 @@ fn draw(page: &Shared) {
     let coins = p.app.get("coins");
     let balance = if coins.is_empty() { "0 coins".into() } else { format!("{coins} coins") };
     say("coin-balance", &balance);
+    show("coin-balance", p.app.is_on("show_home"));
     let complete = p.app.is_on("complete");
     say(
         "collection",
@@ -923,7 +929,7 @@ fn draw(page: &Shared) {
         } else if complete {
             "Collection complete"
         } else if p.app.get("starter").is_empty() {
-            "Choose a free starter gift to begin."
+            "Choose one free gift this pet does not already own."
         } else {
             ""
         },
@@ -937,9 +943,13 @@ fn draw(page: &Shared) {
     let buy: HtmlElement = find("buy-chest");
     let _ = buy.toggle_attribute_with_force("disabled", !ready);
     each("#starters [data-starter]", |b| {
-        let chosen = b.get_attribute("data-starter").as_deref() == Some(p.app.get("starter"));
+        let code = b.get_attribute("data-starter").unwrap_or_default();
+        let chosen = code == p.app.get("starter");
+        let owned = p.app.get("owned").split(',').any(|owned| owned == code);
         press(&b, chosen);
-        let _ = b.toggle_attribute_with_force("disabled", !p.app.get("starter").is_empty() && !chosen);
+        let _ = b.toggle_attribute_with_force("hidden", owned && !chosen);
+        let _ =
+            b.toggle_attribute_with_force("disabled", owned || (!p.app.get("starter").is_empty() && !chosen));
     });
     let hunger = p.app.get("hunger").parse::<f32>().unwrap_or(0.0) * 100.0;
     let thirst = p.app.get("thirst").parse::<f32>().unwrap_or(0.0) * 100.0;
