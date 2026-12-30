@@ -278,9 +278,9 @@ impl Settings {
                 "roam" => s.roam = switch,
                 "gacha" => s.gacha = switch,
                 "see_through" => s.see_through = number(0.0, 80.0, s.see_through),
-                "name_ink" => s.name_ink = colour(value),
-                "name_back" => s.name_back = colour(value),
-                "name_edge" => s.name_edge = colour(value),
+                "name_ink" => s.name_ink = pitterpat_core::yard::name_colour(value),
+                "name_back" => s.name_back = pitterpat_core::yard::name_colour(value),
+                "name_edge" => s.name_edge = pitterpat_core::yard::name_colour(value),
                 "bowl_skin" => {
                     s.bowl_skin = value.parse().unwrap_or(0).min(pitterpat_core::bowls::BOWL_SKINS as u8 - 1)
                 }
@@ -400,9 +400,9 @@ impl Settings {
             self.roam,
             self.gacha,
             self.see_through,
-            show_colour(self.name_ink),
-            show_colour(self.name_back),
-            show_colour(self.name_edge),
+            pitterpat_core::yard::name_colour_text(self.name_ink),
+            pitterpat_core::yard::name_colour_text(self.name_back),
+            pitterpat_core::yard::name_colour_text(self.name_edge),
             self.bowl_skin,
             show_colour(self.bowl_colour)
         );
@@ -477,6 +477,15 @@ mod tests {
             print_ink: 0xC45A78,
             ..Settings::default()
         };
+        assert_eq!(Settings::parse(&s.render()), s);
+    }
+
+    #[test]
+    fn name_plate_colours_survive_a_save_including_black() {
+        let s = Settings::parse("name_ink=000000\nname_back=FE92CC\nname_edge=1F497D");
+        assert_eq!(pitterpat_core::yard::name_colour_text(s.name_ink), "000000");
+        assert_eq!(s.name_back, 0xFE92CC);
+        assert_eq!(s.name_edge, 0x1F497D);
         assert_eq!(Settings::parse(&s.render()), s);
     }
 

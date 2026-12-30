@@ -234,7 +234,10 @@ fn offer_looks(page: &Shared) {
         let value = find::<web_sys::HtmlInputElement>("see-through").value();
         change(&page_slide, "see_through", value);
     });
-    for (id, key) in [("name-ink", "name_ink"), ("name-back", "name_back"), ("name-edge", "name_edge")] {
+    for (id, key) in [
+        ("name-ink", "name_ink"), ("name-back", "name_back"), ("name-edge", "name_edge"),
+        ("nameplate-ink", "name_ink"), ("nameplate-back", "name_back"), ("nameplate-edge", "name_edge"),
+    ] {
         let input: web_sys::HtmlInputElement = find(id);
         let page = page.clone();
         on(&input, "input", move |_: web_sys::Event| {
@@ -242,14 +245,14 @@ fn offer_looks(page: &Shared) {
             change(&page, key, value);
         });
     }
-    let reset: HtmlElement = find("name-reset");
-    let page_reset = page.clone();
-    on(&reset, "click", move |_: web_sys::Event| {
-        change(&page_reset, "name_ink", "default".into());
-        change(&page_reset, "name_back", "default".into());
-        change(&page_reset, "name_edge", "default".into());
-        refresh(&page_reset);
-    });
+    for id in ["name-reset", "nameplate-reset"] {
+        let reset: HtmlElement = find(id);
+        let page_reset = page.clone();
+        on(&reset, "click", move |_: web_sys::Event| {
+            change_many(&page_reset, &[("name_ink", "default"), ("name_back", "default"), ("name_edge", "default")]);
+            refresh(&page_reset);
+        });
+    }
 }
 
 fn offer_pets(page: &Shared) {
@@ -468,7 +471,21 @@ fn offer_wardrobe(page: &Shared) {
             let _ = button.set_attribute("data-slot", slot.id());
             let _ = button.set_attribute("data-design", &design.to_string());
             let name = if design == 0 { "None" } else { Outfit::names(slot)[(design - 1) as usize] };
-            button.set_text_content(Some(name));
+            if slot == Slot::Border {
+                use pitterpat_core::yard::{self, Layer, Plate};
+                let canvas: web_sys::HtmlCanvasElement = make("canvas");
+                let _ = canvas.set_attribute("aria-hidden", "true");
+                let mut layer = Layer::new(112, 64);
+                yard::plate(&mut layer, pitterpat_core::glam::vec2(56.0, 32.0), 2.0,
+                    Plate { name: "Pet", design: 0, border: design, ink: 0, back: 0, edge: 0 });
+                paint_canvas(&canvas, &layer);
+                let _ = button.append_child(&canvas);
+                let label: HtmlElement = make("span");
+                label.set_text_content(Some(name));
+                let _ = button.append_child(&label);
+            } else {
+                button.set_text_content(Some(name));
+            }
             if design > 0 {
                 let item = Item { slot, design };
                 let _ = button.set_attribute("data-rarity", item.rarity().id());
@@ -632,18 +649,18 @@ fn preview(panel: &mut Panel) {
     let _ = find::<HtmlElement>("stage").style().set_property("width", &format!("{width}%"));
     say("preview-label", &format!("{} · {} px", panel.look.species.habits().name, size));
 
-    let mut name = Layer::new(300, 52);
+    let mut name = Layer::new(300, 80);
     yard::plate(
         &mut name,
-        vec2(150.0, 26.0),
+        vec2(150.0, 40.0),
         2.0,
         Plate {
             name: app.get("name"),
             design: 0,
             border: panel.outfit.border,
-            ink: colour("name_ink"),
-            back: colour("name_back"),
-            edge: colour("name_edge"),
+            ink: yard::name_colour(app.get("name_ink")),
+            back: yard::name_colour(app.get("name_back")),
+            edge: yard::name_colour(app.get("name_edge")),
         },
     );
     paint_preview("preview-name", &name);
@@ -679,6 +696,10 @@ fn preview(panel: &mut Panel) {
 
 fn paint_preview(id: &str, layer: &pitterpat_core::yard::Layer) {
     let canvas: web_sys::HtmlCanvasElement = find(id);
+    paint_canvas(&canvas, layer);
+}
+
+fn paint_canvas(canvas: &web_sys::HtmlCanvasElement, layer: &pitterpat_core::yard::Layer) {
     let Some(context) =
         canvas.get_context("2d").ok().flatten().and_then(|c| c.dyn_into::<web_sys::CanvasRenderingContext2d>().ok())
     else {
@@ -763,11 +784,15 @@ fn draw(page: &Shared) {
         "see-through-value",
         &format!("{}%", p.app.get("see_through").parse::<f32>().unwrap_or(0.0).round() as i32),
     );
+    let [ink, fill, edge] = pitterpat_core::yard::name_palette(p.outfit.border);
     for (id, key, fallback) in [
-        ("name-ink", "name_ink", "#5a4638"),
-        ("name-back", "name_back", "#f7f1ea"),
-        ("name-edge", "name_edge", "#c4a574"),
-        ("print-ink", "print_ink", "#c49a88"),
+        ("name-ink", "name_ink", format!("#{ink:06x}")),
+        ("name-back", "name_back", format!("#{fill:06x}")),
+        ("name-edge", "name_edge", format!("#{edge:06x}")),
+        ("nameplate-ink", "name_ink", format!("#{ink:06x}")),
+        ("nameplate-back", "name_back", format!("#{fill:06x}")),
+        ("nameplate-edge", "name_edge", format!("#{edge:06x}")),
+        ("print-ink", "print_ink", "#c49a88".to_string()),
     ] {
         let input: web_sys::HtmlInputElement = find(id);
         if document().active_element().as_ref() != Some(input.unchecked_ref()) {

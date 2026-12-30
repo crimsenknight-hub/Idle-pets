@@ -112,6 +112,33 @@ setTimeout(() => {
   document.body.dataset.randomOutfits = passed ? 'pass' : 'fail';
 }, 1700);
 ";
+const NAMEPLATES: &str = "
+setTimeout(() => {
+  const byId = id => document.getElementById(id);
+  document.querySelector('[data-page=general]').click();
+  const edit = (id, value) => {
+    const input = byId(id);
+    input.value = value;
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+  };
+  edit('pet-name', 'Teddy');
+  document.querySelector('[data-page=unlocks]').click();
+  const choices = [...byId('border').querySelectorAll('[data-slot=border]')];
+  const all = choices.length === 16 && choices.every(b => !!b.querySelector('canvas') && !b.disabled);
+  const bone = choices.find(b => b.dataset.design === '6');
+  bone.click();
+  const active = bone.getAttribute('aria-pressed') === 'true';
+  edit('nameplate-back', '#27aacc');
+  edit('nameplate-ink', '#000000');
+  const sync = byId('name-back').value === '#27aacc' && byId('name-ink').value === '#000000';
+  const view = byId('preview-name');
+  const pixels = view.getContext('2d').getImageData(0, 0, view.width, view.height).data;
+  const drawn = pixels.some((v, i) => i % 4 === 3 && v > 0);
+  byId('nameplate-reset').click();
+  const reset = byId('name-back').value === '#f5e9cf' && byId('nameplate-back').value === '#f5e9cf';
+  document.body.dataset.nameplates = all && active && sync && drawn && reset ? 'pass' : 'fail';
+}, 1700);
+";
 const SWIMMING: &str = "
 setTimeout(() => document.querySelector('#animals [data-id=octopus]').click(), 1500);
 setInterval(() => {
@@ -184,6 +211,17 @@ fn random_outfits_reroll_all_categories_after_repeated_clicks_and_remove_all() {
     let app = FakeApp::start(true);
     let visit = open(&site, &browser, &SCREENS[1], CHOOSING_TAKES, "", RANDOM_OUTFITS, Some(&app));
     assert!(visit.page.contains("data-random-outfits=\"pass\""), "outfits did not reroll");
+    assert!(!visit.log.lines().any(is_failure), "{}", visit.log);
+}
+
+#[test]
+fn name_plate_shapes_and_colours_stay_in_sync() {
+    let (Ok(site), Ok(browser)) = (built_site(), browser()) else {
+        return println!("skipped, see the other test");
+    };
+    let app = FakeApp::start(true);
+    let visit = open(&site, &browser, &SCREENS[1], CHOOSING_TAKES, "", NAMEPLATES, Some(&app));
+    assert!(visit.page.contains("data-nameplates=\"pass\""), "nameplates did not stay in sync");
     assert!(!visit.log.lines().any(is_failure), "{}", visit.log);
 }
 

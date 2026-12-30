@@ -163,6 +163,10 @@ input[type="color"] { width: 2.4rem; height: 2rem; padding: 0; border: 2px solid
 .wardrobe summary { font-weight: 800; cursor: pointer; }
 .wardrobe .row { display: flex; flex-wrap: wrap; gap: .5rem; }
 .wardrobe .row button { white-space: nowrap; }
+.wardrobe #border { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.2rem), 1fr)); }
+.wardrobe #border button { display: grid; justify-items: center; align-content: center; gap: .15rem; padding: .35rem .45rem; min-height: 4.2rem; white-space: normal; line-height: 1.15; }
+.wardrobe #border canvas { display: block; width: 4.6rem; height: auto; max-width: 100%; }
+.wardrobe #nameplate-colours { margin-top: .75rem; align-items: center; }
 .connected #toys, .connected #toy-size, .connected #care { display: flex; }
 .connected #needs { display: block; }
 .connected #care-block { display: grid; }

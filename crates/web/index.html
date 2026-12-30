@@ -104,7 +104,7 @@
           <details><summary>Hat</summary><div class="row" id="hat" role="group" aria-label="Hat"></div></details>
           <details><summary>Outfit</summary><div class="row" id="outfit" role="group" aria-label="Outfit"></div></details>
           <details><summary>Extras</summary><div class="row" id="extra" role="group" aria-label="Extras"></div></details>
-          <details><summary>Name border</summary><div class="row" id="border" role="group" aria-label="Name border"></div></details>
+          <details><summary>Nameplates</summary><div class="row" id="border" role="group" aria-label="Nameplate shape"></div><div class="row" id="nameplate-colours"><label>Text <input id="nameplate-ink" type="color" value="#4e3c35" aria-label="Nameplate text colour"></label><label>Fill <input id="nameplate-back" type="color" value="#f7f1ea" aria-label="Nameplate fill colour"></label><label>Outline <input id="nameplate-edge" type="color" value="#c4a574" aria-label="Nameplate outline colour"></label><button type="button" id="nameplate-reset">Reset colours</button></div></details>
         </div>
         <div id="wardrobe-actions"><h3>Wardrobe</h3><div class="row"><button type="button" id="random-outfit">Random outfit</button><button type="button" id="remove-all">Remove all</button></div></div>
         <div id="home-row"><h3>Home</h3><div class="stack"><div class="row" id="homes" role="group" aria-label="Home style"></div><div class="row" id="home-ways" role="group" aria-label="Stay home or follow"></div><div class="row" id="places" role="group" aria-label="Place bed, bowls and toy box"></div><p class="small" id="placing-hint" hidden>Click the desktop where it should sit. You can also double-click the bed, a bowl or the toy box, move the mouse, and click to put it down. Dragging still works.</p></div></div>
@@ -117,7 +117,7 @@
         <div id="size-row"><h3>Size</h3><div class="row" id="sizes" role="group" aria-label="Size"></div></div>
         <div id="outline-row"><h3>Outline</h3><div class="row" id="outlines" role="group" aria-label="Outline"></div></div>
         <div id="opacity-row"><h3>See-through</h3><div class="stack"><input id="see-through" type="range" min="0" max="80" value="0" aria-label="See-through"><p class="small" id="see-through-value">0%</p></div></div>
-        <div id="name-colours-row"><h3>Name colours</h3><div class="row"><label>Text <input id="name-ink" type="color" value="#5a4638" aria-label="Name text colour"></label><label>Plate <input id="name-back" type="color" value="#f7f1ea" aria-label="Name plate colour"></label><label>Border <input id="name-edge" type="color" value="#c4a574" aria-label="Name border colour"></label><button type="button" id="name-reset">Reset colours</button></div></div>
+        <div id="name-colours-row"><h3>Nameplate colours</h3><div class="row"><label>Text <input id="name-ink" type="color" value="#4e3c35" aria-label="Name text colour"></label><label>Fill <input id="name-back" type="color" value="#f7f1ea" aria-label="Name plate colour"></label><label>Outline <input id="name-edge" type="color" value="#c4a574" aria-label="Name border colour"></label><button type="button" id="name-reset">Reset colours</button></div></div>
       </div>
       <div class="command">
         <p>Get this exact one on your desktop once Pitterpat is installed, or choose the same things from its tray menu.</p>
@@ -139,7 +139,7 @@
   <aside id="preview">
     <h2 class="preview-only">Live preview</h2>
     <div id="preview-pet"><div id="stage"><canvas id="big" role="img" aria-label="The animal you have chosen"></canvas></div>
-      <canvas id="preview-name" class="preview-only" width="300" height="52" aria-label="Name plate preview"></canvas>
+      <canvas id="preview-name" class="preview-only" width="300" height="80" aria-label="Name plate preview"></canvas>
     </div>
     <canvas id="preview-home" class="preview-only" width="300" height="160" aria-label="Home and accessory preview"></canvas>
     <p id="preview-label" class="preview-only small" aria-live="polite"></p>

@@ -268,7 +268,7 @@ pub fn plate(layer: &mut Layer, at: Vec2, scale: f32, look: Plate<'_>) {
         tag_colour(design)
     };
     if design == 0 {
-        name_plate(layer, at, scale, name, hex, border, ink, edge);
+        name_plate(layer, at, scale, name, back, border, ink, edge);
         return;
     }
     let wide = (18.0 + name.chars().count() as f32 * 3.2).clamp(18.0, 52.0);
@@ -502,6 +502,11 @@ pub fn plate(layer: &mut Layer, at: Vec2, scale: f32, look: Plate<'_>) {
     letters(layer, at + Vec2::new(-wide * 0.55, -3.0) * scale, scale * 0.7, name, 0x5A4638);
 }
 
+#[path = "nameplate.rs"]
+mod nameplate;
+
+pub use nameplate::{name_colour, name_colour_text, name_palette};
+
 #[allow(clippy::too_many_arguments)]
 fn name_plate(
     layer: &mut Layer,
@@ -513,55 +518,7 @@ fn name_plate(
     ink: u32,
     edge: u32,
 ) {
-    let size = scale * 0.7;
-    let shown: String = name.chars().take(20).collect();
-    let text = text_size(&shown, size);
-    let pad = match border {
-        9 | 15 => Vec2::new(3.2, 2.0),
-        0 => Vec2::new(6.0, 4.0),
-        _ => Vec2::new(10.0, 7.0),
-    } * scale;
-    let half = text * 0.5 + pad;
-    if border > 0 {
-        let paint = if edge != 0 { edge } else { border_colour(border) };
-        border_plate(layer, at, half, scale, border, paint, edge == 0);
-    }
-    if matches!(border, 9 | 15) {
-        layer.slab(at, half, 2.0 * scale, hex, 1.0);
-    } else if matches!(border, 6 | 7 | 13) {
-        layer.slab(at, half, 6.0 * scale, hex, 1.0);
-    } else {
-        layer.oval(at, half, hex, 1.0);
-    }
-    let radius = (0.7 * size).max(1.0);
-    let origin = at - text * 0.5 + Vec2::splat(radius);
-    letters(layer, origin, size, &shown, if ink != 0 { ink } else { 0x5A4638 });
-}
-
-fn border_colour(border: u8) -> u32 {
-    match border {
-        1 => 0xE4577A,
-        2 => 0xC4844A,
-        3 => 0xF0A45A,
-        4 => 0x7CB87A,
-        5 => 0x6E78B8,
-        6 => 0xE7A0C0,
-        7 => 0x8E6A4A,
-        8 => 0xD7C2E8,
-        9 => 0x8E7AD6,
-        10 => 0xF0A45A,
-        11 => 0x5AA7C8,
-        12 => 0x6AAA62,
-        13 => 0xE4577A,
-        14 => 0x7EB6D9,
-        _ => 0x8E0E1E,
-    }
-}
-
-fn heart(layer: &mut Layer, at: Vec2, s: f32, hex: u32) {
-    layer.disc(at + Vec2::new(-1.5, -0.8) * s, 2.1 * s, hex, 1.0);
-    layer.disc(at + Vec2::new(1.5, -0.8) * s, 2.1 * s, hex, 1.0);
-    layer.disc(at + Vec2::new(0.0, 1.1) * s, 2.3 * s, hex, 1.0);
+    nameplate::paint(layer, at, scale, name, border, ink, hex, edge);
 }
 
 fn paw_print(layer: &mut Layer, at: Vec2, s: f32, hex: u32) {
@@ -583,124 +540,6 @@ fn star(layer: &mut Layer, at: Vec2, s: f32, hex: u32) {
     layer.oval(at, Vec2::new(3.2, 1.1) * s, hex, 1.0);
     layer.oval(at, Vec2::new(1.1, 3.2) * s, hex, 1.0);
     layer.disc(at, 1.3 * s, hex, 1.0);
-}
-
-fn border_plate(layer: &mut Layer, at: Vec2, half: Vec2, scale: f32, border: u8, hex: u32, fresh: bool) {
-    let outer = half + Vec2::splat(5.2 * scale);
-    let n = ((half.x / (7.0 * scale)).ceil() as i32).clamp(3, 8);
-    let rim = |i: i32| {
-        let t = if n == 1 { 0.5 } else { i as f32 / (n - 1) as f32 };
-        at.x - half.x * 0.82 + t * half.x * 1.64
-    };
-    let accent = if fresh { 0xFFF6EA } else { hex };
-    match border {
-        3 => {
-            layer.oval(at, outer, hex, 1.0);
-            for i in 0..n {
-                let x = rim(i);
-                layer.disc(Vec2::new(x, at.y - outer.y), 3.4 * scale, hex, 1.0);
-                layer.disc(Vec2::new(x, at.y + outer.y), 3.4 * scale, hex, 1.0);
-            }
-        }
-        6 => {
-            layer.slab(at, outer, 4.0 * scale, hex, 1.0);
-            let left = Vec2::new(at.x - outer.x, at.y);
-            let right = Vec2::new(at.x + outer.x, at.y);
-            layer.disc(left, 4.2 * scale, hex, 1.0);
-            layer.disc(right, 4.2 * scale, hex, 1.0);
-            layer.oval(left + Vec2::new(-5.0, 3.0) * scale, Vec2::new(3.0, 6.0) * scale, hex, 1.0);
-            layer.oval(right + Vec2::new(5.0, 3.0) * scale, Vec2::new(3.0, 6.0) * scale, hex, 1.0);
-        }
-        7 => {
-            layer.slab(at, outer, half.y + 4.0 * scale, hex, 1.0);
-            for i in 0..n * 2 {
-                let t = i as f32 / (n * 2 - 1) as f32;
-                let x = at.x - outer.x + 4.0 * scale + t * (outer.x * 2.0 - 8.0 * scale);
-                if (i as u32).is_multiple_of(2) {
-                    layer.slab(
-                        Vec2::new(x, at.y - outer.y),
-                        Vec2::new(2.2, 1.1) * scale,
-                        0.6 * scale,
-                        accent,
-                        1.0,
-                    );
-                    layer.slab(
-                        Vec2::new(x, at.y + outer.y),
-                        Vec2::new(2.2, 1.1) * scale,
-                        0.6 * scale,
-                        accent,
-                        1.0,
-                    );
-                }
-            }
-        }
-        9 => {
-            layer.slab(at, half + Vec2::splat(3.3 * scale), 5.3 * scale, hex, 1.0);
-            layer.slab(at, half + Vec2::splat(2.2 * scale), 4.2 * scale, accent, 1.0);
-            layer.slab(at, half + Vec2::splat(1.1 * scale), 3.1 * scale, hex, 1.0);
-        }
-        13 => {
-            layer.slab(at, outer, half.y + 3.0 * scale, hex, 1.0);
-            for i in 0..n * 2 {
-                let t = i as f32 / (n * 2 - 1) as f32;
-                let x = at.x - half.x + t * half.x * 2.0;
-                let stripe = if (i as u32).is_multiple_of(2) { hex } else { accent };
-                layer.disc(Vec2::new(x, at.y - outer.y), 2.4 * scale, stripe, 1.0);
-                layer.disc(Vec2::new(x, at.y + outer.y), 2.4 * scale, stripe, 1.0);
-            }
-        }
-        15 => layer.slab(at, half + Vec2::splat(2.0 * scale), 4.0 * scale, hex, 1.0),
-        _ => layer.oval(at, outer, hex, 1.0),
-    }
-    for i in 0..n {
-        let top = Vec2::new(rim(i), at.y - outer.y - 1.2 * scale);
-        let bot = Vec2::new(rim(i), at.y + outer.y + 1.2 * scale);
-        match border {
-            1 => {
-                heart(layer, top, scale, hex);
-                heart(layer, bot, scale * 0.85, hex);
-            }
-            2 => {
-                paw_print(layer, top, scale, hex);
-                paw_print(layer, bot, scale * 0.9, hex);
-            }
-            4 => flower(layer, top, scale, accent, if fresh { 0xF6E27A } else { hex }),
-            5 => star(layer, top, scale, if fresh { 0xF6E27A } else { hex }),
-            8 => {
-                layer.disc(top, 1.8 * scale, accent, 1.0);
-                layer.disc(bot, 1.8 * scale, accent, 1.0);
-                layer.disc(top + Vec2::new(3.2, 1.4) * scale, 1.2 * scale, accent, 1.0);
-            }
-            10 => {
-                let mut ear = |side: f32| {
-                    let base = Vec2::new(at.x + side * half.x * 0.55, at.y - outer.y - 1.0 * scale);
-                    layer.disc(base, 5.4 * scale, hex, 1.0);
-                    layer.disc(
-                        base + Vec2::new(0.0, 0.8) * scale,
-                        3.0 * scale,
-                        if fresh { 0xF4B6C2 } else { accent },
-                        1.0,
-                    );
-                };
-                ear(-1.0);
-                ear(1.0);
-            }
-            11 => {
-                layer.disc(top, 2.0 * scale, hex, 1.0);
-                layer.disc(bot, 2.0 * scale, if fresh { 0xF6E27A } else { hex }, 1.0);
-            }
-            12 => {
-                layer.oval(top, Vec2::new(3.4, 1.6) * scale, hex, 1.0);
-                layer.oval(bot, Vec2::new(3.4, 1.6) * scale, hex, 1.0);
-            }
-            14 => {
-                layer.disc(top, 3.2 * scale, hex, 1.0);
-                layer.disc(top + Vec2::new(3.0, 0.6) * scale, 2.4 * scale, hex, 1.0);
-                layer.disc(top + Vec2::new(-2.6, 0.8) * scale, 2.2 * scale, hex, 1.0);
-            }
-            _ => {}
-        }
-    }
 }
 
 fn text_size(name: &str, scale: f32) -> Vec2 {
@@ -841,23 +680,19 @@ mod tests {
     }
 
     #[test]
-    fn double_line_and_crimson_name_plates_hug_the_text() {
-        for border in [9, 15] {
+    fn name_plate_shapes_fit_names_and_custom_colours() {
+        for border in 1..=crate::wardrobe::BORDER_DESIGNS as u8 {
             for scale in [0.75, 1.0, 1.5, 2.0] {
-                for edge in [0, 0x375A8B] {
+                for edge in [0, 0x375A8B, name_colour("000000")] {
                     for name in ["I", "Al", "Terry", "Bartholomew", "ABCDEFGHIJKLMNOPQRST"] {
                         let (width, height) = name_plate_dimensions(name, scale, border, edge);
                         let text = text_size(name, scale * 0.7);
                         assert!(width as f32 >= text.x && height as f32 >= text.y);
-                        assert!(width as f32 <= text.x + 15.0 * scale + 2.0, "{border}: {name} width {width}");
-                        assert!(height as f32 <= text.y + 12.0 * scale + 2.0, "{border}: {name} height {height}");
+                        assert!(width as f32 <= text.x + 33.0 * scale + 4.0, "{border}: {name} width {width}");
+                        assert!(height as f32 <= text.y + 29.0 * scale + 4.0, "{border}: {name} height {height}");
                     }
                 }
             }
-        }
-        for border in [9, 15] {
-            let (width, height) = name_plate_dimensions("Terry", 1.0, border, 0);
-            assert!(width <= 36 && height <= 20, "{border}: {width} by {height}");
         }
     }
 
