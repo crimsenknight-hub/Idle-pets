@@ -162,15 +162,17 @@ fn fold(id: &str, label: &str) {
 }
 
 fn arrange_pages() {
-    for id in [
-        "name-row", "size-row", "outline-row", "coat-row", "opacity-row", "name-colours-row", "print-colour",
-    ] {
+    for id in
+        ["name-row", "size-row", "outline-row", "coat-row", "opacity-row", "name-colours-row", "print-colour"]
+    {
         move_into(id, "general-appearance");
     }
     for id in ["pet-switches", "home-row", "bowl-look", "toy-box-row"] {
         move_into(id, "general-home");
     }
-    for (id, label) in [("home-row", "Bed / home style"), ("bowl-look", "Bowls"), ("toy-box-row", "Toy chest")] {
+    for (id, label) in
+        [("home-row", "Bed / home style"), ("bowl-look", "Bowls"), ("toy-box-row", "Toy chest")]
+    {
         fold(id, label);
     }
     for id in ["care-block", "toys-row", "ask"] {
@@ -235,8 +237,12 @@ fn offer_looks(page: &Shared) {
         change(&page_slide, "see_through", value);
     });
     for (id, key) in [
-        ("name-ink", "name_ink"), ("name-back", "name_back"), ("name-edge", "name_edge"),
-        ("nameplate-ink", "name_ink"), ("nameplate-back", "name_back"), ("nameplate-edge", "name_edge"),
+        ("name-ink", "name_ink"),
+        ("name-back", "name_back"),
+        ("name-edge", "name_edge"),
+        ("nameplate-ink", "name_ink"),
+        ("nameplate-back", "name_back"),
+        ("nameplate-edge", "name_edge"),
     ] {
         let input: web_sys::HtmlInputElement = find(id);
         let page = page.clone();
@@ -249,7 +255,10 @@ fn offer_looks(page: &Shared) {
         let reset: HtmlElement = find(id);
         let page_reset = page.clone();
         on(&reset, "click", move |_: web_sys::Event| {
-            change_many(&page_reset, &[("name_ink", "default"), ("name_back", "default"), ("name_edge", "default")]);
+            change_many(
+                &page_reset,
+                &[("name_ink", "default"), ("name_back", "default"), ("name_edge", "default")],
+            );
             refresh(&page_reset);
         });
     }
@@ -457,7 +466,6 @@ fn offer_pets(page: &Shared) {
         });
         let _ = find::<Element>(row).append_child(&button);
     }
-
 }
 
 fn offer_wardrobe(page: &Shared) {
@@ -476,8 +484,12 @@ fn offer_wardrobe(page: &Shared) {
                 let canvas: web_sys::HtmlCanvasElement = make("canvas");
                 let _ = canvas.set_attribute("aria-hidden", "true");
                 let mut layer = Layer::new(112, 64);
-                yard::plate(&mut layer, pitterpat_core::glam::vec2(56.0, 32.0), 2.0,
-                    Plate { name: "Pet", design: 0, border: design, ink: 0, back: 0, edge: 0 });
+                yard::plate(
+                    &mut layer,
+                    pitterpat_core::glam::vec2(56.0, 32.0),
+                    2.0,
+                    Plate { name: "Pet", design: 0, border: design, ink: 0, back: 0, edge: 0 },
+                );
                 paint_canvas(&canvas, &layer);
                 let _ = button.append_child(&canvas);
                 let label: HtmlElement = make("span");
@@ -613,11 +625,7 @@ fn say(id: &str, text: &str) {
 }
 
 fn pet_switch(app: &App, key: &str) -> bool {
-    if app.knows(key) {
-        app.is_on(key)
-    } else {
-        matches!(key, "bell" | "prints")
-    }
+    if app.knows(key) { app.is_on(key) } else { matches!(key, "bell" | "prints") }
 }
 
 fn preview(panel: &mut Panel) {
@@ -626,15 +634,24 @@ fn preview(panel: &mut Panel) {
 
     let app = &panel.app;
     let fields = [
-        "name", "name_ink", "name_back", "name_edge", "see_through", "show_home", "home_style", "show_bowls",
-        "bowl_skin", "bowl_colour", "toy_box", "toy_box_style", "toy_box_colour", "prints", "print_ink",
+        "name",
+        "name_ink",
+        "name_back",
+        "name_edge",
+        "see_through",
+        "show_home",
+        "home_style",
+        "show_bowls",
+        "bowl_skin",
+        "bowl_colour",
+        "toy_box",
+        "toy_box_style",
+        "toy_box_colour",
+        "prints",
+        "print_ink",
     ];
-    let signature = format!(
-        "{:?}|{}|{}",
-        fields.map(|key| app.get(key)),
-        panel.look.code(),
-        panel.outfit.code()
-    );
+    let signature =
+        format!("{:?}|{}|{}", fields.map(|key| app.get(key)), panel.look.code(), panel.outfit.code());
     if panel.preview_signature == signature {
         return;
     }
@@ -673,15 +690,31 @@ fn preview(panel: &mut Panel) {
     }
     if pet_switch(app, "show_bowls") {
         yard::bowl_look(
-            &mut home, vec2(192.0, 116.0), 1.0, 1.0, false, style("bowl_skin"), colour("bowl_colour"),
+            &mut home,
+            vec2(192.0, 116.0),
+            1.0,
+            1.0,
+            false,
+            style("bowl_skin"),
+            colour("bowl_colour"),
         );
         yard::bowl_look(
-            &mut home, vec2(253.0, 116.0), 1.0, 1.0, true, style("bowl_skin"), colour("bowl_colour"),
+            &mut home,
+            vec2(253.0, 116.0),
+            1.0,
+            1.0,
+            true,
+            style("bowl_skin"),
+            colour("bowl_colour"),
         );
     }
     if pet_switch(app, "toy_box") {
         pitterpat_core::toybox::paint(
-            &mut home, vec2(223.0, 46.0), 0.8, style("toy_box_style"), colour("toy_box_colour"),
+            &mut home,
+            vec2(223.0, 46.0),
+            0.8,
+            style("toy_box_style"),
+            colour("toy_box_colour"),
         );
     }
     if pet_switch(app, "prints")
@@ -700,14 +733,18 @@ fn paint_preview(id: &str, layer: &pitterpat_core::yard::Layer) {
 }
 
 fn paint_canvas(canvas: &web_sys::HtmlCanvasElement, layer: &pitterpat_core::yard::Layer) {
-    let Some(context) =
-        canvas.get_context("2d").ok().flatten().and_then(|c| c.dyn_into::<web_sys::CanvasRenderingContext2d>().ok())
+    let Some(context) = canvas
+        .get_context("2d")
+        .ok()
+        .flatten()
+        .and_then(|c| c.dyn_into::<web_sys::CanvasRenderingContext2d>().ok())
     else {
         return;
     };
     let bytes: Vec<[u8; 4]> = layer.pixels.iter().map(|p| crate::hand::straight(*p)).collect();
     if let Ok(image) = web_sys::ImageData::new_with_u8_clamped_array(
-        wasm_bindgen::Clamped(bytes.as_flattened()), layer.width as u32,
+        wasm_bindgen::Clamped(bytes.as_flattened()),
+        layer.width as u32,
     ) {
         canvas.set_width(layer.width as u32);
         canvas.set_height(layer.height as u32);

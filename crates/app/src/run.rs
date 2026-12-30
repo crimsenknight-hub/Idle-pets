@@ -162,7 +162,8 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                     let seed = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map_or(1, |d| d.subsec_nanos() | 1);
-                    let previous = if fresh.outfit == Outfit::NONE { last_random_outfit } else { fresh.outfit };
+                    let previous =
+                        if fresh.outfit == Outfit::NONE { last_random_outfit } else { fresh.outfit };
                     fresh.outfit = pitterpat_core::gacha::random_outfit_after(
                         &fresh.hoard,
                         fresh.gacha,

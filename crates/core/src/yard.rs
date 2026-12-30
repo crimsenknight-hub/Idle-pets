@@ -688,8 +688,14 @@ mod tests {
                         let (width, height) = name_plate_dimensions(name, scale, border, edge);
                         let text = text_size(name, scale * 0.7);
                         assert!(width as f32 >= text.x && height as f32 >= text.y);
-                        assert!(width as f32 <= text.x + 33.0 * scale + 4.0, "{border}: {name} width {width}");
-                        assert!(height as f32 <= text.y + 29.0 * scale + 4.0, "{border}: {name} height {height}");
+                        assert!(
+                            width as f32 <= text.x + 33.0 * scale + 4.0,
+                            "{border}: {name} width {width}"
+                        );
+                        assert!(
+                            height as f32 <= text.y + 29.0 * scale + 4.0,
+                            "{border}: {name} height {height}"
+                        );
                     }
                 }
             }
