@@ -66,6 +66,10 @@ impl Mice {
         self.mice.iter_mut().fold(false, |any, (_, h)| std::mem::take(&mut h.pressed) || any)
     }
 
+    pub fn released(&mut self) -> bool {
+        self.mice.iter_mut().fold(false, |any, (_, h)| std::mem::take(&mut h.released) || any)
+    }
+
     pub fn held(&self) -> bool {
         self.mice.iter().any(|(_, h)| h.down)
     }
@@ -106,6 +110,7 @@ fn bits(codes: &[u16]) -> [u8; 96] {
 struct Hand {
     down: bool,
     pressed: bool,
+    released: bool,
     scroll: f32,
     coarse: i32,
     fine: i32,
@@ -119,6 +124,7 @@ impl Hand {
         let value = i32::from_ne_bytes([event[at + 4], event[at + 5], event[at + 6], event[at + 7]]);
         match (word(0), word(2)) {
             (EV_KEY, BTN_LEFT) => {
+                self.released |= self.down && value == 0;
                 self.down = value != 0;
                 self.pressed |= value == 1;
             }
@@ -171,7 +177,7 @@ mod tests {
     fn the_left_button_is_held_until_it_goes_up() {
         assert!(hand(&[(1, 0x110, 1), REPORT, (1, 0x111, 1), (1, 0x111, 0), REPORT]).down);
         let quick = hand(&[(1, 0x110, 1), REPORT, (1, 0x110, 0), REPORT]);
-        assert!(quick.pressed && !quick.down);
+        assert!(quick.pressed && quick.released && !quick.down);
         assert!(!hand(&[(1, 0x110, 1), REPORT, (EV_SYN, SYN_DROPPED, 0)]).down, "a lost release sticks");
     }
 

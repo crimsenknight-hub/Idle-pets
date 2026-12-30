@@ -670,7 +670,6 @@ fn preview(panel: &mut Panel) {
     let _ = size;
     let _ = find::<HtmlElement>("preview-pet").style().set_property("opacity", &alpha.to_string());
     let _ = find::<HtmlElement>("preview-home").style().set_property("opacity", &alpha.to_string());
-    let _ = find::<HtmlElement>("stage").style().set_property("width", "100%");
     say("preview-label", &format!("{} · {} px", panel.look.species.habits().name, size));
 
     let mut name = Layer::new(300, 80);
@@ -689,7 +688,9 @@ fn preview(panel: &mut Panel) {
     );
     let name = crop(&name);
     paint_preview("preview-name", &name);
-    let _ = find::<HtmlElement>("preview-name").style().set_property("width", &format!("{}px", name.width));
+    let _ = find::<HtmlElement>("preview-name")
+        .style()
+        .set_property("width", &format!("{}%", name.width as f32 / 3.0));
 
     let mut prints = Layer::new(120, 64);
     if pet_switch(app, "prints")
@@ -701,10 +702,9 @@ fn preview(panel: &mut Panel) {
     }
     let prints = crop(&prints);
     paint_preview("preview-prints", &prints);
-    let shown = find::<HtmlElement>("preview-home").client_width().max(300) as f32;
     let _ = find::<HtmlElement>("preview-prints")
         .style()
-        .set_property("width", &format!("{}px", prints.width as f32 * shown / 300.0));
+        .set_property("width", &format!("{}%", prints.width as f32 / 3.0));
 
     let mut home = Layer::new(300, 200);
     let home_style = style("home_style");
@@ -968,7 +968,7 @@ fn draw(page: &Shared) {
     let coins = p.app.get("coins");
     let balance = if coins.is_empty() { "0 coins".into() } else { format!("{coins} coins") };
     say("coin-balance", &balance);
-    show("coin-balance", p.app.is_on("show_home"));
+    show("coin-balance", p.app.is_on("gacha"));
     let complete = p.app.is_on("complete");
     say(
         "collection",
@@ -986,8 +986,18 @@ fn draw(page: &Shared) {
     show("starters", need_starter);
     show("starter-help", need_starter);
     show("chest-card", p.app.is_on("gacha"));
-    let ready = p.app.is_on("pull");
-    say("chest-ready", if ready { "Ready to open" } else { "Need 50 coins" });
+    let coins = p.app.get("coins").parse::<u32>().unwrap_or(0);
+    let ready = p.app.is_on("pull") || coins >= gacha::PULL_COST;
+    say(
+        "chest-ready",
+        if ready && !p.app.is_on("show_home") {
+            "Ready to open from this page"
+        } else if ready {
+            "Ready to open"
+        } else {
+            "Need 50 coins"
+        },
+    );
     let buy: HtmlElement = find("buy-chest");
     let _ = buy.toggle_attribute_with_force("disabled", !ready);
     each("#starters [data-starter]", |b| {

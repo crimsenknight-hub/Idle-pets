@@ -280,6 +280,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         play.set_pet_px(pet_px);
         fetch.set_dpi(dpi);
         let pressed = stage.clicked();
+        let lifted = stage.released();
         let down = stage.held();
         let hidden = settings.paused;
         let swallow = carry.tick(&mut settings, pointer, pressed, down, elapsed, dpi, hidden, pet_px);
@@ -298,6 +299,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         let toward = goal
             .map(|p| screen_to_ground(vec2(((p.0 - at.0) / reach) as f32, ((p.1 - at.1) / reach) as f32)));
         let clicked = pressed && !swallow;
+        let chest_click = (pressed || lifted) && !swallow;
         let held = down && !carry.holding();
         let loot_click = play.blocks_click(&settings, pointer) || fetch.blocks_click(&settings, pointer);
         let fetch_click = fetch.blocks_click(&settings, pointer);
@@ -378,7 +380,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             pet: &mut pet,
             pet_at: at,
             pointer,
-            clicked,
+            clicked: chest_click,
             elapsed,
             reach,
         });
@@ -412,6 +414,9 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 eprintln!("pitterpat: could not save settings: {e}");
             }
             seen = Settings::changed_at();
+        }
+        if let Some(open) = &link {
+            open.tell(status(&settings));
         }
         let step: Vec2 = ground_to_screen(travel.extend(0.0));
         if travel != Vec2::ZERO {

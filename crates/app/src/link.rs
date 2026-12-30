@@ -528,6 +528,22 @@ mod tests {
     }
 
     #[test]
+    fn exactly_fifty_coins_marks_a_chest_ready() {
+        let mut status = Status::default();
+        status.settings.hoard.coins = 50;
+        let link = Link::open(status).unwrap();
+        let state = ask(&link, "GET", "state", &from_ours(&link), "");
+        assert!(state.contains("coins = 50\n"), "{state}");
+        assert!(state.contains("pull = true\n"), "{state}");
+        let mut status = Status::default();
+        status.settings.hoard.coins = 49;
+        let link = Link::open(status).unwrap();
+        let state = ask(&link, "GET", "state", &from_ours(&link), "");
+        assert!(state.contains("coins = 49\n"), "{state}");
+        assert!(state.contains("pull = false\n"), "{state}");
+    }
+
+    #[test]
     fn values_are_kept_within_bounds_and_unknown_keys_go_nowhere() {
         let link = link();
         let odd =
