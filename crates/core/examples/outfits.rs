@@ -155,6 +155,7 @@ fn main() {
         Species::Penguin,
         Species::Horse,
         Species::Capybara,
+        Species::Birb,
     ] {
         let id = species.id();
         sheet(&format!("{dir}/{id}-clothes-{side}.pam"), species, Slot::Clothes, side);

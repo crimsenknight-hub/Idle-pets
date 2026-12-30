@@ -1032,4 +1032,201 @@ pub(super) fn clothes(parts: &mut Vec<Part>, b: &Blueprint, design: u8, hex: u32
             spots(parts, b, 0xFFF6EA, 3, s * 0.08);
         }
     }
+    theme_trim(parts, b, design, s);
+}
+
+fn theme_trim(parts: &mut Vec<Part>, b: &Blueprint, design: u8, s: f32) {
+    let bare = torso_skin(b);
+    let (mid, side, up) = ring_frame(b, 0.36);
+    let along = (b.spine.neck - b.spine.waist).normalize_or(Vec3::X);
+    let chest = sit_or(&bare, mid, along * 0.75 - up * 0.15, s * 0.08);
+    let flank = sit_or(&bare, mid, side, s * 0.08);
+    let mark = |parts: &mut Vec<Part>, at: Vec3, r: f32, hex: u32| {
+        if keep(b, at) {
+            parts.push(ball(THORAX, at, Vec3::splat(r * 1.65), hex));
+        }
+    };
+    match design {
+        1 => {
+            mark(parts, chest, s * 0.16, 0xE4576A);
+            mark(parts, chest + side * s * 0.10, s * 0.05, 0xF6E27A);
+        }
+        2 => mark(parts, chest, s * 0.08, 0xF7F1EA),
+        3 => {
+            mark(parts, chest, s * 0.10, 0xF7F1EA);
+            mark(parts, chest - up * s * 0.16, s * 0.08, 0xE4576A);
+        }
+        4 => star(parts, THORAX, chest, s * 0.28, 0xF6E27A),
+        5 => {
+            mark(parts, chest, s * 0.09, 0xF7F1EA);
+            mark(parts, flank, s * 0.08, 0xF7F1EA);
+        }
+        6 => mark(parts, chest, s * 0.07, 0xFFF6EA),
+        7 => {
+            mark(parts, chest + side * s * 0.16, s * 0.09, 0xF0D36A);
+            mark(parts, flank, s * 0.07, 0x8FB4D8);
+        }
+        8 => mark(parts, chest, s * 0.08, 0xF3E0C4),
+        9 => {
+            star(parts, THORAX, chest, s * 0.24, 0xF6E27A);
+            star(parts, LUMBAR, flank, s * 0.18, 0xF6E27A);
+        }
+        10 => flower(parts, chest, s * 0.55, 0xF2A0B8),
+        11 => {
+            mark(parts, chest, s * 0.12, 0xF7F1EA);
+            mark(parts, chest + side * s * 0.12, s * 0.08, 0xF7F1EA);
+        }
+        12 => mark(parts, chest, s * 0.08, 0xF7D6E4),
+        13 => {
+            mark(parts, chest, s * 0.07, 0xF6E27A);
+            mark(parts, chest - up * s * 0.14, s * 0.07, 0xF6E27A);
+        }
+        14 => {
+            mark(parts, chest, s * 0.08, 0xF0D36A);
+            mark(parts, flank, s * 0.08, 0xA9C4E8);
+        }
+        15 => {
+            mark(parts, chest, s * 0.08, 0xE4576A);
+            mark(parts, flank, s * 0.10, 0xF7F1EA);
+        }
+        16 => star(parts, THORAX, chest, s * 0.26, 0xF0D36A),
+        17 => {
+            mark(parts, flank, s * 0.06, 0xF7F1EA);
+            mark(parts, flank - up * s * 0.12, s * 0.06, 0xF7F1EA);
+        }
+        18 => mark(parts, chest - up * s * 0.10, s * 0.06, 0x41335A),
+        19 => {
+            mark(parts, chest, s * 0.07, 0xF6C7A8);
+            mark(parts, flank, s * 0.07, 0xFFF6EA);
+        }
+        20 => star(parts, THORAX, chest, s * 0.24, 0xF6E27A),
+        21 => {
+            mark(parts, chest, s * 0.07, 0xC4A574);
+            mark(parts, chest - up * s * 0.12, s * 0.07, 0xC4A574);
+        }
+        22 => mark(parts, chest, s * 0.08, 0xF7F1EA),
+        23 => {
+            mark(parts, chest, s * 0.11, 0xE4576A);
+            mark(parts, chest + up * s * 0.08, s * 0.05, 0x8FCB9B);
+        }
+        24 => {
+            mark(parts, chest, s * 0.11, 0xF7F1EA);
+            mark(parts, chest + side * s * 0.12, s * 0.08, 0xF7F1EA);
+        }
+        25 => flower(parts, chest, s * 0.48, 0xFFF6EA),
+        26 => mark(parts, chest, s * 0.07, 0xF7F1EA),
+        27 => mark(parts, chest, s * 0.09, 0xF3E0C4),
+        28 => {
+            mark(parts, chest, s * 0.06, 0xF7F1EA);
+            mark(parts, chest - up * s * 0.12, s * 0.06, 0xF7F1EA);
+            mark(parts, flank, s * 0.06, 0xF7F1EA);
+        }
+        29 => mark(parts, chest, s * 0.08, 0xF6E27A),
+        30 => {
+            mark(parts, chest, s * 0.06, 0xF7F1EA);
+            mark(parts, chest - up * s * 0.12, s * 0.06, 0xF7F1EA);
+        }
+        31 => {
+            mark(parts, chest, s * 0.07, 0xE4576A);
+            mark(parts, chest + side * s * 0.12, s * 0.05, 0xE4576A);
+            mark(parts, chest - up * s * 0.10, s * 0.05, 0xE4576A);
+        }
+        32 => {
+            mark(parts, flank, s * 0.06, 0xF7F1EA);
+            mark(parts, flank - up * s * 0.10, s * 0.06, 0x41335A);
+        }
+        33 => star(parts, THORAX, chest, s * 0.22, 0xF0D36A),
+        34 => mark(parts, chest, s * 0.08, 0xF7F1EA),
+        35 => star(parts, THORAX, chest, s * 0.24, 0xF6E27A),
+        36 => {
+            mark(parts, chest, s * 0.12, 0xF6E27A);
+            mark(parts, chest + side * s * 0.06, s * 0.08, 0x6E78B8);
+        }
+        37 => {
+            mark(parts, flank, s * 0.08, 0xF7D6E4);
+            mark(parts, chest, s * 0.07, 0xFFF6EA);
+        }
+        38 => {
+            mark(parts, chest, s * 0.07, 0x6E8F62);
+            mark(parts, flank, s * 0.07, 0x6E8F62);
+        }
+        39 => {
+            mark(parts, chest, s * 0.12, 0xF0A45A);
+            mark(parts, chest + up * s * 0.10, s * 0.05, 0x8FCB9B);
+        }
+        40 => {
+            mark(parts, chest, s * 0.08, 0xE4576A);
+            mark(parts, chest + side * s * 0.10, s * 0.07, 0x3E8F5A);
+        }
+        41 => {
+            mark(parts, chest, s * 0.07, 0xF7F1EA);
+            mark(parts, flank, s * 0.07, 0xF7F1EA);
+        }
+        42 => flower(parts, chest, s * 0.46, 0xF7D6E4),
+        43 => {
+            mark(parts, chest, s * 0.09, 0xE4576A);
+            mark(parts, chest + side * s * 0.10, s * 0.07, 0xE4576A);
+        }
+        44 => flower(parts, chest, s * 0.42, 0xF6E27A),
+        45 => flower(parts, chest, s * 0.50, 0xFFF6EA),
+        46 => mark(parts, flank, s * 0.07, 0xF7F1EA),
+        47 => {
+            mark(parts, chest, s * 0.10, 0xF2A0B8);
+            mark(parts, chest + side * s * 0.08, s * 0.07, 0xF2A0B8);
+        }
+        48 => mark(parts, flank, s * 0.06, 0xFFF6EA),
+        49 => {
+            mark(parts, chest, s * 0.06, 0xA9C8F0);
+            mark(parts, flank, s * 0.06, 0xF7F1EA);
+        }
+        50 => mark(parts, chest, s * 0.08, 0xF0D36A),
+        51 => {
+            mark(parts, chest, s * 0.06, 0xF3E0C4);
+            mark(parts, flank, s * 0.06, 0xC4A574);
+        }
+        52 => {
+            mark(parts, flank, s * 0.06, 0xF7F1EA);
+            mark(parts, chest, s * 0.06, 0xF7F1EA);
+        }
+        53 => mark(parts, chest, s * 0.07, 0xF7D6E4),
+        54 => {
+            mark(parts, chest, s * 0.06, 0xF7F1EA);
+            mark(parts, chest - up * s * 0.12, s * 0.06, 0x41335A);
+        }
+        55 => mark(parts, chest, s * 0.08, 0xF6E27A),
+        56 => {
+            mark(parts, chest, s * 0.08, 0xF6E27A);
+            mark(parts, flank, s * 0.08, 0xF7F1EA);
+        }
+        57 => {
+            mark(parts, chest, s * 0.08, 0xA9D4F5);
+            mark(parts, flank, s * 0.07, 0xF7F1EA);
+        }
+        58 => {
+            mark(parts, flank, s * 0.07, 0x41335A);
+            mark(parts, chest, s * 0.08, 0xF6E27A);
+        }
+        59 => {
+            mark(parts, chest, s * 0.05, 0x41335A);
+            mark(parts, flank, s * 0.07, 0x41335A);
+        }
+        60 => mark(parts, chest, s * 0.08, 0xF7F1EA),
+        61 => mark(parts, chest, s * 0.10, 0xFFF6EA),
+        62 => {
+            mark(parts, chest, s * 0.09, 0xF3E0C4);
+            mark(parts, chest + side * s * 0.10, s * 0.05, 0x41335A);
+        }
+        63 => mark(parts, chest, s * 0.10, 0xF6E27A),
+        64 => mark(parts, chest, s * 0.08, 0xF0D36A),
+        65 => star(parts, THORAX, chest, s * 0.22, 0xF6E27A),
+        66 => {
+            mark(parts, chest, s * 0.06, 0xF0D36A);
+            mark(parts, chest + side * s * 0.12, s * 0.05, 0xF0D36A);
+            mark(parts, chest - up * s * 0.10, s * 0.05, 0xF0D36A);
+        }
+        67 => mark(parts, flank, s * 0.08, 0xE4576A),
+        68 => mark(parts, chest, s * 0.08, 0xC4A574),
+        69 => star(parts, THORAX, chest, s * 0.24, 0xA9D4F5),
+        _ => mark(parts, chest, s * 0.07, 0xF7D6E4),
+    }
 }
