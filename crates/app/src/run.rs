@@ -22,6 +22,9 @@ const ICON: usize = 32;
 const VISIBLE_PIXELS: f32 = 0.3;
 const HIDDEN_POLL: Duration = Duration::from_millis(500);
 const GOOD_MANNERS: Duration = Duration::from_secs(20);
+const CHECKPOINT: Duration = Duration::from_secs(30);
+const PRINT_LIFE: f32 = 8.0;
+const PRINT_CAP: usize = 6;
 
 pub fn quit_file() -> std::path::PathBuf {
     folder().join("quit")
@@ -66,9 +69,10 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
     let mut last = Instant::now();
     let mut next = last;
     let mut chores = last;
+    let mut checkpoint = last + CHECKPOINT;
     let ask_at = last + GOOD_MANNERS;
     let mut shown: Option<Picture> = None;
-    let mut prints: Vec<(f64, f64, u8, f32)> = Vec::new();
+    let mut prints: Vec<(f64, f64, u8, f32, f32)> = Vec::new();
     let mut planted = [false; 4];
     let mut play = Play::new(seed);
     let mut last_random_outfit = settings.outfit;
@@ -211,6 +215,13 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 link = None;
             }
             fresh = Settings::settle(fresh, &mut seen);
+            if now >= checkpoint {
+                checkpoint = now + CHECKPOINT;
+                if let Err(e) = fresh.save() {
+                    eprintln!("pitterpat: could not save settings: {e}");
+                }
+                seen = Settings::changed_at();
+            }
             desk = stage.desk();
             pointer::hold(fresh.cursor);
             if !settings.asked_to_start && now >= ask_at {
@@ -470,9 +481,8 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             top,
             scale,
             puffs: pet.has_puffs(),
-            second: chores,
         };
-        if shown.as_ref().is_none_or(|s| picture.differs(s)) || (pet.mood() == Some(Mood::Nap) && near_bed) {
+        if shown.as_ref().is_none_or(|s| picture.differs(s)) {
             pet.draw(&mut canvas, scale, settings.look.outline, scale < 280.0);
             if pet.mood() == Some(Mood::Nap)
                 && let Some(home) = settings.shown_home()
@@ -515,8 +525,14 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                     let ahead = pet.pose().rotation * pitterpat_core::glam::Vec3::X;
                     let step = pitterpat_core::raster::ground_to_screen(ahead);
                     let turn = step.y.atan2(step.x) + std::f32::consts::FRAC_PI_2;
-                    prints.push((at.0 + screen.x as f64 * reach, at.1 + screen.y as f64 * reach, kind, turn));
-                    if prints.len() > 6 {
+                    prints.push((
+                        at.0 + screen.x as f64 * reach,
+                        at.1 + screen.y as f64 * reach,
+                        kind,
+                        turn,
+                        0.0,
+                    ));
+                    if prints.len() > PRINT_CAP {
                         prints.remove(0);
                     }
                 }
@@ -526,6 +542,10 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             prints.clear();
             planted = [false; 4];
         }
+        for print in &mut prints {
+            print.4 += elapsed.max(0.0);
+        }
+        prints.retain(|print| print.4 < PRINT_LIFE);
         if settings.paused {
             stage.hide_yard();
         } else {
@@ -554,15 +574,13 @@ struct Picture {
     top: f64,
     scale: f32,
     puffs: bool,
-    second: Instant,
 }
 
 impl Picture {
     fn differs(&self, from: &Picture) -> bool {
         self.puffs
             || from.puffs
-            || (self.look, self.outfit, self.scale, self.second)
-                != (from.look, from.outfit, from.scale, from.second)
+            || (self.look, self.outfit, self.scale) != (from.look, from.outfit, from.scale)
             || self.name != from.name
             || (self.left - from.left).abs() + (self.top - from.top).abs() > 0.1
             || self.pose.apart(&from.pose) * self.scale > VISIBLE_PIXELS
@@ -603,7 +621,7 @@ fn show_yard(
     pet: &Pet,
     pointer: Option<(f64, f64)>,
     pet_at: (f64, f64),
-    prints: &[(f64, f64, u8, f32)],
+    prints: &[(f64, f64, u8, f32, f32)],
     play: &Play,
     fetch: &Fetch,
     dpi: f32,
@@ -628,7 +646,7 @@ fn show_yard(
     let mut layer = Layer::new(width, height);
     let at = |p: (f64, f64)| vec2((p.0 - left) as f32, (p.1 - top) as f32);
     for (i, print) in prints.iter().enumerate() {
-        let fade = (i + 1) as f32 / prints.len().max(1) as f32;
+        let fade = (1.0 - print.4 / PRINT_LIFE).clamp(0.0, 1.0) * (i + 1) as f32 / prints.len().max(1) as f32;
         yard::track_turned(
             &mut layer,
             at((print.0, print.1)),
@@ -813,5 +831,23 @@ mod tests {
         assert!(same(on_screen(home, first), on_screen(home, later)));
         assert!(same(on_screen(food, first), on_screen(food, later)));
         assert!(same(on_screen(water, first), on_screen(water, later)));
+    }
+
+    #[test]
+    fn paw_prints_stay_capped_and_fade_out() {
+        let mut prints: Vec<(f64, f64, u8, f32, f32)> = Vec::new();
+        for n in 0..20 {
+            prints.push((n as f64, 0.0, 1, 0.0, 0.0));
+            if prints.len() > super::PRINT_CAP {
+                prints.remove(0);
+            }
+        }
+        assert_eq!(prints.len(), super::PRINT_CAP);
+        for print in &mut prints {
+            print.4 += super::PRINT_LIFE;
+        }
+        prints.retain(|print| print.4 < super::PRINT_LIFE);
+        assert!(prints.is_empty());
+        assert_eq!(super::PRINT_LIFE, 8.0);
     }
 }

@@ -37,6 +37,8 @@ pub struct X11 {
     yard_gc: Gcontext,
     yard_size: (u16, u16),
     yard_shown: bool,
+    yard_at: (i32, i32),
+    yard_pixels: Vec<u32>,
 }
 
 impl X11 {
@@ -133,6 +135,8 @@ impl X11 {
             yard_gc,
             yard_size: (1, 1),
             yard_shown: false,
+            yard_at: (0, 0),
+            yard_pixels: Vec::new(),
         })
     }
 
@@ -318,6 +322,13 @@ impl Stage for X11 {
         top: i32,
     ) -> Result<(), Failure> {
         let (w, h) = (width as u16, height as u16);
+        if self.yard_shown
+            && self.yard_size == (w, h)
+            && self.yard_at == (left, top)
+            && self.yard_pixels == pixels
+        {
+            return Ok(());
+        }
         let mut change = ConfigureWindowAux::new().x(left).y(top);
         if self.yard_size != (w, h) {
             change = change.width(u32::from(w)).height(u32::from(h));
@@ -337,6 +348,8 @@ impl Stage for X11 {
             .collect();
         self.conn.put_image(ImageFormat::Z_PIXMAP, self.yard, self.yard_gc, w, h, 0, 0, 0, 32, &bytes)?;
         self.conn.flush()?;
+        self.yard_at = (left, top);
+        self.yard_pixels = pixels.to_vec();
         Ok(())
     }
 
