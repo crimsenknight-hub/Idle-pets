@@ -69,14 +69,22 @@ pub fn front(layer: &mut Layer, at: Vec2, scale: f32, style: u8) {
     }
 }
 
-pub fn cover_pet(pixels: &mut [u32], width: usize, height: usize, at: Vec2, scale: f32, style: u8) {
-    let mut lip = Layer::new(width, height);
-    front(&mut lip, at, scale, style);
-    for (dst, src) in pixels.iter_mut().zip(lip.pixels) {
+pub fn cover_pet(
+    pixels: &mut [u32],
+    width: usize,
+    height: usize,
+    at: Vec2,
+    scale: f32,
+    style: u8,
+    lip: &mut Layer,
+) {
+    lip.fit(width, height);
+    front(lip, at, scale, style);
+    for (dst, src) in pixels.iter_mut().zip(&lip.pixels) {
         if src >> 24 == 0 {
             continue;
         }
-        *dst = over_px(*dst, src);
+        *dst = over_px(*dst, *src);
     }
 }
 

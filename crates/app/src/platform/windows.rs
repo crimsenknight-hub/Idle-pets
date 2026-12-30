@@ -593,6 +593,44 @@ fn covers(area: Area, screen: &Screen) -> bool {
         && area.bottom >= (screen.y + screen.h) as i32
 }
 
+fn overlaps(a: Area, b: Area) -> bool {
+    a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+}
+
+fn sheet(area: Area, screens: &[Screen]) -> Area {
+    let mut cover: Option<Area> = None;
+    for screen in screens {
+        let monitor = Area::of(screen);
+        if overlaps(area, monitor) {
+            cover = Some(cover.map_or(monitor, |held| held.around(monitor)));
+        }
+    }
+    cover.map_or(area, |held| area.clip(held))
+}
+
+fn spanned(area: Area, screens: &[Screen]) -> Area {
+    let mut cover: Option<Area> = None;
+    for screen in screens {
+        let monitor = Area::of(screen);
+        if overlaps(area, monitor) {
+            cover = Some(cover.map_or(monitor, |held| held.around(monitor)));
+        }
+    }
+    cover.unwrap_or(area)
+}
+
+fn page_for(pet: Area, screen: &Screen, filmed: bool, screens: &[Screen]) -> Area {
+    let wide = pet.size().0 as f64 > screen.w || pet.size().1 as f64 > screen.h;
+    let page = if filmed {
+        Area::of(screen)
+    } else if wide {
+        spanned(pet, screens)
+    } else {
+        pet
+    };
+    shy(page, screens)
+}
+
 fn shy(mut area: Area, screens: &[Screen]) -> Area {
     for screen in screens {
         while covers(area, screen) && area.right - area.left > 1 && area.bottom - area.top > 1 {
@@ -639,6 +677,17 @@ impl Area {
     fn clipped(self, (w, h): (i32, i32)) -> Area {
         let (left, top) = (self.left.clamp(0, w), self.top.clamp(0, h));
         Area { left, top, right: self.right.clamp(left, w), bottom: self.bottom.clamp(top, h) }
+    }
+
+    fn clip(self, other: Area) -> Area {
+        let left = self.left.max(other.left);
+        let top = self.top.max(other.top);
+        Area {
+            left,
+            top,
+            right: self.right.min(other.right).max(left),
+            bottom: self.bottom.min(other.bottom).max(top),
+        }
     }
 
     fn around(self, other: Area) -> Area {
@@ -859,7 +908,8 @@ impl Stage for Windows {
 
     fn show(&mut self, f: &Frame) -> Result<(), Failure> {
         let pet = Area::at(f.left, f.top, f.canvas.width as i32, f.canvas.height as i32);
-        let page = shy(if self.filmed { Area::of(&f.screen) } else { pet }, &monitors());
+        let screens = monitors();
+        let page = page_for(pet, &f.screen, self.filmed, &screens);
         let (w, h) = page.size();
         self.resize((w, h))?;
         let pixels = unsafe { std::slice::from_raw_parts_mut(self.bits, (w * h) as usize) };
@@ -972,8 +1022,12 @@ impl Stage for Windows {
         left: i32,
         top: i32,
     ) -> Result<(), Failure> {
-        let shown = shy(Area::at(left, top, width as i32, height as i32), &monitors());
+        let source = Area::at(left, top, width as i32, height as i32);
+        let screens = monitors();
+        let shown = shy(sheet(source, &screens), &screens);
         let size = shown.size();
+        let skip_x = (shown.left - left).max(0) as usize;
+        let skip_y = (shown.top - top).max(0) as usize;
         let left = shown.left;
         let top = shown.top;
         if self.yard_shown
@@ -983,6 +1037,7 @@ impl Stage for Windows {
         {
             return Ok(());
         }
+        let moved = self.yard_size != size || self.yard_at != (left, top) || !self.yard_shown;
         if self.yard_size != size {
             let (bitmap, bits) = picture(size)?;
             unsafe {
@@ -997,10 +1052,31 @@ impl Stage for Windows {
         }
         let dest =
             unsafe { std::slice::from_raw_parts_mut(self.yard_bits, size.0 as usize * size.1 as usize) };
-        for y in 0..size.1 as usize {
-            let from = &pixels[y * width..y * width + size.0 as usize];
-            let to = &mut dest[y * size.0 as usize..(y + 1) * size.0 as usize];
-            for (to, from) in to.iter_mut().zip(from) {
+        let mut dirty = Area::at(0, 0, size.0, size.1);
+        if !moved && self.yard_pixels.len() == pixels.len() {
+            dirty = Area { left: size.0, top: size.1, right: 0, bottom: 0 };
+            for y in 0..size.1 as usize {
+                let row = (y + skip_y) * width + skip_x;
+                for x in 0..size.0 as usize {
+                    if pixels[row + x] != self.yard_pixels[row + x] {
+                        dirty.left = dirty.left.min(x as i32);
+                        dirty.top = dirty.top.min(y as i32);
+                        dirty.right = dirty.right.max(x as i32 + 1);
+                        dirty.bottom = dirty.bottom.max(y as i32 + 1);
+                    }
+                }
+            }
+            if dirty.right <= dirty.left || dirty.bottom <= dirty.top {
+                self.yard_pixels.clear();
+                self.yard_pixels.extend_from_slice(pixels);
+                return Ok(());
+            }
+        }
+        for y in dirty.top..dirty.bottom {
+            let from = (y as usize + skip_y) * width + skip_x + dirty.left as usize;
+            let to = y as usize * size.0 as usize + dirty.left as usize;
+            let wide = (dirty.right - dirty.left) as usize;
+            for (to, from) in dest[to..to + wide].iter_mut().zip(&pixels[from..from + wide]) {
                 *to = bgra(*from);
             }
         }
@@ -1013,6 +1089,7 @@ impl Stage for Windows {
         let at = POINT { x: left, y: top };
         let from = POINT { x: 0, y: 0 };
         let extent = SIZE { cx: size.0, cy: size.1 };
+        let dirty = RECT { left: dirty.left, top: dirty.top, right: dirty.right, bottom: dirty.bottom };
         let update = UPDATELAYEREDWINDOWINFO {
             cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
             hdcDst: null_mut(),
@@ -1023,7 +1100,7 @@ impl Stage for Windows {
             crKey: 0,
             pblend: &blend,
             dwFlags: ULW_ALPHA,
-            prcDirty: null(),
+            prcDirty: if moved { null() } else { &dirty },
         };
         unsafe {
             UpdateLayeredWindowIndirect(self.yard, &update);
@@ -1036,7 +1113,8 @@ impl Stage for Windows {
             }
         }
         self.yard_at = (left, top);
-        self.yard_pixels = pixels.to_vec();
+        self.yard_pixels.clear();
+        self.yard_pixels.extend_from_slice(pixels);
         Ok(())
     }
 
@@ -1178,6 +1256,22 @@ mod tests {
         assert!(!covers(bigger, &screen));
         let small = Area::at(100, 80, 240, 220);
         assert_eq!(shy(small, &[screen]), small);
+    }
+
+    #[test]
+    fn a_canvas_bigger_than_the_screen_uses_the_screen_page() {
+        let screen = Screen { x: 0.0, y: 0.0, w: 1280.0, h: 720.0, scale: 1.0, density: 1.0 };
+        let wide = (680.0 * 2.5f32).ceil() as i32;
+        let tall = (680.0 * 2.35f32).ceil() as i32;
+        assert!(wide as f64 > screen.w && tall as f64 > screen.h);
+        let pet = Area::at(-200, -400, wide, tall);
+        let page = page_for(pet, &screen, false, &[screen]);
+        assert!(!covers(page, &screen));
+        assert!(page.size().0 <= 1280 && page.size().1 < 720, "{page:?}");
+        let small = Area::at(40, 50, 240, 220);
+        assert_eq!(page_for(small, &screen, false, &[screen]), small);
+        let filmed = page_for(pet, &screen, true, &[screen]);
+        assert_eq!(filmed.size(), (1280, 719));
     }
 
     #[test]
