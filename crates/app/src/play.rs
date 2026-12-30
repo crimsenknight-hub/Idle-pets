@@ -241,7 +241,9 @@ impl Play {
             return Vec::new();
         }
         let mut spots = Vec::new();
-        spots.extend(self.drops.iter().map(|d| d.at));
+        if settings.show_home {
+            spots.extend(self.drops.iter().map(|d| d.at));
+        }
         if let Some(chest) = self.chest {
             let dpi = f64::from(self.dpi);
             spots.push(chest);
@@ -250,17 +252,17 @@ impl Play {
             spots.push((chest.0 + 26.0 * dpi, chest.1 + 18.0 * dpi));
             spots.push((chest.0 + 40.0 * dpi, chest.1 - 12.0 * dpi));
         }
-        if settings.hoard.bowl > 0 {
-            spots.push(bowl_at(settings, pet_at, self.dpi));
+        if settings.show_home {
+            if settings.hoard.bowl > 0 {
+                spots.push(bowl_at(settings, pet_at, self.dpi));
+            }
+            let counter = loot::beside_home(settings.shown_home(), pet_at, home_scale(settings, self.dpi));
+            let half = f64::from(loot::counter_half(settings.hoard.coins) * self.dpi);
+            spots.push(counter);
+            spots.push((counter.0 - half, counter.1));
+            spots.push((counter.0 + half, counter.1));
+            spots.push((counter.0, counter.1 + 12.0 * f64::from(self.dpi)));
         }
-        let scale = home_scale(settings, self.dpi);
-        let counter = loot::beside_home(settings.shown_home(), pet_at, scale);
-        let half = f64::from(loot::counter_half(settings.hoard.coins) * self.dpi);
-        spots.push(counter);
-        spots.push((counter.0 - half, counter.1));
-        spots.push((counter.0 + half, counter.1));
-        spots.push((counter.0, counter.1 + 12.0 * f64::from(self.dpi)));
-        spots.push(loot::chest_spot(settings.shown_home(), pet_at, scale));
         if let Some(reveal) = &self.reveal {
             let origin = self.stage.unwrap_or(pet_at);
             for i in 0..reveal.items.len() {
@@ -279,11 +281,13 @@ impl Play {
             return;
         }
         let at = |p: (f64, f64)| Vec2::new((p.0 - origin.0) as f32, (p.1 - origin.1) as f32);
-        for drop in &self.drops {
-            loot::coin(layer, at(drop.at), self.dpi, drop.kind, loot::bob(drop.age) * self.dpi);
-        }
-        if settings.hoard.bowl > 0 {
-            loot::pile(layer, at(bowl_at(settings, pet_at, self.dpi)), self.dpi, settings.hoard.bowl);
+        if settings.show_home {
+            for drop in &self.drops {
+                loot::coin(layer, at(drop.at), self.dpi, drop.kind, loot::bob(drop.age) * self.dpi);
+            }
+            if settings.hoard.bowl > 0 {
+                loot::pile(layer, at(bowl_at(settings, pet_at, self.dpi)), self.dpi, settings.hoard.bowl);
+            }
         }
         if let Some(chest) = self.chest {
             let open = if self.opening > 0.0 { (self.opening / gacha::OPEN_FOR).min(1.0) } else { 0.0 };
@@ -295,12 +299,14 @@ impl Play {
                 loot::gift(layer, at(gift_spot(origin_gift, i, self.dpi)), self.dpi, *item, reveal.fresh[i]);
             }
         }
-        loot::counter(
-            layer,
-            at(loot::beside_home(settings.shown_home(), pet_at, home_scale(settings, self.dpi))),
-            self.dpi,
-            settings.hoard.coins,
-        );
+        if settings.show_home {
+            loot::counter(
+                layer,
+                at(loot::beside_home(settings.shown_home(), pet_at, home_scale(settings, self.dpi))),
+                self.dpi,
+                settings.hoard.coins,
+            );
+        }
     }
 
     fn spawn_chest(&mut self, settings: &mut Settings, pet_at: (f64, f64)) {
@@ -469,6 +475,26 @@ mod tests {
         assert_eq!(outfit, settings.outfit);
         assert_eq!(settings.hoard.coins, 77);
         let _ = Look::default();
+    }
+
+    #[test]
+    fn hiding_home_hides_coin_art_without_losing_the_balance() {
+        let mut settings = Settings { home: Some((200.0, 200.0)), ..Settings::default() };
+        settings.hoard.coins = 30;
+        settings.hoard.bowl = 10;
+        let mut play = Play::new(1);
+        play.drops.push(Drop { at: (180.0, 180.0), kind: gacha::roll_find(1), age: 0.0 });
+        let mut layer = Layer::new(400, 400);
+        play.draw(&mut layer, &settings, (200.0, 200.0), (0.0, 0.0));
+        assert!(layer.pixels.iter().any(|&p| p != 0));
+        settings.show_home = false;
+        layer.clear();
+        play.draw(&mut layer, &settings, (200.0, 200.0), (0.0, 0.0));
+        assert!(layer.pixels.iter().all(|&p| p == 0));
+        assert!(play.spots(&settings, (200.0, 200.0)).is_empty());
+        assert_eq!(settings.hoard.coins, 30);
+        assert_eq!(settings.hoard.bowl, 10);
+        assert_eq!(play.drops.len(), 1);
     }
 
     #[test]
