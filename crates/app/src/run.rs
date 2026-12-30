@@ -233,6 +233,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             }
             if link.as_ref().is_some_and(Link::idle) {
                 link = None;
+                crate::platform::release_unused();
             }
             fresh = Settings::settle(fresh, &mut seen);
             let mut kept = latest(&fresh, &settings);

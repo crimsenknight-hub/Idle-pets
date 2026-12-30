@@ -25,16 +25,25 @@ pub fn save_now() -> bool {
     false
 }
 
+pub fn show_page(page: &str) -> std::io::Result<()> {
+    browse(page)
+}
+
+pub fn release_unused() {}
+
 pub fn browse(page: &str) -> std::io::Result<()> {
     if !page.starts_with("http://127.0.0.1:") {
         return Err(std::io::Error::other("the settings page is only opened on this computer"));
     }
-    std::process::Command::new("open")
+    let mut child = std::process::Command::new("open")
         .arg(page)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
     Ok(())
 }
 
