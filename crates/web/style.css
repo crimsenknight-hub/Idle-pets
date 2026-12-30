@@ -324,7 +324,9 @@ footer { border-radius: 50% 50% 0 0 / clamp(1.5rem, 5vw, 5rem) clamp(1.5rem, 5vw
 .connected #preview-pet { display: grid; width: 100%; justify-items: center; align-content: center; min-height: 0; flex: 1; }
 .connected #stage { position: relative; top: auto; order: initial; aspect-ratio: 2.5 / 2.35; width: min(100%, 38rem); height: auto; margin: 0; max-height: none; }
 .connected #big { width: 100%; height: auto; }
-.connected #preview-name { width: 100%; max-width: 18.75rem; margin-top: -.7rem; }
+.connected #preview-meta { display: flex; align-items: center; justify-content: space-between; gap: .8rem; width: 100%; }
+.connected #preview-name { width: auto; max-width: none; height: auto; margin: 0; flex: none; }
+.connected #preview-prints { width: auto; height: auto; flex: none; }
 .connected #preview-home { width: 100%; max-width: 100%; height: auto; }
 .connected #preview-label { text-align: center; font-weight: 700; }
 .connected.lost .settings-page { opacity: .45; }

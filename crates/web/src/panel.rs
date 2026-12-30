@@ -687,16 +687,26 @@ fn preview(panel: &mut Panel) {
             edge: yard::name_colour(app.get("name_edge")),
         },
     );
+    let name = crop(&name);
     paint_preview("preview-name", &name);
+    let _ = find::<HtmlElement>("preview-name").style().set_property("width", &format!("{}px", name.width));
 
-    let mut home = Layer::new(300, 200);
+    let mut prints = Layer::new(120, 64);
     if pet_switch(app, "prints")
         && let Some(kind) = panel.look.species.tracks()
     {
-        for at in [vec2(162.0, 26.0), vec2(142.0, 46.0)] {
-            yard::track_in(&mut home, at, 1.4, 1.0, kind, colour("print_ink"));
+        for at in [vec2(72.0, 20.0), vec2(46.0, 42.0)] {
+            yard::track_in(&mut prints, at, 1.4, 1.0, kind, colour("print_ink"));
         }
     }
+    let prints = crop(&prints);
+    paint_preview("preview-prints", &prints);
+    let shown = find::<HtmlElement>("preview-home").client_width().max(300) as f32;
+    let _ = find::<HtmlElement>("preview-prints")
+        .style()
+        .set_property("width", &format!("{}px", prints.width as f32 * shown / 300.0));
+
+    let mut home = Layer::new(300, 200);
     let home_style = style("home_style");
     let home_scale = if home_style == 7 { 0.46 } else { 0.78 };
     let mut slots = Vec::new();
@@ -743,6 +753,32 @@ fn preview(panel: &mut Panel) {
         );
     }
     paint_preview("preview-home", &home);
+}
+
+fn crop(layer: &pitterpat_core::yard::Layer) -> pitterpat_core::yard::Layer {
+    let mut x0 = layer.width;
+    let mut y0 = layer.height;
+    let mut x1 = 0;
+    let mut y1 = 0;
+    for (i, pixel) in layer.pixels.iter().enumerate() {
+        if pixel >> 24 > 20 {
+            let (x, y) = (i % layer.width, i / layer.width);
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x + 1);
+            y1 = y1.max(y + 1);
+        }
+    }
+    if x0 >= x1 || y0 >= y1 {
+        return pitterpat_core::yard::Layer::new(1, 1);
+    }
+    let mut cut = pitterpat_core::yard::Layer::new(x1 - x0, y1 - y0);
+    for y in y0..y1 {
+        let from = y * layer.width + x0;
+        let to = (y - y0) * cut.width;
+        cut.pixels[to..to + cut.width].copy_from_slice(&layer.pixels[from..from + cut.width]);
+    }
+    cut
 }
 
 fn paint_preview(id: &str, layer: &pitterpat_core::yard::Layer) {
