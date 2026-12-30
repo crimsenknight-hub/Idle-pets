@@ -85,6 +85,10 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
     let mut carry = crate::carry::Carry::default();
     let mut yard = Layer::new(8, 8);
     let mut yard_key = String::new();
+    let mut yard_hold: Option<(f64, f64, usize, usize)> = None;
+    let mut yard_still = Layer::new(8, 8);
+    let mut yard_still_key = String::new();
+    let mut bed_lip = Layer::new(8, 8);
 
     loop {
         let placing_before = settings.placing;
@@ -522,17 +526,23 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                     lip,
                     home_scale * screen.density as f32,
                     settings.home_style,
+                    &mut bed_lip,
                 );
             }
-            let kept = canvas.pixels.clone();
-            see_through(&mut canvas.pixels, settings.see_through);
+            let faded = settings.see_through > 0.0;
+            let kept = faded.then(|| canvas.pixels.clone());
+            if faded {
+                see_through(&mut canvas.pixels, settings.see_through);
+            }
             let shown_ok = stage.show(&Frame {
                 canvas: &canvas,
                 left: left.floor() as i32,
                 top: top.floor() as i32,
                 screen,
             });
-            canvas.pixels = kept;
+            if let Some(kept) = kept {
+                canvas.pixels = kept;
+            }
             shown_ok?;
             shown = Some(picture);
         }
@@ -572,6 +582,8 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         if settings.paused {
             stage.hide_yard();
             yard_key.clear();
+            yard_hold = None;
+            yard_still_key.clear();
             play.saved();
         } else {
             show_yard(
@@ -585,8 +597,12 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 &fetch,
                 dpi,
                 pet_px,
+                screen,
                 &mut yard,
                 &mut yard_key,
+                &mut yard_hold,
+                &mut yard_still,
+                &mut yard_still_key,
             )?;
             play.saved();
         }
@@ -664,8 +680,12 @@ fn show_yard(
     fetch: &Fetch,
     dpi: f32,
     pet_px: f32,
+    screen: crate::desk::Screen,
     layer: &mut Layer,
     yard_key: &mut String,
+    yard_hold: &mut Option<(f64, f64, usize, usize)>,
+    still: &mut Layer,
+    still_key: &mut String,
 ) -> Result<(), Failure> {
     let mut spots = Vec::new();
     spots.push(pet_at);
@@ -689,13 +709,41 @@ fn show_yard(
     }
     *yard_key = key;
     let pad = yard_pad(settings, pet_px, dpi);
-    let (left, top, width, height) = yard_layout(&spots, pad);
-    if layer.width != width || layer.height != height {
-        *layer = Layer::new(width, height);
-    } else {
-        layer.clear();
-    }
+    let (left, top, width, height) = stick_yard(yard_hold, yard_layout(&spots, pad), screen, &spots);
+    layer.fit(width, height);
     let at = |p: (f64, f64)| vec2((p.0 - left) as f32, (p.1 - top) as f32);
+    let still_now = still_mark(settings, left, top, width, height, dpi, pet_px);
+    if still_now != *still_key || still.width != width || still.height != height {
+        still.fit(width, height);
+        if let Some(home) = settings.shown_home() {
+            let home_scale = pitterpat_core::homes::scale_for(pet_px) * dpi;
+            yard::home(still, at(home), home_scale, settings.home_style);
+        }
+        if let Some(food) = settings.shown_food() {
+            yard::bowl_look(
+                still,
+                at(food),
+                dpi,
+                settings.food_fill,
+                false,
+                settings.bowl_skin,
+                settings.bowl_colour,
+            );
+        }
+        if let Some(water) = settings.shown_water() {
+            yard::bowl_look(
+                still,
+                at(water),
+                dpi,
+                settings.water_fill,
+                true,
+                settings.bowl_skin,
+                settings.bowl_colour,
+            );
+        }
+        *still_key = still_now;
+    }
+    layer.pixels.copy_from_slice(&still.pixels);
     for (i, print) in prints.iter().enumerate() {
         let fade = (1.0 - print.4 / PRINT_LIFE).clamp(0.0, 1.0) * (i + 1) as f32 / prints.len().max(1) as f32;
         yard::track_turned(
@@ -706,32 +754,6 @@ fn show_yard(
             print.2,
             settings.print_ink,
             print.3,
-        );
-    }
-    if let Some(home) = settings.shown_home() {
-        let home_scale = pitterpat_core::homes::scale_for(pet_px) * dpi;
-        yard::home(layer, at(home), home_scale, settings.home_style);
-    }
-    if let Some(food) = settings.shown_food() {
-        yard::bowl_look(
-            layer,
-            at(food),
-            dpi,
-            settings.food_fill,
-            false,
-            settings.bowl_skin,
-            settings.bowl_colour,
-        );
-    }
-    if let Some(water) = settings.shown_water() {
-        yard::bowl_look(
-            layer,
-            at(water),
-            dpi,
-            settings.water_fill,
-            true,
-            settings.bowl_skin,
-            settings.bowl_colour,
         );
     }
     if let Some(cursor) = pointer
@@ -759,8 +781,67 @@ fn show_yard(
     }
     play.draw(layer, settings, pet_at, (left, top));
     fetch.draw(layer, settings, (left, top));
-    see_through(&mut layer.pixels, settings.see_through);
+    if settings.see_through > 0.0 {
+        see_through(&mut layer.pixels, settings.see_through);
+    }
     stage.show_yard(&layer.pixels, layer.width, layer.height, left as i32, top as i32)
+}
+
+fn stick_yard(
+    held: &mut Option<(f64, f64, usize, usize)>,
+    layout: (f64, f64, usize, usize),
+    screen: crate::desk::Screen,
+    spots: &[(f64, f64)],
+) -> (f64, f64, usize, usize) {
+    let (left, top, width, height) = layout;
+    if let Some((held_left, held_top, held_w, held_h)) = *held {
+        let inside = left >= held_left
+            && top >= held_top
+            && left + width as f64 <= held_left + held_w as f64
+            && top + height as f64 <= held_top + held_h as f64;
+        if inside {
+            return (held_left, held_top, held_w, held_h);
+        }
+    }
+    let slack = 48.0;
+    let mut next_left = (left - slack).floor();
+    let mut next_top = (top - slack).floor();
+    let mut next_w = width + (slack * 2.0) as usize;
+    let mut next_h = height + (slack * 2.0) as usize;
+    let screen_w = screen.w.ceil().max(8.0) as usize;
+    let screen_h = screen.h.ceil().max(8.0) as usize;
+    let gathered = spots.iter().all(|p| screen.contains(p.0, p.1));
+    if gathered && (next_w > screen_w || next_h > screen_h) {
+        next_left = screen.x;
+        next_top = screen.y;
+        next_w = screen_w;
+        next_h = screen_h;
+    }
+    *held = Some((next_left, next_top, next_w, next_h));
+    (next_left, next_top, next_w, next_h)
+}
+
+fn still_mark(
+    settings: &Settings,
+    left: f64,
+    top: f64,
+    width: usize,
+    height: usize,
+    dpi: f32,
+    pet_px: f32,
+) -> String {
+    format!(
+        "{left}|{top}|{width}|{height}|{dpi}|{pet_px}|{:?}|{:?}|{:?}|{}|{}|{}|{}|{}|{}",
+        settings.shown_home(),
+        settings.shown_food(),
+        settings.shown_water(),
+        settings.home_style,
+        settings.food_fill,
+        settings.water_fill,
+        settings.bowl_skin,
+        settings.bowl_colour,
+        settings.show_home as u8 + (settings.show_bowls as u8) * 2
+    )
 }
 
 fn yard_pad(settings: &Settings, pet_px: f32, dpi: f32) -> f64 {
@@ -967,5 +1048,18 @@ mod tests {
         assert!(super::yard_pad(&home, 680.0, 1.0) > wide);
         let (_, _, width, height) = super::yard_layout(&[(100.0, 100.0)], pad);
         assert!(width < 500 && height < 500, "{width}x{height}");
+    }
+
+    #[test]
+    fn a_yard_keeps_its_buffer_while_the_pet_steps_and_stays_on_a_small_screen() {
+        let screen = crate::desk::Screen { x: 0.0, y: 0.0, w: 1280.0, h: 720.0, scale: 1.0, density: 1.0 };
+        let mut held = None;
+        let first = super::stick_yard(&mut held, (100.0, 80.0, 220, 180), screen, &[(140.0, 120.0)]);
+        let stepped = super::stick_yard(&mut held, (108.0, 84.0, 220, 180), screen, &[(148.0, 124.0)]);
+        assert_eq!(first, stepped);
+        let huge = super::stick_yard(&mut held, (-400.0, -300.0, 2100, 1600), screen, &[(200.0, 200.0)]);
+        assert_eq!(huge, (0.0, 0.0, 1280, 720));
+        let away = super::stick_yard(&mut held, (1400.0, 80.0, 400, 300), screen, &[(1500.0, 120.0)]);
+        assert_eq!(away.2, 400 + 96);
     }
 }

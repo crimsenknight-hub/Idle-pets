@@ -787,6 +787,14 @@ mod tests {
     const SHOT: Shot = Shot { scale: 60.0, outline: Outline::Ink, shadow: true, fine: true };
 
     #[test]
+    fn a_taskbar_pet_canvas_is_larger_than_a_small_laptop_screen() {
+        let canvas = Canvas::for_scale(680.0);
+        assert!(canvas.width > 1280 && canvas.height > 720, "{}x{}", canvas.width, canvas.height);
+        let landlord = Canvas::for_scale(480.0);
+        assert!(landlord.width < 1280 && landlord.height > 720, "{}x{}", landlord.width, landlord.height);
+    }
+
+    #[test]
     fn view_vector_matches_the_camera_pitch() {
         let (s, c) = PITCH.sin_cos();
         assert!(VIEW.distance(vec3(0.0, -c, s)) < 1e-3);
