@@ -178,6 +178,7 @@ impl Canvas {
         self.snout = project(bones[HEAD].transform_point3(model.snout), view.scale, view.anchor).z;
         self.tag = SOLID;
         self.winged = model.blueprint.wing.is_some() && model.blueprint.swim.is_none();
+        self.mesh(&model.drape, &bones, view, 0.0, true, |p| p);
         self.mesh(&model.body, &bones, view, 0.0, true, |p| p);
         if pose.den > 0.01
             && let Some(walls) = &model.walls

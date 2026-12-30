@@ -6,8 +6,6 @@ use crate::wear::{AROUND, neck_lean, snug, trunk, turned, wrap};
 use glam::{Quat, Vec3, vec3};
 use std::f32::consts::TAU;
 
-const WRAP: usize = 10;
-
 fn part(bone: usize, shape: Shape, hex: u32) -> Part {
     Part { bone, shape, paint: Paint::Fixed(rgb(hex)), k: 0.024 }
 }
@@ -18,6 +16,15 @@ fn ball(bone: usize, c: Vec3, r: Vec3, hex: u32) -> Part {
 
 fn cone(bone: usize, a: Vec3, b: Vec3, ra: f32, rb: f32, hex: u32) -> Part {
     part(bone, Shape::Cone { a, b, ra, rb, flat: Vec3::X, squash: 1.0 }, hex)
+}
+
+fn sheet(bone: usize, a: Vec3, b: Vec3, ra: f32, rb: f32, flat: Vec3, hex: u32) -> Part {
+    part(bone, Shape::Cone { a, b, ra, rb, flat: flat.normalize_or(Vec3::X), squash: 0.34 }, hex)
+}
+
+fn petal(bone: usize, c: Vec3, r: Vec3, turn: Vec3, hex: u32) -> Part {
+    let q = Quat::from_rotation_z(turn.z) * Quat::from_rotation_y(turn.y) * Quat::from_rotation_x(turn.x);
+    part(bone, Shape::Ball { c, r, q }, hex)
 }
 
 fn torso_skin(b: &Blueprint) -> Vec<Part> {
@@ -352,15 +359,32 @@ fn skirt(parts: &mut Vec<Part>, b: &Blueprint, hex: u32, wide: f32) {
     let s = size(b);
     let hip = spine_at(b, 0.78);
     let (_, side, up) = ring_frame(b, 0.78);
-    for i in 0..WRAP {
-        let a = i as f32 / WRAP as f32 * TAU;
-        let dir = (side * a.cos() + up * a.sin() * 0.55 - up * 0.35).normalize_or_zero();
-        let at = sit_or(&bare, hip, dir, s * 0.12);
+    let flare = wide.max(0.7);
+    band(parts, b, 0.024, hex);
+    for i in 0..12 {
+        let a = i as f32 / 12.0 * TAU;
+        let dir = (side * a.cos() + up * a.sin() * 0.42 - up * 0.22).normalize_or_zero();
+        let at = sit_or(&bare, hip, dir, s * 0.10);
         if !keep(b, at) {
             continue;
         }
-        parts.push(ball(LUMBAR, at, vec3(s * 0.42, s * 0.46 * wide, s * 0.22), hex));
-        parts.push(ball(LUMBAR, at - up * s * 0.16, vec3(s * 0.28, s * 0.32 * wide, s * 0.16), hex));
+        let out = dir * s * 0.34 * flare;
+        let down = -up * s * 0.16;
+        parts.push(petal(
+            LUMBAR,
+            at + out * 0.62,
+            vec3(s * 0.18, s * 0.40 * flare, s * 0.09),
+            vec3(a.sin() * 0.28, 0.42, a),
+            hex,
+        ));
+        parts.push(petal(
+            PELVIS,
+            at + out * 1.12 + down,
+            vec3(s * 0.15, s * 0.36 * flare, s * 0.07),
+            vec3(a.sin() * 0.40, 0.78, a),
+            hex,
+        ));
+        parts.push(ball(LUMBAR, at, vec3(s * 0.14, s * 0.16, s * 0.10), hex));
     }
 }
 
@@ -368,22 +392,70 @@ fn cape(parts: &mut Vec<Part>, b: &Blueprint, hex: u32, length: f32, clasp: u32)
     let bare = torso_skin(b);
     let s = size(b);
     band(parts, b, 0.028, clasp);
-    wrap_body(parts, b, hex, &[THORAX, LUMBAR, PELVIS]);
-    let (_, _, up) = ring_frame(b, 0.55);
-    let along = (b.spine.neck - b.spine.sacrum).normalize_or(Vec3::X);
-    let back = sit_or(&bare, spine_at(b, 0.58), -along - up * 0.45, s * 0.28);
-    parts.push(ball(LUMBAR, back, vec3(s * 0.55, s * 1.15, s * 0.72 * length.max(0.9)), hex));
-    parts.push(ball(
-        NECK,
-        sit_or(
-            &bare,
-            spine_at(b, 0.12),
-            Vec3::Z * 0.2 + (b.spine.neck - b.spine.waist).normalize_or(Vec3::X) * 0.4,
-            s * 0.08,
-        ),
-        Vec3::splat(s * 0.16),
-        clasp,
+    let hang = cape_hang(b);
+    let long = length.clamp(0.85, 1.35);
+    let (_, side, up) = ring_frame(b, 0.22);
+    let yoke = hang[0] + Vec3::X * s * 0.18 + up * s * 0.04;
+    parts.push(ball(THORAX, yoke, vec3(s * 0.22, s * 0.78, s * 0.20), hex));
+    for i in 0..DRAPE_LINKS {
+        let a = hang[i];
+        let c = hang[i] + (hang[i + 1] - hang[i]) * long;
+        let wide = s * (1.08 + 0.34 * i as f32) * (0.90 + 0.10 * long);
+        let bone = DRAPE + i;
+        parts.push(sheet(bone, a, c, wide, wide * 1.10, Vec3::X, hex));
+        parts.push(sheet(
+            bone,
+            a + side * wide * 0.42,
+            c + side * wide * 0.50,
+            wide * 0.42,
+            wide * 0.48,
+            Vec3::X,
+            hex,
+        ));
+        parts.push(sheet(
+            bone,
+            a - side * wide * 0.42,
+            c - side * wide * 0.50,
+            wide * 0.42,
+            wide * 0.48,
+            Vec3::X,
+            hex,
+        ));
+        for sign in [1.0, -1.0] {
+            let mid = a.lerp(c, 0.55) + side * sign * wide * 0.92;
+            parts.push(ball(bone, mid, vec3(s * 0.16, s * 0.22, s * 0.28 * long), hex));
+        }
+    }
+    let hem = hang[DRAPE_LINKS - 1].lerp(hang[DRAPE_LINKS], long);
+    parts.push(sheet(
+        DRAPE + DRAPE_LINKS - 1,
+        hem + Vec3::Z * s * 0.04,
+        hem - Vec3::Z * s * 0.10,
+        s * 1.22 * long,
+        s * 1.28 * long,
+        Vec3::X,
+        hex,
     ));
+    let clasp_at = sit_or(
+        &bare,
+        spine_at(b, 0.10),
+        Vec3::Z * 0.15 + (b.spine.neck - b.spine.waist).normalize_or(Vec3::X) * 0.55,
+        s * 0.10,
+    );
+    parts.push(ball(NECK, clasp_at, Vec3::splat(s * 0.15), clasp));
+}
+
+fn robe_sleeves(parts: &mut Vec<Part>, b: &Blueprint, hex: u32) {
+    if bird(b) || b.swim.is_some() {
+        return;
+    }
+    let s = size(b);
+    for leg in 0..2 {
+        let bent = b.standing(leg);
+        let [_, top, knee, ..] = bent.at;
+        parts.push(cone(limb(leg, UPPER), top, knee, s * 0.42, s * 0.34, hex));
+        parts.push(ball(limb(leg, UPPER), top.lerp(knee, 0.2), Vec3::splat(s * 0.28), hex));
+    }
 }
 
 fn hood(parts: &mut Vec<Part>, b: &Blueprint, hex: u32) {
@@ -730,8 +802,7 @@ pub(super) fn clothes(parts: &mut Vec<Part>, b: &Blueprint, design: u8, hex: u32
         }
         12 => {
             band(parts, b, 0.030, hex);
-            wrap_body(parts, b, hex, &[LUMBAR, PELVIS]);
-            skirt(parts, b, hex, 1.15);
+            skirt(parts, b, hex, 1.45);
         }
         13 => {
             sweater(parts, b, hex);
@@ -874,8 +945,7 @@ pub(super) fn clothes(parts: &mut Vec<Part>, b: &Blueprint, design: u8, hex: u32
         }
         37 => {
             band(parts, b, 0.028, hex);
-            wrap_body(parts, b, hex, &[LUMBAR, PELVIS]);
-            skirt(parts, b, hex, 1.25);
+            skirt(parts, b, hex, 1.55);
             spots(parts, b, 0xFFF6EA, 4, s * 0.08);
         }
         38 => {
@@ -1005,6 +1075,7 @@ pub(super) fn clothes(parts: &mut Vec<Part>, b: &Blueprint, design: u8, hex: u32
         65 => {
             onesie(parts, b, hex);
             cape(parts, b, hex, 1.15, hex);
+            robe_sleeves(parts, b, hex);
             spots(parts, b, 0xF6E27A, 4, s * 0.09);
         }
         66 => {

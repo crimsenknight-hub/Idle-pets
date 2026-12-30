@@ -67,6 +67,7 @@ pub struct Mesh {
 pub struct Model {
     pub blueprint: Blueprint,
     pub body: Mesh,
+    pub drape: Mesh,
     pub worn: Mesh,
     pub snout: Vec3,
     pub ink: Vec3,
@@ -103,29 +104,46 @@ impl Model {
         let mut body = surface(skin, cell);
         finish(&mut body, &parts, 0..skin.len(), &painter);
         paint_under_cloth(&mut body, &outfit.cloth_parts(&blueprint), &blueprint, outfit.clothes);
+        let mut drape = Mesh::default();
         let mut worn = Mesh::default();
+        let hanging: Vec<Part> = extra.iter().copied().filter(|p| p.bone >= DRAPE).collect();
+        let dressed: Vec<Part> = extra.iter().copied().filter(|p| p.bone < DRAPE).collect();
+        if !hanging.is_empty() {
+            drape = surface(&hanging, cell * FINER);
+            let mut cloth = parts.clone();
+            cloth.truncate(skin.len());
+            cloth.extend(dressed.iter().copied());
+            cloth.extend(hanging.iter().copied());
+            finish(&mut drape, &cloth, skin.len() + dressed.len()..cloth.len(), &painter);
+        }
+        let mut worn_parts = parts.clone();
+        worn_parts.truncate(skin.len());
+        worn_parts.extend(dressed.iter().copied());
         let mut from = skin.len();
-        for piece in extra.chunk_by(|a, b| a.paint == b.paint) {
+        for piece in dressed.chunk_by(|a, b| a.paint == b.paint) {
             let mut mesh = surface(piece, cell * FINER);
-            finish(&mut mesh, &parts, from..from + piece.len(), &painter);
+            finish(&mut mesh, &worn_parts, from..from + piece.len(), &painter);
             join(&mut worn, mesh);
             from += piece.len();
         }
+        pattern_cloth(&mut drape, &blueprint, outfit.clothes);
         pattern_cloth(&mut worn, &blueprint, outfit.clothes);
         let mut layers = face_layers(&blueprint, &coat);
         layers.extend(prop_layers(species, &blueprint, &coat));
-        let meshes = [&mut body, &mut worn].into_iter().chain(layers.iter_mut().map(|l| &mut l.mesh));
+        let meshes =
+            [&mut body, &mut drape, &mut worn].into_iter().chain(layers.iter_mut().map(|l| &mut l.mesh));
         let snout = flatten_snout(&blueprint, meshes);
         let ink = outline_colour(&coat);
         let den = species.habits().den;
-        Model { blueprint, body, worn, snout, ink, layers, den, walls: den.walls() }
+        Model { blueprint, body, drape, worn, snout, ink, layers, den, walls: den.walls() }
     }
 
     pub fn stl(&self, millimetres_tall: f32) -> Vec<u8> {
         let bones = Pose::rest(&self.blueprint).bones(&self.blueprint);
         let solid = |l: &&Layer| matches!(l.kind, LayerKind::Eye | LayerKind::Fixed);
-        let meshes =
-            [&self.body, &self.worn].into_iter().chain(self.layers.iter().filter(solid).map(|l| &l.mesh));
+        let meshes = [&self.body, &self.drape, &self.worn]
+            .into_iter()
+            .chain(self.layers.iter().filter(solid).map(|l| &l.mesh));
         let posed: Vec<(Vec<Vec3>, &Mesh)> = meshes
             .map(|m| {
                 let place = |v: &Vertex| {
@@ -160,11 +178,11 @@ pub fn field(parts: &[Part], p: Vec3) -> f32 {
 }
 
 fn paint_under_cloth(mesh: &mut Mesh, cloth: &[Part], b: &Blueprint, design: u8) {
+    let cloth: Vec<Part> = cloth.iter().copied().filter(|p| p.bone < DRAPE).collect();
     if cloth.is_empty() {
         return;
     }
-    let wrap =
-        cloth.iter().any(|p| p.bone == LUMBAR) && cloth.iter().any(|p| matches!(p.bone, THORAX | PELVIS));
+    let wrap = cloth.iter().any(|p| p.bone == LUMBAR) && cloth.iter().any(|p| p.bone == THORAX);
     let eyes = [1.0, -1.0].map(|side| {
         let az = (b.face.eye_az * side).to_radians();
         let el = b.face.eye_el.to_radians();
@@ -233,7 +251,7 @@ fn paint_under_cloth(mesh: &mut Mesh, cloth: &[Part], b: &Blueprint, design: u8)
             }
         }
         let near = cloth.iter().map(|part| part.shape.distance(v.pos)).fold(f32::MAX, f32::min);
-        let under = field(cloth, v.pos) <= 0.12 || near <= 0.11;
+        let under = field(&cloth, v.pos) <= 0.12 || near <= 0.11;
         if wrap {
             if torso < 0.38 && !under {
                 continue;

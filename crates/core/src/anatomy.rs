@@ -16,7 +16,9 @@ pub const TAIL: usize = 8;
 pub const TAIL_LINKS: usize = 5;
 pub const LIMBS: usize = TAIL + TAIL_LINKS;
 pub const LIMB_BONES: usize = 5;
-pub const BONES: usize = LIMBS + LIMB_BONES * 4;
+pub const DRAPE: usize = LIMBS + LIMB_BONES * 4;
+pub const DRAPE_LINKS: usize = 3;
+pub const BONES: usize = DRAPE + DRAPE_LINKS;
 
 pub const GIRDLE: usize = 0;
 pub const UPPER: usize = 1;
@@ -436,6 +438,30 @@ impl Blueprint {
     pub fn standing(&self, leg: usize) -> Bent {
         self.limb(leg).bend(self.root(leg), self.foot(leg), Quat::IDENTITY, Quat::IDENTITY, side(leg), 0.0)
     }
+}
+
+pub fn cape_hang(b: &Blueprint) -> [Vec3; DRAPE_LINKS + 1] {
+    let r = b.neck_ring.max(0.10);
+    let girth = b.bulk.iter().map(|l| l.radius.x.max(l.radius.z * 0.72)).fold(r, f32::max);
+    let nape = b.spine.neck.lerp(b.spine.atlas, 0.18);
+    let along = (b.spine.sacrum - b.spine.neck).normalize_or(Vec3::NEG_X);
+    let sea = b.swim.is_some();
+    let bird = b.wing.is_some() && !sea;
+    let upright = (b.spine.neck - b.spine.sacrum).z.abs() > (b.spine.neck - b.spine.sacrum).x.abs() * 1.15;
+    let back = if sea { (Vec3::NEG_Z * 0.55 + along * 0.35).normalize_or(Vec3::NEG_Z) } else { Vec3::NEG_X };
+    let drop = if sea {
+        0.10
+    } else if bird || upright {
+        0.18
+    } else {
+        0.24
+    };
+    let reach = if sea { girth * 0.62 } else { girth * 1.02 };
+    let start = nape + back * reach + Vec3::Z * r * 0.04;
+    std::array::from_fn(|i| {
+        let t = i as f32 / DRAPE_LINKS as f32;
+        start + back * drop * 0.28 * t + Vec3::NEG_Z * drop * t
+    })
 }
 
 pub const WALK: Stride = Stride {

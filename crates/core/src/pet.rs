@@ -3,7 +3,7 @@ use crate::animals::Species;
 use crate::bed::{self, Trip};
 use crate::care::{self, Needs};
 use crate::daze::Daze;
-use crate::flesh::{Rope, Spring};
+use crate::flesh::{Drape, Rope, Spring};
 use crate::gaits::trained;
 use crate::glide::Glider;
 use crate::leash::Leash;
@@ -199,6 +199,7 @@ pub struct Pet {
     look: [Spring; 2],
     ears: [Spring; 2],
     tail: Rope,
+    drape: Drape,
     squash: Spring,
     height: [f32; 2],
     away: bool,
@@ -313,6 +314,7 @@ impl Pet {
             look: Default::default(),
             ears: Default::default(),
             tail: Rope::new(rest.rope),
+            drape: Drape::new(rest.drape),
             squash: Spring::resting(1.0),
             height: [rest.position.z; 2],
             away: false,
@@ -378,6 +380,7 @@ impl Pet {
         };
         pet.after = pet.compose();
         pet.tail = Rope::new(pet.after.rope);
+        pet.drape = Drape::new(pet.after.drape);
         pet.before = pet.after;
         pet
     }
@@ -496,6 +499,7 @@ impl Pet {
         }
         self.carry(by);
         self.tail.shift(-by.extend(0.0));
+        self.drape.shift(-by.extend(0.0));
         self.anchor_before += by;
         self.anchor_after += by;
         self.ground += by;
@@ -610,6 +614,7 @@ impl Pet {
     fn recentre(&mut self, by: Vec2) {
         self.carry(-by);
         self.tail.shift(by.extend(0.0));
+        self.drape.shift(by.extend(0.0));
         self.anchor_before -= by;
         self.anchor_after -= by;
         self.reported -= by;
@@ -964,6 +969,10 @@ impl Pet {
         };
         self.tail.follow(goal, self.depth, TICK);
         self.after.rope = self.tail.seen_from(self.ground);
+
+        let hang = self.after.drape.map(|p| p + self.ground.extend(0.0));
+        self.drape.follow(hang, TICK);
+        self.after.drape = self.drape.seen_from(self.ground);
 
         let pace = (self.sim.velocity.truncate().length() / self.body.gait.max_speed).max(self.airy * 1.3);
         let loose = 0.4 + self.model.blueprint.temperament.floppy;
@@ -1566,6 +1575,7 @@ impl Pet {
         let slid = target - self.ground;
         let lost = slid - slid.clamp_length_max(8.0 * TICK);
         self.tail.shift(-lost.extend(0.0));
+        self.drape.shift(-lost.extend(0.0));
         self.ground = target;
 
         self.slide = if taut { self.leash.velocity } else { self.drift } + floor;
@@ -1944,6 +1954,7 @@ impl Pet {
             pose.eyes = eyes;
         }
         pose.rope = pose.hang(&self.model.blueprint);
+        pose.drape = pose.hang_drape(&self.model.blueprint);
         pose
     }
 

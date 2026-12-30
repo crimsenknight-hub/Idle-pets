@@ -24,6 +24,7 @@ pub struct Pose {
     pub ears: [Vec2; 2],
     pub tail: [Vec2; TAIL_LINKS],
     pub rope: [Vec3; TAIL_LINKS + 1],
+    pub drape: [Vec3; DRAPE_LINKS + 1],
     pub wings: [Vec2; 2],
     pub tips: [f32; 2],
     pub arms: [Vec2; ARMS],
@@ -61,6 +62,7 @@ impl Pose {
             ears: [Vec2::ZERO; 2],
             tail: tail_at_rest(b),
             rope: b.tail,
+            drape: cape_hang(b),
             wings: [Vec2::Y * b.swim.map_or(0.0, |s| s.fins); 2],
             tips: [0.0; 2],
             arms: [Vec2::ZERO; ARMS],
@@ -78,6 +80,7 @@ impl Pose {
             sink: 0.0,
         };
         pose.rope = pose.hang(b);
+        pose.drape = pose.hang_drape(b);
         pose
     }
 
@@ -85,6 +88,7 @@ impl Pose {
         Pose {
             tail: [Vec2::ZERO; TAIL_LINKS],
             rope: b.tail,
+            drape: cape_hang(b),
             wings: [Vec2::new(0.0, 1.0); 2],
             ..Pose::rest(b)
         }
@@ -96,6 +100,7 @@ impl Pose {
         self.head = turn * self.head;
         self.feet = self.feet.map(|f| turn * f);
         self.rope = self.hang(b);
+        self.drape = self.hang_drape(b);
         self
     }
 
@@ -113,6 +118,7 @@ impl Pose {
             ears: v(self.ears, to.ears),
             tail: std::array::from_fn(|i| self.tail[i].lerp(to.tail[i], t)),
             rope: std::array::from_fn(|i| self.rope[i].lerp(to.rope[i], t)),
+            drape: std::array::from_fn(|i| self.drape[i].lerp(to.drape[i], t)),
             wings: v(self.wings, to.wings),
             tips: [f(self.tips[0], to.tips[0]), f(self.tips[1], to.tips[1])],
             arms: std::array::from_fn(|i| self.arms[i].lerp(to.arms[i], t)),
@@ -170,7 +176,9 @@ impl Pose {
             most = most.max(bend(*a, b));
         }
         let far = |a: &[Vec3], b: &[Vec3]| a.iter().zip(b).map(|(a, b)| a.distance(*b)).fold(0.0, f32::max);
-        most.max(far(&self.rope, &from.rope)).max(far(&self.feet, &from.feet))
+        most.max(far(&self.rope, &from.rope))
+            .max(far(&self.drape, &from.drape))
+            .max(far(&self.feet, &from.feet))
     }
 
     pub fn is_sunk(&self) -> bool {
@@ -181,7 +189,7 @@ impl Pose {
         self.position.is_finite()
             && self.rotation.is_finite()
             && self.head.is_finite()
-            && self.feet.iter().chain(&self.rope).all(|f| f.is_finite())
+            && self.feet.iter().chain(&self.rope).chain(&self.drape).all(|f| f.is_finite())
     }
 
     fn squash(&self, share: f32) -> Vec3 {
@@ -220,6 +228,11 @@ impl Pose {
         at
     }
 
+    pub fn hang_drape(&self, b: &Blueprint) -> [Vec3; DRAPE_LINKS + 1] {
+        let m = self.trunk(b).thorax;
+        cape_hang(b).map(|p| m.transform_point3(p))
+    }
+
     pub fn bones(&self, b: &Blueprint) -> [Affine3A; BONES] {
         let mut m = [Affine3A::IDENTITY; BONES];
         let trunk = self.trunk(b);
@@ -250,6 +263,12 @@ impl Pose {
             let rest = [b.tail[i], b.tail[i + 1]];
             let now = [self.rope[i], self.rope[i + 1]];
             m[TAIL + i] = link(rest, Vec3::Y - along * along.y, now, across);
+        }
+
+        let rest = cape_hang(b);
+        let across = self.rotation * Vec3::Y;
+        for i in 0..DRAPE_LINKS {
+            m[DRAPE + i] = link([rest[i], rest[i + 1]], Vec3::Y, [self.drape[i], self.drape[i + 1]], across);
         }
 
         let ahead = self.rotation * Vec3::X;

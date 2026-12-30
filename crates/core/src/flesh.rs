@@ -1,10 +1,12 @@
-use crate::anatomy::TAIL_LINKS;
+use crate::anatomy::{DRAPE_LINKS, TAIL_LINKS};
 use glam::{Vec2, Vec3};
 
 const JOINTS: usize = TAIL_LINKS + 1;
+const DRAPE_JOINTS: usize = DRAPE_LINKS + 1;
 const DRAG: f32 = 3.2;
 const LEASH: f32 = 0.45;
 const FIRM: [f32; JOINTS] = [30.0, 27.0, 23.0, 19.0, 16.0, 14.0];
+const DRAPE_FIRM: [f32; DRAPE_JOINTS] = [26.0, 18.0, 13.0, 10.0];
 
 #[derive(Clone, Copy, Default)]
 pub struct Spring {
@@ -74,6 +76,55 @@ impl Rope {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct Drape {
+    at: [Vec3; DRAPE_JOINTS],
+    goal: [Vec3; DRAPE_JOINTS],
+    speed: [Vec3; DRAPE_JOINTS],
+}
+
+impl Drape {
+    pub fn new(at: [Vec3; DRAPE_JOINTS]) -> Drape {
+        Drape { at, goal: at, speed: [Vec3::ZERO; DRAPE_JOINTS] }
+    }
+
+    pub fn shift(&mut self, by: Vec3) {
+        for p in self.at.iter_mut().chain(&mut self.goal) {
+            *p -= by;
+        }
+    }
+
+    pub fn seen_from(&self, from: Vec2) -> [Vec3; DRAPE_JOINTS] {
+        self.at.map(|p| p - from.extend(0.0))
+    }
+
+    pub fn follow(&mut self, goal: [Vec3; DRAPE_JOINTS], dt: f32) {
+        let was = self.at;
+        for i in 1..DRAPE_JOINTS {
+            let carried = (goal[i] - self.goal[i]) / dt;
+            let k = DRAPE_FIRM[i];
+            let pull = (self.goal[i] - self.at[i]) * k * k + (carried - self.speed[i]) * 0.62 * k;
+            self.speed[i] += (pull - self.speed[i] * DRAG) * dt;
+            self.at[i] += self.speed[i] * dt;
+        }
+        self.at[0] = goal[0];
+        for i in 1..DRAPE_JOINTS {
+            let far = 0.55 * i as f32 * goal[i].distance(goal[i - 1]);
+            self.at[i] = goal[i] + (self.at[i] - goal[i]).clamp_length_max(far);
+        }
+        for i in 1..DRAPE_JOINTS {
+            let long = goal[i].distance(goal[i - 1]);
+            let along = (self.at[i] - self.at[i - 1]).try_normalize();
+            let along = along.unwrap_or_else(|| (goal[i] - goal[i - 1]).normalize_or(Vec3::NEG_Z));
+            self.at[i] = self.at[i - 1] + along * long;
+        }
+        for (i, was) in was.into_iter().enumerate().skip(1) {
+            self.speed[i] = (self.at[i] - was) / dt;
+        }
+        self.goal = goal;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,6 +150,23 @@ mod tests {
             rope.follow(end, 0.0, DT);
         }
         assert!(rope.at[5].distance(end[5]) < 1e-3);
+    }
+
+    #[test]
+    fn a_cape_trails_behind_a_runner_and_comes_to_rest_when_it_stops() {
+        let rest = std::array::from_fn(|i| vec3(-0.12, 0.0, 0.34 - i as f32 * 0.08));
+        let mut drape = Drape::new(rest);
+        let side = |x: f32| rest.map(|p| p + Vec3::X * x);
+        for i in 0..120 {
+            drape.follow(side(i as f32 * DT * 4.0), DT);
+        }
+        let end = side(119.0 * DT * 4.0);
+        let late = |i: usize, d: &Drape| end[i].x - d.at[i].x;
+        assert!(late(3, &drape) > late(1, &drape) && late(3, &drape) > 0.015);
+        for _ in 0..180 {
+            drape.follow(end, DT);
+        }
+        assert!(drape.at[3].distance(end[3]) < 1e-3);
     }
 
     #[test]

@@ -620,4 +620,32 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn capes_hang_behind_the_body_and_tutus_flare_at_the_waist() {
+        for species in [Species::MaineCoon, Species::Bunny, Species::Shiba, Species::Birb, Species::Cat] {
+            let b = species.blueprint();
+            let cape = Outfit { clothes: 4, ..Outfit::NONE }.parts(&b);
+            let hanging: Vec<_> = cape.iter().filter(|p| p.bone >= DRAPE).collect();
+            assert!(!hanging.is_empty(), "{} cape has no hanging cloth", species.id());
+            assert!(cape.iter().any(|p| p.bone == NECK), "{} cape is missing its collar clasp", species.id());
+            let back = hanging.iter().map(|p| sample(p).0.x).fold(f32::MAX, f32::min);
+            assert!(
+                back < b.spine.waist.x - b.neck_ring * 0.35,
+                "{} cape sits at {back} instead of behind the waist",
+                species.id()
+            );
+            let tutu = Outfit { clothes: 12, ..Outfit::NONE }.parts(&b);
+            let wide = tutu.iter().map(|p| sample(p).0.y.abs()).fold(0.0, f32::max);
+            assert!(wide > b.neck_ring * 0.85, "{} tutu only reaches {wide}", species.id());
+            let model = crate::model::Model::dressed(
+                species,
+                0,
+                crate::wear::Accessory::None,
+                Outfit { clothes: 4, ..Outfit::NONE },
+                0.03,
+            );
+            assert!(!model.drape.triangles.is_empty(), "{} cape drape mesh is empty", species.id());
+        }
+    }
 }
