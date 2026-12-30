@@ -7,7 +7,7 @@ use glam::{Quat, Vec3, vec3};
 use std::f32::consts::TAU;
 
 fn part(bone: usize, shape: Shape, hex: u32) -> Part {
-    Part { bone, shape, paint: Paint::Fixed(rgb(hex)), k: 0.010 }
+    Part { bone, shape, paint: Paint::Fixed(rgb(hex)), k: 0.008 }
 }
 
 fn ball(bone: usize, c: Vec3, r: Vec3, hex: u32) -> Part {
@@ -47,16 +47,60 @@ fn oval(c: Vec3, r: Vec3, q: Quat, hex: u32) -> Part {
     part(NECK, Shape::Ball { c, r, q }, hex)
 }
 
-fn hook(parts: &mut Vec<Part>, at: Vec3, s: f32) {
-    parts.push(ring(NECK, at + vec3(0.0, 0.0, s * 0.28), s * 0.09, s * 0.028, 0xE6C35C));
+fn loop_down(parts: &mut Vec<Part>, from: Vec3, to: Vec3, s: f32) {
+    parts.push(ring(NECK, from, s * 0.07, s * 0.022, 0xE6C35C));
+    parts.push(cone(
+        NECK,
+        from + vec3(0.0, 0.0, -s * 0.04),
+        to + vec3(0.0, 0.0, s * 0.16),
+        s * 0.018,
+        s * 0.018,
+        0xC9A24A,
+    ));
+    parts.push(ring(NECK, to + vec3(0.0, 0.0, s * 0.18), s * 0.055, s * 0.018, 0xE6C35C));
+}
+
+fn rim(shape: Shape) -> Shape {
+    match shape {
+        Shape::Ball { c, r, q } => Shape::Ball { c: c - vec3(0.008, 0.0, 0.0), r: r * 1.14, q },
+        Shape::Cone { a, b, ra, rb, flat, squash } => Shape::Cone {
+            a: a - vec3(0.008, 0.0, 0.0),
+            b: b - vec3(0.008, 0.0, 0.0),
+            ra: ra * 1.16,
+            rb: rb * 1.16,
+            flat,
+            squash,
+        },
+        Shape::Ring { c, q, major, minor } => {
+            Shape::Ring { c: c - vec3(0.008, 0.0, 0.0), q, major, minor: minor * 1.28 }
+        }
+    }
+}
+
+fn outline(parts: &mut Vec<Part>, start: usize) {
+    let drawn: Vec<Part> = parts[start..].to_vec();
+    let mut edged = Vec::with_capacity(drawn.len() * 2);
+    for piece in drawn {
+        edged.push(Part {
+            shape: rim(piece.shape),
+            paint: Paint::Fixed(rgb(0x5A4638)),
+            k: 0.006,
+            bone: piece.bone,
+        });
+        edged.push(piece);
+    }
+    parts.truncate(start);
+    parts.extend(edged);
 }
 
 pub fn charm(parts: &mut Vec<Part>, b: &Blueprint, design: u8, side: f32) {
-    let at = hang(b) + vec3(0.030, side * b.neck_ring * 0.62, -0.055);
+    let from = hang(b) + vec3(0.024, side * b.neck_ring * 0.42, -0.018);
     let hex = charm_colour(design);
-    let s = (b.neck_ring * if b.swim.is_some() { 1.45 } else { 1.85 }).clamp(0.108, 0.150);
-    hook(parts, at, s);
-    let d = at + vec3(0.0, 0.0, -s * 0.18);
+    let s = (b.neck_ring * if b.swim.is_some() { 1.70 } else { 2.20 }).clamp(0.148, 0.178);
+    let at = from + vec3(0.026, 0.0, -0.038);
+    loop_down(parts, from, at, s);
+    let start = parts.len();
+    let d = at + vec3(0.0, 0.0, -s * 0.10);
     match design {
         1 => bell(parts, d, s, hex),
         2 => strawberry(parts, d, s, hex),
@@ -95,6 +139,7 @@ pub fn charm(parts: &mut Vec<Part>, b: &Blueprint, design: u8, side: f32) {
         35 => kitty(parts, d, s, hex),
         _ => cap(parts, d, s, hex),
     }
+    outline(parts, start);
 }
 
 fn bell(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
@@ -258,11 +303,12 @@ fn cloud(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
 }
 
 fn paw(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
-    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.10), vec3(s * 0.10, s * 0.16, s * 0.12), hex));
-    parts.push(ball(NECK, at + vec3(0.0, s * 0.12, s * 0.06), Vec3::splat(s * 0.07), hex));
-    parts.push(ball(NECK, at + vec3(0.0, -s * 0.12, s * 0.06), Vec3::splat(s * 0.07), hex));
-    parts.push(ball(NECK, at + vec3(0.0, s * 0.05, s * 0.14), Vec3::splat(s * 0.065), hex));
-    parts.push(ball(NECK, at + vec3(0.0, -s * 0.05, s * 0.14), Vec3::splat(s * 0.065), hex));
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.12), vec3(s * 0.11, s * 0.18, s * 0.14), hex));
+    parts.push(ball(NECK, at + vec3(0.0, s * 0.14, s * 0.08), Vec3::splat(s * 0.075), hex));
+    parts.push(ball(NECK, at + vec3(0.0, -s * 0.14, s * 0.08), Vec3::splat(s * 0.075), hex));
+    parts.push(ball(NECK, at + vec3(0.0, s * 0.06, s * 0.18), Vec3::splat(s * 0.07), hex));
+    parts.push(ball(NECK, at + vec3(0.0, -s * 0.06, s * 0.18), Vec3::splat(s * 0.07), hex));
+    parts.push(ball(NECK, at + vec3(s * 0.06, 0.0, -s * 0.12), vec3(s * 0.03, s * 0.08, s * 0.06), 0xE8A090));
 }
 
 fn moon(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32, sleepy: bool) {
@@ -310,22 +356,38 @@ fn daisy(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
 }
 
 fn crest(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
-    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.02), vec3(s * 0.08, s * 0.18, s * 0.20), hex));
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.02), vec3(s * 0.09, s * 0.20, s * 0.18), hex));
     parts.push(cone(
         NECK,
-        at + vec3(0.0, 0.0, -s * 0.08),
-        at + vec3(0.0, 0.0, -s * 0.28),
-        s * 0.16,
+        at + vec3(0.0, 0.0, -s * 0.06),
+        at + vec3(0.0, 0.0, -s * 0.30),
+        s * 0.18,
         s * 0.03,
         hex,
     ));
-    parts.push(ball(NECK, at + vec3(s * 0.05, 0.0, s * 0.02), vec3(s * 0.03, s * 0.10, s * 0.08), 0x8E0E1E));
+    parts.push(ball(NECK, at + vec3(s * 0.06, 0.0, -s * 0.02), vec3(s * 0.03, s * 0.14, s * 0.05), 0x8E0E1E));
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, -s * 0.10, s * 0.12),
+        at + vec3(0.0, -s * 0.10, s * 0.26),
+        s * 0.05,
+        s * 0.02,
+        0xE6C35C,
+    ));
     parts.push(cone(
         NECK,
         at + vec3(0.0, 0.0, s * 0.12),
-        at + vec3(0.0, 0.0, s * 0.26),
-        s * 0.10,
-        s * 0.03,
+        at + vec3(0.0, 0.0, s * 0.30),
+        s * 0.055,
+        s * 0.02,
+        0xE6C35C,
+    ));
+    parts.push(cone(
+        NECK,
+        at + vec3(0.0, s * 0.10, s * 0.12),
+        at + vec3(0.0, s * 0.10, s * 0.26),
+        s * 0.05,
+        s * 0.02,
         0xE6C35C,
     ));
 }
@@ -357,14 +419,14 @@ fn bee(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
     parts.push(ball(NECK, hang + vec3(0.0, -s * 0.20, s * 0.02), Vec3::splat(s * 0.09), hex));
     parts.push(ball(
         NECK,
-        hang + vec3(s * 0.02, s * 0.08, s * 0.12),
-        vec3(s * 0.03, s * 0.14, s * 0.08),
+        hang + vec3(s * 0.02, s * 0.16, s * 0.14),
+        vec3(s * 0.035, s * 0.18, s * 0.10),
         0xF7FBFE,
     ));
     parts.push(ball(
         NECK,
-        hang + vec3(s * 0.02, -s * 0.06, s * 0.12),
-        vec3(s * 0.03, s * 0.14, s * 0.08),
+        hang + vec3(s * 0.02, -s * 0.14, s * 0.14),
+        vec3(s * 0.035, s * 0.18, s * 0.10),
         0xF7FBFE,
     ));
 }
@@ -486,37 +548,50 @@ fn acorn(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
 fn wand(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
     parts.push(cone(
         NECK,
-        at + vec3(0.0, 0.0, s * 0.08),
-        at + vec3(0.0, 0.0, -s * 0.32),
-        s * 0.03,
-        s * 0.03,
+        at + vec3(0.0, 0.0, s * 0.06),
+        at + vec3(0.0, 0.0, -s * 0.34),
+        s * 0.035,
+        s * 0.035,
         0xC4A574,
     ));
-    parts.push(ring(NECK, at + vec3(0.0, 0.0, s * 0.16), s * 0.14, s * 0.035, hex));
-    parts.push(ball(NECK, at + vec3(s * 0.10, s * 0.08, s * 0.28), Vec3::splat(s * 0.07), 0xD7F1FF));
+    parts.push(ring(NECK, at + vec3(0.0, 0.0, s * 0.16), s * 0.16, s * 0.04, hex));
+    parts.push(ball(NECK, at + vec3(s * 0.04, 0.0, s * 0.16), Vec3::splat(s * 0.05), 0xD7F1FF));
+    parts.push(ball(NECK, at + vec3(s * 0.12, s * 0.10, s * 0.30), Vec3::splat(s * 0.08), 0xE8F7FF));
 }
 
 fn kitty(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {
-    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.08), Vec3::splat(s * 0.18), hex));
+    parts.push(ball(NECK, at + vec3(0.0, 0.0, -s * 0.08), Vec3::splat(s * 0.20), hex));
     parts.push(cone(
         NECK,
-        at + vec3(0.0, s * 0.08, s * 0.02),
-        at + vec3(0.0, s * 0.16, s * 0.24),
-        s * 0.08,
+        at + vec3(0.0, s * 0.09, s * 0.04),
+        at + vec3(0.0, s * 0.18, s * 0.28),
+        s * 0.09,
         s * 0.02,
         hex,
     ));
     parts.push(cone(
         NECK,
-        at + vec3(0.0, -s * 0.08, s * 0.02),
-        at + vec3(0.0, -s * 0.16, s * 0.24),
-        s * 0.08,
+        at + vec3(0.0, -s * 0.09, s * 0.04),
+        at + vec3(0.0, -s * 0.18, s * 0.28),
+        s * 0.09,
         s * 0.02,
         hex,
     ));
-    parts.push(ball(NECK, at + vec3(s * 0.14, s * 0.06, -s * 0.04), Vec3::splat(s * 0.035), 0x41335A));
-    parts.push(ball(NECK, at + vec3(s * 0.14, -s * 0.06, -s * 0.04), Vec3::splat(s * 0.035), 0x41335A));
-    parts.push(ball(NECK, at + vec3(s * 0.15, 0.0, -s * 0.10), Vec3::splat(s * 0.03), 0xE4576A));
+    parts.push(ball(
+        NECK,
+        at + vec3(s * 0.04, s * 0.12, s * 0.16),
+        vec3(s * 0.03, s * 0.04, s * 0.05),
+        0xF4B6C2,
+    ));
+    parts.push(ball(
+        NECK,
+        at + vec3(s * 0.04, -s * 0.12, s * 0.16),
+        vec3(s * 0.03, s * 0.04, s * 0.05),
+        0xF4B6C2,
+    ));
+    parts.push(ball(NECK, at + vec3(s * 0.16, s * 0.07, -s * 0.04), Vec3::splat(s * 0.04), 0x41335A));
+    parts.push(ball(NECK, at + vec3(s * 0.16, -s * 0.07, -s * 0.04), Vec3::splat(s * 0.04), 0x41335A));
+    parts.push(ball(NECK, at + vec3(s * 0.17, 0.0, -s * 0.11), Vec3::splat(s * 0.035), 0xE4576A));
 }
 
 fn cap(parts: &mut Vec<Part>, at: Vec3, s: f32, hex: u32) {

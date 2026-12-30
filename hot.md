@@ -9,7 +9,7 @@ This fork adds a Maine Coon and a Maine Coon kitten, a home spot with bowls, gen
 ## Next, in order
 
 1. Draw the home, bowls and toys on Wayland and macOS, which still use the empty yard window.
-2. Give each hat a clearer shape at desktop size. Collar charms now hang in a left slot and a right slot.
+2. Give each hat a clearer shape at desktop size. Collar charms hang left and right on short loops below the collar.
 3. Train the Maine Coon walk again if the copied cat gait looks heavy.
 
 ## Not tried on a real machine yet
