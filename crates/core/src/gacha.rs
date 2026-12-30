@@ -450,14 +450,18 @@ pub fn spawn_wait(seed: u32) -> f32 {
 }
 
 pub fn random_outfit(hoard: &Hoard, gacha: bool, pet: &str, seed: u32) -> Outfit {
-    if !gacha {
-        return Outfit::random(seed);
-    }
+    random_outfit_after(hoard, gacha, pet, seed, Outfit::NONE)
+}
+
+pub fn random_outfit_after(hoard: &Hoard, gacha: bool, pet: &str, seed: u32, previous: Outfit) -> Outfit {
     let mut dice = Dice(seed | 1);
     let mut outfit = Outfit::NONE;
     for slot in Slot::ALL {
-        let open: Vec<u8> =
-            (1..=slot.most()).filter(|design| hoard.unlocked(true, pet, slot, *design)).collect();
+        let mut open: Vec<u8> =
+            (1..=slot.most()).filter(|design| hoard.unlocked(gacha, pet, slot, *design)).collect();
+        if open.len() > 1 {
+            open.retain(|design| *design != previous.get(slot));
+        }
         if open.is_empty() {
             continue;
         }
@@ -756,6 +760,43 @@ mod tests {
         }
         let free = random_outfit(&hoard, false, "cat", 3);
         assert!(Slot::ALL.into_iter().any(|slot| free.get(slot) > 0));
+    }
+
+    #[test]
+    fn random_outfits_change_every_available_category_even_with_the_same_seed() {
+        let hoard = Hoard::default();
+        let mut previous = Outfit::NONE;
+        for seed in [17, 17, 0, u32::MAX, 17, 17] {
+            let outfit = random_outfit_after(&hoard, false, "cat", seed, previous);
+            for slot in Slot::ALL {
+                assert!((1..=slot.most()).contains(&outfit.get(slot)));
+                assert_ne!(outfit.get(slot), previous.get(slot));
+            }
+            previous = outfit;
+        }
+    }
+
+    #[test]
+    fn random_outfits_only_change_categories_with_unlocked_alternatives() {
+        let mut hoard = Hoard::default();
+        for design in [1, 2, 3] {
+            assert!(hoard.grant("cat", Item { slot: Slot::Collar, design }));
+        }
+        assert!(hoard.grant("cat", Item { slot: Slot::Hat, design: 2 }));
+        let mut previous = Outfit::NONE;
+        for seed in [1, 1, 2, 3, 1, 1] {
+            let outfit = random_outfit_after(&hoard, true, "cat", seed, previous);
+            assert!((1..=3).contains(&outfit.collar));
+            assert_ne!(outfit.collar, previous.collar);
+            assert_eq!(outfit.hat, 2);
+            for slot in Slot::ALL {
+                assert!(hoard.unlocked(true, "cat", slot, outfit.get(slot)));
+                if !matches!(slot, Slot::Collar | Slot::Hat) {
+                    assert_eq!(outfit.get(slot), 0);
+                }
+            }
+            previous = outfit;
+        }
     }
 
     #[test]

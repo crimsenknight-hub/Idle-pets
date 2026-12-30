@@ -71,6 +71,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
     let mut prints: Vec<(f64, f64, u8)> = Vec::new();
     let mut planted = [false; 4];
     let mut play = Play::new(seed);
+    let mut last_random_outfit = settings.outfit;
     let mut fetch = Fetch::new();
     let mut carry = crate::carry::Carry::default();
 
@@ -161,14 +162,20 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                     let seed = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map_or(1, |d| d.subsec_nanos() | 1);
-                    fresh.outfit = pitterpat_core::gacha::random_outfit(
+                    let previous = if fresh.outfit == Outfit::NONE { last_random_outfit } else { fresh.outfit };
+                    fresh.outfit = pitterpat_core::gacha::random_outfit_after(
                         &fresh.hoard,
                         fresh.gacha,
                         fresh.look.species.id(),
                         seed,
+                        previous,
                     );
+                    last_random_outfit = fresh.outfit;
                 }
                 Order::RemoveAll => {
+                    if fresh.outfit != Outfit::NONE {
+                        last_random_outfit = fresh.outfit;
+                    }
                     fresh.outfit = Outfit::NONE;
                     fresh.look.accessory = pitterpat_core::wear::Accessory::None;
                 }

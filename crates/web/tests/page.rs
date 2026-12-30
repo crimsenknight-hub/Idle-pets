@@ -87,6 +87,31 @@ setTimeout(() => {
   document.body.dataset.tabs = initial && optIn && pages && !!grouped ? 'pass' : 'fail';
 }, 1700);
 ";
+const RANDOM_OUTFITS: &str = "
+setTimeout(() => {
+  const byId = id => document.getElementById(id);
+  document.querySelector('[data-page=unlocks]').click();
+  const current = () => [...byId('wardrobe').querySelectorAll('[data-slot][aria-pressed=true]')]
+    .map(button => Number(button.dataset.design));
+  const random = () => {
+    byId('random-outfit').click();
+    return current();
+  };
+  const allWorn = outfit => outfit.length === 7 && outfit.every(item => item > 0);
+  const different = (a, b) => a.length === 7 && b.length === 7 &&
+    a.every((item, i) => item !== b[i]);
+  const first = random();
+  const second = random();
+  byId('remove-all').click();
+  const clear = current();
+  const third = random();
+  const fourth = random();
+  const passed = [first, second, third, fourth].every(allWorn) &&
+    clear.length === 7 && clear.every(item => item === 0) &&
+    different(first, second) && different(second, third) && different(third, fourth);
+  document.body.dataset.randomOutfits = passed ? 'pass' : 'fail';
+}, 1700);
+";
 const SWIMMING: &str = "
 setTimeout(() => document.querySelector('#animals [data-id=octopus]').click(), 1500);
 setInterval(() => {
@@ -148,6 +173,17 @@ fn settings_tabs_keep_one_preview_and_group_controls() {
     let app = FakeApp::start(true);
     let visit = open(&site, &browser, &SCREENS[1], CHOOSING_TAKES, "", TABS, Some(&app));
     assert!(visit.page.contains("data-tabs=\"pass\""), "settings tabs did not stay in sync");
+    assert!(!visit.log.lines().any(is_failure), "{}", visit.log);
+}
+
+#[test]
+fn random_outfits_reroll_all_categories_after_repeated_clicks_and_remove_all() {
+    let (Ok(site), Ok(browser)) = (built_site(), browser()) else {
+        return println!("skipped, see the other test");
+    };
+    let app = FakeApp::start(true);
+    let visit = open(&site, &browser, &SCREENS[1], CHOOSING_TAKES, "", RANDOM_OUTFITS, Some(&app));
+    assert!(visit.page.contains("data-random-outfits=\"pass\""), "outfits did not reroll");
     assert!(!visit.log.lines().any(is_failure), "{}", visit.log);
 }
 

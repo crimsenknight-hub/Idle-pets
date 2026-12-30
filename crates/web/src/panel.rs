@@ -29,6 +29,7 @@ pub struct Panel {
     look: Look,
     cursor: Option<Cursor>,
     outfit: Outfit,
+    last_random_outfit: Outfit,
     turn: u32,
     watching: bool,
     last_told: f64,
@@ -61,6 +62,7 @@ impl Panel {
             look,
             cursor,
             outfit,
+            last_random_outfit: outfit,
             turn: 0,
             watching: false,
             last_told: js_sys::Date::now(),
@@ -367,9 +369,8 @@ fn offer_pets(page: &Shared) {
     let random: HtmlElement = find("random-outfit");
     let page_random = page.clone();
     on(&random, "click", move |_: web_sys::Event| {
-        let seed = js_sys::Date::now() as u32 | 1;
+        let seed = (js_sys::Math::random() * (f64::from(u32::MAX) + 1.0)) as u32;
         let outfit = random_unlocked(&page_random, seed);
-        with(&page_random, |p| p.outfit = outfit);
         change(&page_random, "outfit", outfit.code());
         refresh(&page_random);
     });
@@ -377,6 +378,9 @@ fn offer_pets(page: &Shared) {
     let page_clear = page.clone();
     on(&clear, "click", move |_: web_sys::Event| {
         with(&page_clear, |p| {
+            if p.outfit != Outfit::NONE {
+                p.last_random_outfit = p.outfit;
+            }
             p.outfit = Outfit::NONE;
             p.look.accessory = pitterpat_core::wear::Accessory::None;
         });
@@ -535,14 +539,18 @@ fn locked(page: &Shared, slot: Slot, design: u8) -> bool {
 
 fn random_unlocked(page: &Shared, seed: u32) -> Outfit {
     with(page, |p| {
-        if !p.app.is_on("gacha") {
-            return Outfit::random(seed);
-        }
+        let locked = p.app.is_on("gacha");
         let mut hoard = gacha::Hoard::default();
-        for item in gacha::Hoard::parse_owned(p.app.get("owned")) {
-            hoard.grant("pet", item);
+        if locked {
+            for item in gacha::Hoard::parse_owned(p.app.get("owned")) {
+                hoard.grant("pet", item);
+            }
         }
-        gacha::random_outfit(&hoard, true, "pet", seed)
+        let previous = if p.outfit == Outfit::NONE { p.last_random_outfit } else { p.outfit };
+        let outfit = gacha::random_outfit_after(&hoard, locked, "pet", seed, previous);
+        p.outfit = outfit;
+        p.last_random_outfit = outfit;
+        outfit
     })
     .unwrap_or_else(|| Outfit::random(seed))
 }
@@ -930,8 +938,8 @@ fn tell(page: &Shared, what: &'static str, text: String) {
     match reach {
         Reach::Direct => {
             let page = page.clone();
+            let turn = with(&page, |p| p.turn);
             spawn_local(async move {
-                let turn = with(&page, |p| p.turn);
                 match talk(&url, Some(&text)).await {
                     Some(state) if what == "set" && with(&page, |p| p.turn) == turn => {
                         adopt(&page, &state);
