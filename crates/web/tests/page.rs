@@ -35,6 +35,31 @@ press('#moods button', 2000);
 press('#animals [data-id=fox]', 2500);
 setInterval(() => { document.body.dataset.at = location.href; }, 100);
 ";
+const TABS: &str = "
+setTimeout(() => {
+  const byId = id => document.getElementById(id);
+  const preview = byId('preview');
+  const tabs = ['general', 'pets', 'behavior', 'unlocks'];
+  const sections = ['general-appearance', 'pet-list', 'behavior-placement', 'unlocks-gacha'];
+  const samePreview = () => byId('preview') === preview &&
+    preview.getBoundingClientRect().width > 0 && preview.querySelector('#big');
+  const initial = !byId('settings-general').hidden &&
+    byId('pet-switches').querySelector('[data-key=toy_box]').getAttribute('aria-checked') === 'false';
+  const pages = tabs.every((tab, i) => {
+    document.querySelector('[data-page=' + tab + ']').click();
+    return tabs.every(name => byId('settings-' + name).hidden === (name !== tab)) &&
+      byId('settings-' + tab).contains(byId(sections[i])) && !!samePreview();
+  });
+  const grouped = byId('settings-general').contains(byId('care')) &&
+    byId('settings-general').contains(byId('name-colours-row')) &&
+    byId('settings-behavior').contains(byId('home-ways')) &&
+    byId('settings-behavior').contains(byId('places')) &&
+    byId('settings-unlocks').contains(byId('wardrobe')) &&
+    byId('bowl-look').closest('details') &&
+    byId('toy-box-row').closest('details');
+  document.body.dataset.tabs = initial && pages && !!grouped ? 'pass' : 'fail';
+}, 1700);
+";
 const SWIMMING: &str = "
 setTimeout(() => document.querySelector('#animals [data-id=octopus]').click(), 1500);
 setInterval(() => {
@@ -86,6 +111,17 @@ fn the_built_page_draws_every_animal_in_its_true_shape() {
             s.spawn(|| check(&site, &browser, screen));
         }
     });
+}
+
+#[test]
+fn settings_tabs_keep_one_preview_and_group_controls() {
+    let (Ok(site), Ok(browser)) = (built_site(), browser()) else {
+        return println!("skipped, see the other test");
+    };
+    let app = FakeApp::start(true);
+    let visit = open(&site, &browser, &SCREENS[1], CHOOSING_TAKES, "", TABS, Some(&app));
+    assert!(visit.page.contains("data-tabs=\"pass\""), "settings tabs did not stay in sync");
+    assert!(!visit.log.lines().any(is_failure), "{}", visit.log);
 }
 
 #[test]
