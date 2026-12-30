@@ -28,7 +28,30 @@ jobs:
           fallback: none
       - run: trunk build --config crates/web/Trunk.toml
       - run: cargo test --locked -p pitterpat --bin pitterpat
-      - run: cargo test --locked -p pitterpat-web --test page
+      - run: cargo build --locked --release -p pitterpat
+      - name: Prepare portable Windows preview
+        run: |
+          mkdir -p preview
+          cp target/release/pitterpat.exe LICENSE NOTICE.md crates/web/fonts/OFL.txt preview/
+          mv preview/LICENSE preview/LICENSE.txt
+          mv preview/OFL.txt preview/FONT-LICENSE-OFL.txt
+          printf '%s\n' \
+            "Desktop Freeloaders settings preview (Windows x64)" \
+            "Close the running app, extract this folder, then open pitterpat.exe." \
+            "This is an unsigned preview, not a public release. Existing saved settings remain on your computer." \
+            "Desktop Freeloaders is a free, unofficial fork of Pitterpat by RephlexZero, licensed under GNU GPL version 3." \
+            "Source: https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}" \
+            > preview/README.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DesktopFreeloaders-settings-preview-portable-x64
+          path: preview/*
+      - name: Pack unsigned MSIX preview
+        run: powershell -NoProfile -File packaging/msix/make.ps1 -Exe target/release/pitterpat.exe -Out preview/DesktopFreeloaders-settings-preview.msix -Version "1.1.2.0"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DesktopFreeloaders-settings-preview-msix
+          path: preview/DesktopFreeloaders-settings-preview.msix
+      - run: cargo test --locked -p pitterpat-web --test page -- --test-threads=1
         env:
           CHROME: 'C:\Program Files\Google\Chrome\Application\chrome.exe'
-      - run: cargo build --locked --release -p pitterpat
