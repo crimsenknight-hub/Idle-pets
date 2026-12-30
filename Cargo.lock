@@ -437,7 +437,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pitterpat"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "block2",
  "ksni",
@@ -461,21 +461,21 @@ dependencies = [
 
 [[package]]
 name = "pitterpat-core"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "glam",
 ]
 
 [[package]]
 name = "pitterpat-gym"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "pitterpat-core",
 ]
 
 [[package]]
 name = "pitterpat-web"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "js-sys",
  "pitterpat-core",

@@ -359,7 +359,8 @@ fn skirt(parts: &mut Vec<Part>, b: &Blueprint, hex: u32, wide: f32) {
         if !keep(b, at) {
             continue;
         }
-        parts.push(ball(LUMBAR, at, vec3(s * 0.26, s * 0.28 * wide, s * 0.22), hex));
+        parts.push(ball(LUMBAR, at, vec3(s * 0.42, s * 0.46 * wide, s * 0.22), hex));
+        parts.push(ball(LUMBAR, at - up * s * 0.16, vec3(s * 0.28, s * 0.32 * wide, s * 0.16), hex));
     }
 }
 
@@ -368,26 +369,21 @@ fn cape(parts: &mut Vec<Part>, b: &Blueprint, hex: u32, length: f32, clasp: u32)
     let s = size(b);
     band(parts, b, 0.028, clasp);
     wrap_body(parts, b, hex, &[THORAX, LUMBAR, PELVIS]);
-    for side in [1.0, -1.0] {
-        let (_, right, up) = ring_frame(b, 0.55);
-        let hang = sit_or(&bare, spine_at(b, 0.55), right * side * 0.95 - up * 0.15, s * 0.10);
-        parts.push(ball(
-            LUMBAR,
-            hang - up * s * length * 0.22,
-            vec3(s * 0.22, s * 0.16, s * 0.28 * length.max(0.8)),
-            hex,
-        ));
-    }
-    let back = sit_or(
-        &bare,
-        spine_at(b, 0.48),
-        {
-            let along = (b.spine.neck - b.spine.sacrum).normalize_or(Vec3::X);
-            -along + Vec3::Z * 0.25
-        },
-        s * 0.10,
-    );
-    parts.push(ball(LUMBAR, back, vec3(s * 0.28, s * 0.70, s * 0.22), hex));
+    let (_, _, up) = ring_frame(b, 0.55);
+    let along = (b.spine.neck - b.spine.sacrum).normalize_or(Vec3::X);
+    let back = sit_or(&bare, spine_at(b, 0.58), -along - up * 0.45, s * 0.28);
+    parts.push(ball(LUMBAR, back, vec3(s * 0.55, s * 1.15, s * 0.72 * length.max(0.9)), hex));
+    parts.push(ball(
+        NECK,
+        sit_or(
+            &bare,
+            spine_at(b, 0.12),
+            Vec3::Z * 0.2 + (b.spine.neck - b.spine.waist).normalize_or(Vec3::X) * 0.4,
+            s * 0.08,
+        ),
+        Vec3::splat(s * 0.16),
+        clasp,
+    ));
 }
 
 fn hood(parts: &mut Vec<Part>, b: &Blueprint, hex: u32) {
@@ -397,17 +393,22 @@ fn hood(parts: &mut Vec<Part>, b: &Blueprint, hex: u32) {
     if let Some(back) = sit(&bare, b.head_centre, back_dir, hr.x * 0.08)
         && (keep(b, back) || (back - b.head_centre).dot(back_dir) > 0.0)
     {
-        parts.push(ball(HEAD, back, vec3(hr.x * 0.34, hr.y * 0.52, hr.z * 0.38), hex));
+        parts.push(ball(
+            HEAD,
+            back + vec3(-hr.x * 0.12, 0.0, hr.z * 0.18),
+            vec3(hr.x * 0.62, hr.y * 0.86, hr.z * 0.70),
+            hex,
+        ));
     }
     let nape = b.spine.neck.lerp(b.spine.atlas, 0.55);
     if let Some(p) = sit(&bare, nape, vec3(-0.88, 0.0, 0.12), hr.z * 0.08) {
-        parts.push(ball(HEAD, p, vec3(hr.x * 0.32, hr.y * 0.48, hr.z * 0.26), hex));
+        parts.push(ball(HEAD, p, vec3(hr.x * 0.42, hr.y * 0.62, hr.z * 0.36), hex));
     }
     for side in [1.0, -1.0] {
         if let Some(p) = sit(&bare, b.head_centre, vec3(-0.22, side * 0.92, 0.08), hr.y * 0.06)
             && !hits_face(b, p)
         {
-            parts.push(ball(HEAD, p, vec3(hr.x * 0.24, hr.y * 0.16, hr.z * 0.32), hex));
+            parts.push(ball(HEAD, p, vec3(hr.x * 0.30, hr.y * 0.22, hr.z * 0.40), hex));
         }
     }
     band(parts, b, 0.038, hex);
@@ -462,7 +463,7 @@ fn spots(parts: &mut Vec<Part>, b: &Blueprint, hex: u32, n: usize, r: f32) {
             .normalize_or_zero();
         let at = sit_or(&bare, mid, dir, size(b) * 0.10);
         if keep(b, at) {
-            parts.push(ball(bone_at(t), at, Vec3::splat(r), hex));
+            parts.push(ball(bone_at(t), at, Vec3::splat(r * 1.7), hex));
         }
     }
 }
@@ -476,12 +477,12 @@ fn stripes(parts: &mut Vec<Part>, b: &Blueprint, hex: u32, n: usize) {
         for dir in [side, -side, up, -up * 0.2 + side * 0.0] {
             let at = sit_or(&bare, mid, dir, s * 0.08);
             if keep(b, at) {
-                parts.push(ball(bone_at(t), at, vec3(s * 0.10, s * 0.28, s * 0.10), hex));
+                parts.push(ball(bone_at(t), at, vec3(s * 0.16, s * 0.42, s * 0.16), hex));
             }
         }
         let back =
             sit_or(&bare, mid, -((b.spine.neck - b.spine.waist).normalize_or(Vec3::X)) + up * 0.2, s * 0.08);
-        parts.push(ball(bone_at(t), back, vec3(s * 0.10, s * 0.55, s * 0.10), hex));
+        parts.push(ball(bone_at(t), back, vec3(s * 0.16, s * 0.72, s * 0.16), hex));
     }
 }
 
@@ -498,13 +499,13 @@ fn hood_ears(parts: &mut Vec<Part>, b: &Blueprint, hex: u32, tall: f32) {
     let hr = b.head_radius;
     for side in [1.0, -1.0] {
         let base = b.head_centre + vec3(-hr.x * 0.10, side * hr.y * 0.42, hr.z * 0.55);
-        parts.push(ball(HEAD, base, vec3(hr.x * 0.16, hr.y * 0.14, hr.z * 0.16), hex));
+        parts.push(ball(HEAD, base, vec3(hr.x * 0.22, hr.y * 0.18, hr.z * 0.20), hex));
         parts.push(cone(
             HEAD,
             base,
-            base + vec3(-hr.x * 0.04, side * hr.y * 0.06, hr.z * 0.42 * tall),
-            hr.y * 0.14,
-            hr.y * 0.06,
+            base + vec3(-hr.x * 0.04, side * hr.y * 0.08, hr.z * 0.62 * tall),
+            hr.y * 0.20,
+            hr.y * 0.08,
             hex,
         ));
     }
@@ -1032,10 +1033,10 @@ pub(super) fn clothes(parts: &mut Vec<Part>, b: &Blueprint, design: u8, hex: u32
             spots(parts, b, 0xFFF6EA, 3, s * 0.08);
         }
     }
-    theme_trim(parts, b, design, s);
+    theme_trim(parts, b, design, s, hex);
 }
 
-fn theme_trim(parts: &mut Vec<Part>, b: &Blueprint, design: u8, s: f32) {
+fn theme_trim(parts: &mut Vec<Part>, b: &Blueprint, design: u8, s: f32, hex: u32) {
     let bare = torso_skin(b);
     let (mid, side, up) = ring_frame(b, 0.36);
     let along = (b.spine.neck - b.spine.waist).normalize_or(Vec3::X);
@@ -1043,9 +1044,71 @@ fn theme_trim(parts: &mut Vec<Part>, b: &Blueprint, design: u8, s: f32) {
     let flank = sit_or(&bare, mid, side, s * 0.08);
     let mark = |parts: &mut Vec<Part>, at: Vec3, r: f32, hex: u32| {
         if keep(b, at) {
-            parts.push(ball(THORAX, at, Vec3::splat(r * 1.65), hex));
+            parts.push(ball(THORAX, at, Vec3::splat(r * 2.4), hex));
         }
     };
+    if matches!(design, 11 | 13 | 23 | 27 | 55 | 60) {
+        hood(parts, b, hex);
+    }
+    if matches!(design, 11 | 23 | 24 | 47 | 60) {
+        mark(parts, chest - up * s * 0.22, s * 0.16, 0xFFF6EA);
+    }
+    if matches!(design, 14 | 44) {
+        for sign in [1.0, -1.0] {
+            let strap = sit_or(&bare, mid, side * sign * 0.55 + up * 0.45, s * 0.06);
+            mark(parts, strap, s * 0.08, 0xF0D36A);
+        }
+        mark(parts, chest, s * 0.18, 0xF7F1EA);
+    }
+    if matches!(design, 15 | 42 | 43) {
+        mark(parts, chest + side * s * 0.16, s * 0.14, 0xF7F1EA);
+        mark(parts, chest - side * s * 0.16, s * 0.14, 0xF7F1EA);
+        band(parts, b, 0.055, 0xC4334A);
+    }
+    if design == 18 {
+        mark(parts, chest, s * 0.16, 0xF7F1EA);
+        mark(parts, chest + side * s * 0.18, s * 0.12, 0x2C3148);
+        mark(parts, chest - side * s * 0.18, s * 0.12, 0x2C3148);
+    }
+    if matches!(design, 29 | 34 | 45) {
+        mark(parts, chest, s * 0.20, 0xFFF6EA);
+        mark(parts, chest - up * s * 0.18, s * 0.10, 0xF6E27A);
+    }
+    if matches!(design, 46 | 58) {
+        stripes(parts, b, if design == 58 { 0x2A3144 } else { 0xF7F1EA }, 3);
+    }
+    if matches!(design, 48 | 59) {
+        spots(parts, b, if design == 59 { 0x2A3144 } else { 0xFFF6EA }, 5, s * 0.10);
+    }
+    if design == 49 {
+        spots(parts, b, 0xF7F1EA, 4, s * 0.09);
+        spots(parts, b, 0x5E8FBE, 4, s * 0.08);
+    }
+    if design == 56 {
+        for sign in [1.0, -1.0] {
+            let strap = sit_or(&bare, mid, side * sign * 0.7, s * 0.06);
+            mark(parts, strap, s * 0.09, 0xF6E27A);
+        }
+    }
+    if design == 58 {
+        for sign in [1.0, -1.0] {
+            let wing = sit_or(&bare, mid, side * sign * 0.9 + up * 0.4, s * 0.04);
+            if keep(b, wing) {
+                parts.push(ball(THORAX, wing, vec3(s * 0.10, s * 0.28, s * 0.22), 0xF7F1EA));
+            }
+        }
+    }
+    if design == 63 {
+        mark(parts, chest, s * 0.22, 0xF7F1EA);
+    }
+    if matches!(design, 61 | 62) {
+        hood_ears(
+            parts,
+            b,
+            if design == 61 { 0xE8C8D0 } else { 0x8A6848 },
+            if design == 61 { 1.5 } else { 0.8 },
+        );
+    }
     match design {
         1 => {
             mark(parts, chest, s * 0.16, 0xE4576A);
