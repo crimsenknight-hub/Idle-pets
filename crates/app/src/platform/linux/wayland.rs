@@ -383,6 +383,10 @@ impl Stage for Wayland {
         self.mice.clicked()
     }
 
+    fn released(&mut self) -> bool {
+        self.mice.released()
+    }
+
     fn held(&self) -> bool {
         self.mice.held()
     }

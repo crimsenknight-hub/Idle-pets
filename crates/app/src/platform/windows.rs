@@ -79,6 +79,7 @@ pub struct Windows {
     frames: u32,
     held: bool,
     pressed: bool,
+    released: bool,
     listening: bool,
     scroll: f32,
     sound: Vec<u8>,
@@ -373,6 +374,7 @@ impl Windows {
                 frames: 0,
                 held: false,
                 pressed: false,
+                released: false,
                 listening: false,
                 scroll: 0.0,
                 sound: Vec::new(),
@@ -770,6 +772,7 @@ impl Stage for Windows {
             let state = GetAsyncKeyState(button.into()) as u16;
             let down = state & 0x8000 != 0;
             self.pressed |= (down || state & 1 != 0) && !self.held;
+            self.released |= self.held && !down;
             self.held = down;
             let mut at = POINT { x: 0, y: 0 };
             (GetCursorPos(&mut at) != 0).then(|| (at.x.into(), at.y.into()))
@@ -778,6 +781,10 @@ impl Stage for Windows {
 
     fn clicked(&mut self) -> bool {
         std::mem::take(&mut self.pressed)
+    }
+
+    fn released(&mut self) -> bool {
+        std::mem::take(&mut self.released)
     }
 
     fn held(&self) -> bool {

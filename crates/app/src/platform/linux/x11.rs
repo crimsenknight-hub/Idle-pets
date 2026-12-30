@@ -26,6 +26,7 @@ pub struct X11 {
     bytes: Vec<u8>,
     held: bool,
     pressed: bool,
+    released: bool,
     has_wheel: bool,
     scroll: f32,
     scale: f64,
@@ -121,6 +122,7 @@ impl X11 {
             bytes: Vec::new(),
             held: false,
             pressed: false,
+            released: false,
             has_wheel,
             scroll: 0.0,
             scale: dpi.map_or(1.0, |d| d / 96.0),
@@ -215,12 +217,17 @@ impl Stage for X11 {
             ((p.root_x.into(), p.root_y.into()), p.mask.contains(KeyButMask::BUTTON1))
         };
         self.pressed |= down && !self.held;
+        self.released |= self.held && !down;
         self.held = down;
         Some(at)
     }
 
     fn clicked(&mut self) -> bool {
         std::mem::take(&mut self.pressed)
+    }
+
+    fn released(&mut self) -> bool {
+        std::mem::take(&mut self.released)
     }
 
     fn held(&self) -> bool {

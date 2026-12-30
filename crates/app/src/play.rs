@@ -88,6 +88,13 @@ impl Play {
         if !settings.gacha || self.reveal.is_some() || self.opening > 0.0 || !settings.hoard.can_pull() {
             return;
         }
+        if settings.shown_home().is_none() {
+            let pet = settings.look.species.id().to_string();
+            if settings.hoard.open(&pet, self.roll()).is_some() {
+                self.dirty = true;
+            }
+            return;
+        }
         if self.chest.is_none() {
             self.spawn_chest(settings, pet_at);
         }
@@ -110,7 +117,9 @@ impl Play {
         let Some(p) = pointer else {
             return false;
         };
-        if self.chest.is_some_and(|at| loot::near(at, p, gacha::CHEST_REACH * self.dpi)) {
+        if settings.shown_home().is_some()
+            && self.chest.is_some_and(|at| loot::near(at, p, gacha::CHEST_REACH * self.dpi))
+        {
             return true;
         }
         self.gift_at(p).is_some()
@@ -119,6 +128,14 @@ impl Play {
     pub fn tick(&mut self, tick: Tick<'_>) {
         self.dirty = false;
         let Tick { settings, pet, pet_at, pointer, clicked, elapsed, reach } = tick;
+        let dt = elapsed.max(0.0);
+        if let Some(reveal) = &mut self.reveal {
+            reveal.age += dt;
+            if reveal.age >= gacha::REVEAL_FOR {
+                self.reveal = None;
+                self.hold_chest = true;
+            }
+        }
         if !settings.gacha {
             self.clear_stage(pet);
             return;
@@ -128,7 +145,6 @@ impl Play {
             return;
         }
         self.welcome(settings);
-        let dt = elapsed.max(0.0);
         let napping = pet.mood() == Some(Mood::Nap);
         if napping {
             self.sleep_bank += gacha::sleep_rate() * dt;
@@ -159,10 +175,14 @@ impl Play {
         if self.hold_chest && self.reveal.is_none() && self.opening <= 0.0 {
             self.hold_chest = false;
         }
+        if settings.shown_home().is_none() && self.opening <= 0.0 && self.reveal.is_none() {
+            self.chest = None;
+        }
         if self.chest.is_none()
             && self.reveal.is_none()
             && self.opening <= 0.0
             && !self.hold_chest
+            && settings.shown_home().is_some()
             && (settings.hoard.chest || settings.hoard.can_pull())
         {
             self.spawn_chest(settings, pet_at);
@@ -174,6 +194,7 @@ impl Play {
         }
         if clicked
             && let Some(p) = pointer
+            && settings.shown_home().is_some()
             && self.chest.is_some_and(|at| loot::near(at, p, gacha::CHEST_REACH * self.dpi))
             && self.opening <= 0.0
             && self.reveal.is_none()
@@ -191,13 +212,6 @@ impl Play {
             self.wear_gift(settings, slot, design);
             self.reveal = None;
             self.hold_chest = true;
-        }
-        if let Some(reveal) = &mut self.reveal {
-            reveal.age += dt;
-            if reveal.age > gacha::REVEAL_FOR {
-                self.reveal = None;
-                self.hold_chest = true;
-            }
         }
         if self.opening > 0.0 {
             self.open_chest(settings, pet, pet_at, reach, dt);
@@ -254,7 +268,9 @@ impl Play {
         if settings.shown_home().is_some() {
             spots.extend(self.drops.iter().map(|d| d.at));
         }
-        if let Some(chest) = self.chest {
+        if settings.shown_home().is_some()
+            && let Some(chest) = self.chest
+        {
             let dpi = f64::from(self.dpi);
             spots.push(chest);
             spots.push((chest.0, chest.1 - 36.0 * dpi));
@@ -273,7 +289,9 @@ impl Play {
             spots.push((counter.0 + half, counter.1));
             spots.push((counter.0, counter.1 + 12.0 * f64::from(self.dpi)));
         }
-        if let Some(reveal) = &self.reveal {
+        if settings.shown_home().is_some()
+            && let Some(reveal) = &self.reveal
+        {
             let origin = self.stage.unwrap_or(pet_at);
             for i in 0..reveal.items.len() {
                 let gift = gift_spot(origin, i, self.dpi);
@@ -299,11 +317,15 @@ impl Play {
                 loot::pile(layer, at(bowl_at(settings, pet_at, self.dpi)), self.dpi, settings.hoard.bowl);
             }
         }
-        if let Some(chest) = self.chest {
+        if settings.shown_home().is_some()
+            && let Some(chest) = self.chest
+        {
             let open = if self.opening > 0.0 { (self.opening / gacha::OPEN_FOR).min(1.0) } else { 0.0 };
             loot::chest_ready(layer, at(chest), self.dpi, open, settings.hoard.pulls_ready());
         }
-        if let Some(reveal) = &self.reveal {
+        if settings.shown_home().is_some()
+            && let Some(reveal) = &self.reveal
+        {
             let origin_gift = self.stage.unwrap_or(pet_at);
             for (i, item) in reveal.items.iter().enumerate() {
                 loot::gift(layer, at(gift_spot(origin_gift, i, self.dpi)), self.dpi, *item, reveal.fresh[i]);
@@ -466,7 +488,8 @@ mod tests {
 
     #[test]
     fn charging_happens_when_the_chest_opens() {
-        let mut settings = Settings { gacha: true, ..Settings::default() };
+        let mut settings =
+            Settings { gacha: true, show_home: true, home: Some((200.0, 200.0)), ..Settings::default() };
         settings.hoard.coins = gacha::PULL_COST;
         let mut play = Play::new(3);
         play.ask_chest(&mut settings, (200.0, 200.0));
@@ -512,16 +535,128 @@ mod tests {
     }
 
     #[test]
-    fn a_chest_still_appears_when_the_home_is_hidden() {
+    fn a_chest_stays_hidden_when_the_home_is_hidden() {
         let mut settings =
             Settings { gacha: true, show_home: false, home: Some((200.0, 200.0)), ..Settings::default() };
         settings.hoard.coins = gacha::PULL_COST;
         let mut play = Play::new(3);
         play.ask_chest(&mut settings, (80.0, 90.0));
+        assert!(play.chest.is_none());
+        assert!(settings.hoard.coins < gacha::PULL_COST + 20);
+        assert!(!settings.hoard.bag("mainecoon").is_empty());
+        let mut layer = Layer::new(400, 400);
+        play.draw(&mut layer, &settings, (80.0, 90.0), (0.0, 0.0));
+        assert!(layer.pixels.iter().all(|&p| p == 0));
+        assert!(play.spots(&settings, (80.0, 90.0)).is_empty());
+    }
+
+    #[test]
+    fn exactly_fifty_coins_opens_a_chest() {
+        let mut settings =
+            Settings { gacha: true, show_home: true, home: Some((200.0, 200.0)), ..Settings::default() };
+        settings.hoard.coins = 50;
+        assert!(settings.hoard.can_pull());
+        let mut play = Play::new(3);
+        play.ask_chest(&mut settings, (200.0, 200.0));
+        assert!(play.chest.is_some());
+        assert_eq!(settings.hoard.coins, 50);
+        let mut pet = Pet::new(Look::default().species, 0, pitterpat_core::wear::Accessory::None, 1);
+        for _ in 0..20 {
+            play.tick(Tick {
+                settings: &mut settings,
+                pet: &mut pet,
+                pet_at: (200.0, 200.0),
+                pointer: None,
+                clicked: false,
+                elapsed: 0.1,
+                reach: 96.0,
+            });
+        }
+        assert!(play.chest.is_none());
+        assert!(play.reveal.is_some());
+        assert!(settings.hoard.coins < 70);
+        settings.hoard.coins = 49;
+        play.reveal = None;
+        play.ask_chest(&mut settings, (200.0, 200.0));
+        assert!(play.chest.is_none());
+        assert_eq!(settings.hoard.coins, 49);
+    }
+
+    #[test]
+    fn a_lift_or_a_wide_click_opens_the_desktop_chest() {
+        let mut settings =
+            Settings { gacha: true, show_home: true, home: Some((200.0, 200.0)), ..Settings::default() };
+        settings.hoard.coins = 50;
+        let mut play = Play::new(5);
+        let mut pet = Pet::new(Look::default().species, 0, pitterpat_core::wear::Accessory::None, 1);
+        play.tick(Tick {
+            settings: &mut settings,
+            pet: &mut pet,
+            pet_at: (200.0, 200.0),
+            pointer: None,
+            clicked: false,
+            elapsed: 0.1,
+            reach: 96.0,
+        });
         let chest = play.chest.expect("chest");
-        let near_pet = loot::chest_spot(None, (80.0, 90.0), home_scale(play.pet_px, 1.0));
-        assert!((chest.0 - near_pet.0).abs() < 1.0 && (chest.1 - near_pet.1).abs() < 1.0);
-        assert_eq!(settings.hoard.coins, gacha::PULL_COST);
+        play.tick(Tick {
+            settings: &mut settings,
+            pet: &mut pet,
+            pet_at: (200.0, 200.0),
+            pointer: Some((chest.0 + 70.0, chest.1)),
+            clicked: true,
+            elapsed: 0.1,
+            reach: 96.0,
+        });
+        assert!(play.opening > 0.0);
+    }
+
+    #[test]
+    fn reward_cards_leave_after_five_seconds() {
+        let mut settings =
+            Settings { gacha: true, show_home: true, home: Some((200.0, 200.0)), ..Settings::default() };
+        settings.hoard.coins = 50;
+        let mut play = Play::new(3);
+        let mut pet = Pet::new(Look::default().species, 0, pitterpat_core::wear::Accessory::None, 1);
+        play.ask_chest(&mut settings, (200.0, 200.0));
+        for _ in 0..20 {
+            play.tick(Tick {
+                settings: &mut settings,
+                pet: &mut pet,
+                pet_at: (200.0, 200.0),
+                pointer: None,
+                clicked: false,
+                elapsed: 0.1,
+                reach: 96.0,
+            });
+            if play.reveal.is_some() {
+                break;
+            }
+        }
+        assert!(play.reveal.is_some());
+        pet.hide();
+        let hover = play.stage.unwrap_or((200.0, 200.0));
+        play.tick(Tick {
+            settings: &mut settings,
+            pet: &mut pet,
+            pet_at: (200.0, 200.0),
+            pointer: Some(hover),
+            clicked: false,
+            elapsed: 4.9,
+            reach: 96.0,
+        });
+        assert!(play.reveal.is_some());
+        play.tick(Tick {
+            settings: &mut settings,
+            pet: &mut pet,
+            pet_at: (200.0, 200.0),
+            pointer: Some(hover),
+            clicked: false,
+            elapsed: 0.2,
+            reach: 96.0,
+        });
+        assert!(play.reveal.is_none());
+        assert_eq!(gacha::REVEAL_FOR, 5.0);
     }
 
     #[test]
@@ -547,7 +682,8 @@ mod tests {
 
     #[test]
     fn a_chest_opens_promptly_even_if_the_pet_is_far_away() {
-        let mut settings = Settings { gacha: true, home: Some((200.0, 200.0)), ..Settings::default() };
+        let mut settings =
+            Settings { gacha: true, show_home: true, home: Some((200.0, 200.0)), ..Settings::default() };
         settings.hoard.coins = gacha::PULL_COST;
         let mut play = Play::new(3);
         play.ask_chest(&mut settings, (20.0, 20.0));
@@ -574,21 +710,23 @@ mod tests {
     fn a_chest_on_a_hidpi_screen_is_drawn_and_clicked_at_the_larger_size() {
         let mut play = Play::new(3);
         play.set_dpi(2.0);
-        let mut settings = Settings { gacha: true, home: Some((200.0, 200.0)), ..Settings::default() };
+        let mut settings =
+            Settings { gacha: true, show_home: true, home: Some((200.0, 200.0)), ..Settings::default() };
         settings.hoard.coins = gacha::PULL_COST;
         play.ask_chest(&mut settings, (200.0, 200.0));
         let chest = play.chest.expect("a chest");
-        let far = (chest.0 + 120.0, chest.1);
+        let far = (chest.0 + 180.0, chest.1);
         assert!(!play.blocks_click(&settings, Some(far)));
         play.set_dpi(1.0);
-        assert!(!play.blocks_click(&settings, Some((chest.0 + 60.0, chest.1))));
+        assert!(!play.blocks_click(&settings, Some((chest.0 + 100.0, chest.1))));
         play.set_dpi(2.0);
-        assert!(play.blocks_click(&settings, Some((chest.0 + 60.0, chest.1))));
+        assert!(play.blocks_click(&settings, Some((chest.0 + 100.0, chest.1))));
     }
 
     #[test]
     fn switching_pets_while_a_chest_opens_keeps_the_gift_with_the_first_pet() {
-        let mut settings = Settings { gacha: true, ..Settings::default() };
+        let mut settings =
+            Settings { gacha: true, show_home: true, home: Some((200.0, 200.0)), ..Settings::default() };
         settings.hoard.coins = gacha::PULL_COST;
         let mut play = Play::new(9);
         let mut pet = Pet::new(settings.look.species, 0, pitterpat_core::wear::Accessory::None, 1);

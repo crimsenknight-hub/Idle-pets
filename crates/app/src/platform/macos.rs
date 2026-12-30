@@ -90,6 +90,7 @@ pub struct Mac {
     shown: bool,
     held: bool,
     pressed: bool,
+    released: bool,
     wheel: Option<Retained<AnyObject>>,
     scroll: Rc<Cell<f32>>,
 }
@@ -143,6 +144,7 @@ impl Mac {
                 shown: false,
                 held: false,
                 pressed: false,
+                released: false,
                 wheel: None,
                 scroll: Rc::default(),
             }
@@ -264,6 +266,7 @@ impl Stage for Mac {
     fn pointer(&mut self) -> Option<(f64, f64)> {
         let down = NSEvent::pressedMouseButtons() & 1 != 0;
         self.pressed |= down && !self.held;
+        self.released |= self.held && !down;
         self.held = down;
         let p = NSEvent::mouseLocation();
         Some((p.x, self.top - p.y))
@@ -271,6 +274,10 @@ impl Stage for Mac {
 
     fn clicked(&mut self) -> bool {
         std::mem::take(&mut self.pressed)
+    }
+
+    fn released(&mut self) -> bool {
+        std::mem::take(&mut self.released)
     }
 
     fn held(&self) -> bool {

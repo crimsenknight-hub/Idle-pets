@@ -12,10 +12,10 @@ pub const PULL_COST: u32 = 50;
 pub const CHEST_ITEMS: usize = 3;
 pub const DUP_REFUND: f32 = 0.20;
 pub const REACH: f32 = 42.0;
-pub const CHEST_REACH: f32 = 52.0;
+pub const CHEST_REACH: f32 = 84.0;
 pub const FALLBACK: f32 = 14.0;
 pub const OPEN_FOR: f32 = 1.1;
-pub const REVEAL_FOR: f32 = 18.0;
+pub const REVEAL_FOR: f32 = 5.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rarity {
