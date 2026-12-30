@@ -160,7 +160,9 @@ fn fold(id: &str, label: &str) {
 }
 
 fn arrange_pages() {
-    for id in ["name-row", "size-row", "outline-row", "opacity-row", "name-colours-row", "print-colour"] {
+    for id in [
+        "name-row", "size-row", "outline-row", "coat-row", "opacity-row", "name-colours-row", "print-colour",
+    ] {
         move_into(id, "general-appearance");
     }
     for id in ["pet-switches", "home-row", "bowl-look", "toy-box-row"] {
@@ -173,7 +175,6 @@ fn arrange_pages() {
         move_into(id, "general-care");
     }
     move_into("animals", "pet-list");
-    move_into("coat-row", "pet-appearance");
     for id in ["home-ways", "speed-row", "nap-row"] {
         move_into(id, "behavior-motion");
     }

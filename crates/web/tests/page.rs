@@ -74,6 +74,11 @@ setTimeout(() => {
   });
   const grouped = byId('settings-general').contains(byId('care')) &&
     byId('settings-general').contains(byId('name-colours-row')) &&
+    byId('coat-row').parentElement === byId('general-appearance') &&
+    byId('outline-row').nextElementSibling === byId('coat-row') &&
+    byId('coat-row').nextElementSibling === byId('opacity-row') &&
+    byId('coats').childElementCount > 0 &&
+    !byId('settings-pets').contains(byId('coat-row')) &&
     byId('settings-behavior').contains(byId('home-ways')) &&
     byId('settings-behavior').contains(byId('places')) &&
     byId('settings-unlocks').contains(byId('wardrobe')) &&
