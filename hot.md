@@ -4,7 +4,7 @@ As of 2026-12-29 (log.md to 2026-12-29).
 
 ## In progress
 
-This fork adds a Maine Coon and a Maine Coon kitten, a home spot with bowls, gentle care that never empties, a wardrobe, extra pastimes, and cursor toys. Idle coins and chests are on by default. The Windows build is the one this fork needs. A Store package named Idle Pets is being prepared from `packaging/msix`. The settings page is served from the program on this computer only. There is no update check and no outside connection. Hide Me! is the only way the animal hides.
+This fork adds a Maine Coon and a Maine Coon kitten, a home spot with bowls, gentle care that never empties, a wardrobe, extra pastimes, and cursor toys. Idle coins and reward chests are on by default; the desktop toy chest is opt-in. Settings are being reorganised into General, Pets, Behavior and Gacha Unlocks, with one persistent preview. Desktop coin art follows home visibility without clearing earned coins. The Windows build is the one this fork needs. A Store package named Desktop Freeloaders is being prepared from `packaging/msix`. The settings page is served from the program on this computer only. There is no update check and no outside connection. Hide Me! is the only way the animal hides.
 
 ## Next, in order
 
