@@ -4,7 +4,7 @@ use crate::link::{Link, Status, Wish};
 use crate::menu::{self, Order};
 use crate::news::News;
 use crate::play::{self, Play};
-use crate::settings::{Settings, folder};
+use crate::settings::{Saves, Settings, folder};
 use crate::stage::{Failure, Frame, Stage};
 use crate::{autostart, pointer};
 use pitterpat_core::glam::{Vec2, vec2};
@@ -16,13 +16,12 @@ use pitterpat_core::rig::Pose;
 use pitterpat_core::voice;
 use pitterpat_core::wardrobe::Outfit;
 use pitterpat_core::yard::{self, Layer, Toy};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 const ICON: usize = 32;
 const VISIBLE_PIXELS: f32 = 0.3;
 const HIDDEN_POLL: Duration = Duration::from_millis(500);
 const GOOD_MANNERS: Duration = Duration::from_secs(20);
-const CHECKPOINT: Duration = Duration::from_secs(30);
 const PRINT_LIFE: f32 = 8.0;
 const PRINT_CAP: usize = 6;
 
@@ -49,6 +48,12 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
     let _guard = Borrowed;
     let _ = pointer::recover(None);
     let mut seen = Settings::changed_at();
+    if settings.take_away_credit(crate::settings::unix_now()) > 0 {
+        if let Err(e) = settings.save() {
+            eprintln!("pitterpat: could not save settings: {e}");
+        }
+        seen = Settings::changed_at();
+    }
     let _ = asked_with(quit_file());
     let _ = asked_with(settings_file());
     let seed = std::time::SystemTime::now()
@@ -69,7 +74,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
     let mut last = Instant::now();
     let mut next = last;
     let mut chores = last;
-    let mut checkpoint = last + CHECKPOINT;
+    let mut saves = Saves::new(last);
     let ask_at = last + GOOD_MANNERS;
     let mut shown: Option<Picture> = None;
     let mut prints: Vec<(f64, f64, u8, f32, f32)> = Vec::new();
@@ -78,6 +83,8 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
     let mut last_random_outfit = settings.outfit;
     let mut fetch = Fetch::new();
     let mut carry = crate::carry::Carry::default();
+    let mut yard = Layer::new(8, 8);
+    let mut yard_key = String::new();
 
     loop {
         let placing_before = settings.placing;
@@ -86,6 +93,19 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             stage.wait(next - now)?;
         } else {
             stage.wait(Duration::ZERO)?;
+        }
+        if crate::platform::leaving() {
+            let mut kept = latest(&settings, &settings);
+            kept.mark_clean();
+            keep(&kept, &mut seen);
+            let _ = pointer::take_off();
+            stage.hide_yard();
+            stage.hide();
+            return Ok(Ending::Quit);
+        }
+        if crate::platform::save_now() {
+            let kept = latest(&settings, &settings);
+            keep(&kept, &mut seen);
         }
 
         let mut fresh = settings.clone();
@@ -119,18 +139,18 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 Order::Settings => link = open_settings(status(&fresh), None),
                 Order::Rename => link = open_settings(status(&fresh), Some("name")),
                 Order::Restart => {
-                    if let Err(e) = fresh.save() {
-                        eprintln!("pitterpat: could not save settings: {e}");
-                    }
+                    let mut kept = latest(&fresh, &settings);
+                    kept.mark_clean();
+                    keep(&kept, &mut seen);
                     let _ = pointer::take_off();
                     stage.hide_yard();
                     stage.hide();
                     return Ok(Ending::Restart);
                 }
                 Order::Quit => {
-                    if let Err(e) = fresh.save() {
-                        eprintln!("pitterpat: could not save settings: {e}");
-                    }
+                    let mut kept = latest(&fresh, &settings);
+                    kept.mark_clean();
+                    keep(&kept, &mut seen);
                     let _ = pointer::take_off();
                     stage.hide_yard();
                     stage.hide();
@@ -193,16 +213,16 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         }
         if fresh != settings {
             fresh.settle_wardrobe();
-            if let Err(e) = fresh.save() {
-                eprintln!("pitterpat: could not save settings: {e}");
-            }
-            seen = Settings::changed_at();
+            saves.user(now);
         }
 
         let now = Instant::now();
         if now >= chores {
             chores = now + Duration::from_secs(1);
             if asked_with(quit_file()) {
+                let mut kept = latest(&fresh, &settings);
+                kept.mark_clean();
+                keep(&kept, &mut seen);
                 let _ = pointer::take_off();
                 stage.hide_yard();
                 stage.hide();
@@ -215,13 +235,11 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 link = None;
             }
             fresh = Settings::settle(fresh, &mut seen);
-            if now >= checkpoint {
-                checkpoint = now + CHECKPOINT;
-                if let Err(e) = fresh.save() {
-                    eprintln!("pitterpat: could not save settings: {e}");
-                }
-                seen = Settings::changed_at();
-            }
+            let mut kept = latest(&fresh, &settings);
+            saves.checkpoint(now, &mut kept, &mut seen);
+            fresh.checkpoint_at = kept.checkpoint_at;
+            fresh.session_started = kept.session_started;
+            fresh.session_open = kept.session_open;
             desk = stage.desk();
             pointer::hold(fresh.cursor);
             if !settings.asked_to_start && now >= ask_at {
@@ -229,10 +247,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 if !autostart::enabled() {
                     news.ask_to_start_with_computer();
                 }
-                if let Err(e) = fresh.save() {
-                    eprintln!("pitterpat: could not save settings: {e}");
-                }
-                seen = Settings::changed_at();
+                saves.user(now);
             }
         }
         if fresh.look.species != settings.look.species {
@@ -296,10 +311,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         let hidden = settings.paused;
         let swallow = carry.tick(&mut settings, pointer, pressed, down, elapsed, dpi, hidden, pet_px);
         if carry.placed() {
-            if let Err(e) = settings.save() {
-                eprintln!("pitterpat: could not save settings: {e}");
-            }
-            seen = Settings::changed_at();
+            saves.user(now);
         }
         if settings.paused {
             pet.hide();
@@ -407,25 +419,35 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         kept.food_fill = pet.house.food_fill;
         kept.water_fill = pet.house.water_fill;
         kept.play = settings.play + elapsed.max(0.0);
-        let moved = kept.home != settings.home
+        let filled =
+            clicked && (kept.food_fill != settings.food_fill || kept.water_fill != settings.water_fill);
+        let user_move = kept.home != settings.home
             || kept.food != settings.food
             || kept.water != settings.water
             || kept.placing != settings.placing
-            || kept.food_fill != settings.food_fill
-            || kept.water_fill != settings.water_fill
-            || play.dirty()
-            || kept.hoard != settings.hoard
-            || kept.gacha != settings.gacha
             || kept.toy_box != settings.toy_box
             || kept.toy_box_at != settings.toy_box_at
-            || kept.outfit != settings.outfit;
+            || kept.outfit != settings.outfit
+            || kept.gacha != settings.gacha
+            || play.acted()
+            || filled;
+        let background = kept.needs != settings.needs
+            || kept.play != settings.play
+            || kept.food_fill != settings.food_fill
+            || kept.water_fill != settings.water_fill
+            || kept.hoard != settings.hoard
+            || play.dirty();
         settings = kept;
-        if moved {
-            if let Err(e) = settings.save() {
-                eprintln!("pitterpat: could not save settings: {e}");
-            }
-            seen = Settings::changed_at();
+        settings.session_open = true;
+        if settings.session_started == 0 {
+            settings.session_started = crate::settings::unix_now();
         }
+        if user_move {
+            saves.user(now);
+        } else if background {
+            saves.background();
+        }
+        saves.due(now, &settings, &mut seen);
         if let Some(open) = &link {
             open.tell(status(&settings));
         }
@@ -522,7 +544,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 let down = foot.z <= 0.045;
                 if down && !planted[leg] {
                     let screen = ground_to_screen(*foot);
-                    let ahead = pet.pose().rotation * pitterpat_core::glam::Vec3::X;
+                    let ahead = pose.rotation * pitterpat_core::glam::Vec3::X;
                     let step = pitterpat_core::raster::ground_to_screen(ahead);
                     let turn = step.y.atan2(step.x) + std::f32::consts::FRAC_PI_2;
                     prints.push((
@@ -548,8 +570,23 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         prints.retain(|print| print.4 < PRINT_LIFE);
         if settings.paused {
             stage.hide_yard();
+            yard_key.clear();
+            play.saved();
         } else {
-            show_yard(stage, &settings, &pet, pointer, at, &prints, &play, &fetch, dpi, pet_px)?;
+            show_yard(
+                stage,
+                &settings,
+                &pet,
+                pointer,
+                at,
+                &prints,
+                &play,
+                &fetch,
+                dpi,
+                pet_px,
+                &mut yard,
+                &mut yard_key,
+            )?;
             play.saved();
         }
         let pace = Duration::from_secs_f32(1.0 / pet.wanted_fps().min(settings.max_fps));
@@ -626,6 +663,8 @@ fn show_yard(
     fetch: &Fetch,
     dpi: f32,
     pet_px: f32,
+    layer: &mut Layer,
+    yard_key: &mut String,
 ) -> Result<(), Failure> {
     let mut spots = Vec::new();
     spots.push(pet_at);
@@ -640,15 +679,26 @@ fn show_yard(
     }
     if spots.is_empty() {
         stage.hide_yard();
+        yard_key.clear();
         return Ok(());
     }
-    let (left, top, width, height) = yard_layout(&spots);
-    let mut layer = Layer::new(width, height);
+    let key = yard_mark(settings, pet, pet_at, pointer, prints, &spots, dpi, pet_px);
+    if key == *yard_key {
+        return Ok(());
+    }
+    *yard_key = key;
+    let pad = yard_pad(settings, pet_px, dpi);
+    let (left, top, width, height) = yard_layout(&spots, pad);
+    if layer.width != width || layer.height != height {
+        *layer = Layer::new(width, height);
+    } else {
+        layer.clear();
+    }
     let at = |p: (f64, f64)| vec2((p.0 - left) as f32, (p.1 - top) as f32);
     for (i, print) in prints.iter().enumerate() {
         let fade = (1.0 - print.4 / PRINT_LIFE).clamp(0.0, 1.0) * (i + 1) as f32 / prints.len().max(1) as f32;
         yard::track_turned(
-            &mut layer,
+            layer,
             at((print.0, print.1)),
             dpi * (pet_px / 96.0).max(0.45),
             fade,
@@ -659,11 +709,11 @@ fn show_yard(
     }
     if let Some(home) = settings.shown_home() {
         let home_scale = pitterpat_core::homes::scale_for(pet_px) * dpi;
-        yard::home(&mut layer, at(home), home_scale, settings.home_style);
+        yard::home(layer, at(home), home_scale, settings.home_style);
     }
     if let Some(food) = settings.shown_food() {
         yard::bowl_look(
-            &mut layer,
+            layer,
             at(food),
             dpi,
             settings.food_fill,
@@ -674,7 +724,7 @@ fn show_yard(
     }
     if let Some(water) = settings.shown_water() {
         yard::bowl_look(
-            &mut layer,
+            layer,
             at(water),
             dpi,
             settings.water_fill,
@@ -686,17 +736,11 @@ fn show_yard(
     if let Some(cursor) = pointer
         && settings.toy != Toy::None
     {
-        yard::toy(
-            &mut layer,
-            at(cursor) + vec2(18.0 * dpi, 16.0 * dpi),
-            dpi,
-            settings.toy,
-            settings.toy_size,
-        );
+        yard::toy(layer, at(cursor) + vec2(18.0 * dpi, 16.0 * dpi), dpi, settings.toy, settings.toy_size);
     }
     if !settings.name.is_empty() {
         yard::plate(
-            &mut layer,
+            layer,
             at(pet_at) + vec2(0.0, 36.0 * dpi),
             dpi,
             yard::Plate {
@@ -710,12 +754,68 @@ fn show_yard(
         );
     }
     if let Some(mark) = pet.emote() {
-        yard::emote(&mut layer, at(pet_at) + vec2(16.0 * dpi, -36.0 * dpi), dpi, mark);
+        yard::emote(layer, at(pet_at) + vec2(16.0 * dpi, -36.0 * dpi), dpi, mark);
     }
-    play.draw(&mut layer, settings, pet_at, (left, top));
-    fetch.draw(&mut layer, settings, (left, top));
+    play.draw(layer, settings, pet_at, (left, top));
+    fetch.draw(layer, settings, (left, top));
     see_through(&mut layer.pixels, settings.see_through);
     stage.show_yard(&layer.pixels, layer.width, layer.height, left as i32, top as i32)
+}
+
+fn yard_pad(settings: &Settings, pet_px: f32, dpi: f32) -> f64 {
+    let home = pitterpat_core::homes::scale_for(pet_px) * dpi;
+    let tall = if settings.shown_home().is_some() {
+        pitterpat_core::homes::reach(settings.home_style, home).max(pitterpat_core::homes::half_wide(home))
+    } else {
+        48.0 * dpi
+    };
+    f64::from((tall + 72.0 * dpi).max(160.0 * dpi))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn yard_mark(
+    settings: &Settings,
+    pet: &Pet,
+    pet_at: (f64, f64),
+    pointer: Option<(f64, f64)>,
+    prints: &[(f64, f64, u8, f32, f32)],
+    spots: &[(f64, f64)],
+    dpi: f32,
+    pet_px: f32,
+) -> String {
+    let fade = prints.iter().map(|p| (p.4 * 4.0) as i32).sum::<i32>();
+    let pointer = if settings.toy != Toy::None { pointer } else { None };
+    format!(
+        "{pet_at:?}|{pointer:?}|{spots:?}|{fade}|{}|{}|{}|{}|{:?}|{dpi}|{pet_px}|{}|{}|{}",
+        settings.name,
+        settings.home_style,
+        settings.see_through,
+        settings.print_ink,
+        pet.emote(),
+        settings.food_fill,
+        settings.water_fill,
+        settings.outfit.border
+    )
+}
+
+fn latest(fresh: &Settings, settings: &Settings) -> Settings {
+    let mut kept = fresh.clone();
+    kept.needs = settings.needs;
+    kept.play = settings.play;
+    kept.food_fill = settings.food_fill;
+    kept.water_fill = settings.water_fill;
+    kept.hoard = settings.hoard.clone();
+    kept.session_started = settings.session_started.max(fresh.session_started);
+    kept.checkpoint_at = settings.checkpoint_at.max(fresh.checkpoint_at);
+    kept.session_open = settings.session_open || fresh.session_open;
+    kept
+}
+
+fn keep(settings: &Settings, seen: &mut Option<SystemTime>) {
+    if let Err(e) = settings.save() {
+        eprintln!("pitterpat: could not save settings: {e}");
+    }
+    *seen = Settings::changed_at();
 }
 
 fn see_through(pixels: &mut [u32], percent: f32) {
@@ -729,8 +829,7 @@ fn see_through(pixels: &mut [u32], percent: f32) {
     }
 }
 
-fn yard_layout(spots: &[(f64, f64)]) -> (f64, f64, usize, usize) {
-    let pad = 640.0;
+fn yard_layout(spots: &[(f64, f64)], pad: f64) -> (f64, f64, usize, usize) {
     let left = (spots.iter().map(|p| p.0).fold(f64::MAX, f64::min) - pad).floor();
     let top = (spots.iter().map(|p| p.1).fold(f64::MAX, f64::min) - pad).floor();
     let right = spots.iter().map(|p| p.0).fold(f64::MIN, f64::max) + pad;
@@ -801,7 +900,7 @@ fn open_settings(status: Status, focus: Option<&str>) -> Option<Link> {
 #[cfg(test)]
 mod tests {
     fn yard_origin(spots: &[(f64, f64)]) -> (f64, f64) {
-        let (left, top, _, _) = super::yard_layout(spots);
+        let (left, top, _, _) = super::yard_layout(spots, 128.0);
         (left, top)
     }
 
@@ -849,5 +948,23 @@ mod tests {
         prints.retain(|print| print.4 < super::PRINT_LIFE);
         assert!(prints.is_empty());
         assert_eq!(super::PRINT_LIFE, 8.0);
+        assert_eq!(super::PRINT_CAP, 6);
+        let text = crate::settings::Settings::default().render();
+        assert!(!text.contains("print_at"));
+    }
+
+    #[test]
+    fn the_yard_pad_stays_near_the_things_it_draws() {
+        let settings = crate::settings::Settings::default();
+        let pad = super::yard_pad(&settings, 96.0, 1.0);
+        assert!(pad < 200.0, "{pad}");
+        assert!(pad >= 80.0, "{pad}");
+        let mut home = settings.clone();
+        home.show_home = true;
+        home.home = Some((100.0, 100.0));
+        let wide = f64::from(pitterpat_core::homes::half_wide(pitterpat_core::homes::scale_for(680.0)));
+        assert!(super::yard_pad(&home, 680.0, 1.0) > wide);
+        let (_, _, width, height) = super::yard_layout(&[(100.0, 100.0)], pad);
+        assert!(width < 500 && height < 500, "{width}x{height}");
     }
 }

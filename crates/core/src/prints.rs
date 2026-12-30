@@ -1,5 +1,10 @@
 use crate::yard::Layer;
 use glam::Vec2;
+use std::cell::RefCell;
+
+thread_local! {
+    static STAMP: RefCell<Layer> = RefCell::new(Layer::new(48, 48));
+}
 
 pub fn paint(layer: &mut Layer, at: Vec2, scale: f32, fade: f32, kind: u8, colour: u32) {
     paint_turned(layer, at, scale, fade, kind, colour, 0.0);
@@ -7,36 +12,40 @@ pub fn paint(layer: &mut Layer, at: Vec2, scale: f32, fade: f32, kind: u8, colou
 
 pub fn paint_turned(layer: &mut Layer, at: Vec2, scale: f32, fade: f32, kind: u8, colour: u32, turn: f32) {
     let ink = (0.62 * fade).clamp(0.0, 0.72);
-    let mut stamp = Layer::new(48, 48);
-    let mid = Vec2::new(24.0, 24.0);
-    match kind {
-        1 => hoof(&mut stamp, mid, scale, ink, tint(colour, 0xB08978)),
-        2 => bird(&mut stamp, mid, scale, ink, tint(colour, 0xC4A090)),
-        3 => padfoot(&mut stamp, mid, scale, ink, tint(colour, 0xB7A090)),
-        4 => webbed(&mut stamp, mid, scale, ink, tint(colour, 0xC4A090)),
-        5 => bunny(&mut stamp, mid, scale, ink, tint(colour, 0xC49A88)),
-        6 => claw(&mut stamp, mid, scale, ink, tint(colour, 0xB7A090)),
-        _ => paw(&mut stamp, mid, scale, ink, tint(colour, 0xC49A88)),
-    }
-    let (s, c) = turn.sin_cos();
-    for y in 0..stamp.height {
-        for x in 0..stamp.width {
-            let pixel = stamp.pixels[y * stamp.width + x];
-            if pixel >> 24 == 0 {
-                continue;
-            }
-            let local = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - mid;
-            let spun = Vec2::new(local.x * c - local.y * s, local.x * s + local.y * c);
-            let dest = at + spun;
-            let dx = dest.x.floor() as i32;
-            let dy = dest.y.floor() as i32;
-            if dx < 0 || dy < 0 || dx >= layer.width as i32 || dy >= layer.height as i32 {
-                continue;
-            }
-            let i = dy as usize * layer.width + dx as usize;
-            layer.pixels[i] = over_print(layer.pixels[i], pixel);
+    let side = ((56.0 * scale.max(1.0)).ceil() as usize).clamp(48, 512);
+    let mid = Vec2::splat(side as f32 * 0.5);
+    STAMP.with(|slot| {
+        let mut stamp = slot.borrow_mut();
+        stamp.fit(side, side);
+        match kind {
+            1 => hoof(&mut stamp, mid, scale, ink, tint(colour, 0xB08978)),
+            2 => bird(&mut stamp, mid, scale, ink, tint(colour, 0xC4A090)),
+            3 => padfoot(&mut stamp, mid, scale, ink, tint(colour, 0xB7A090)),
+            4 => webbed(&mut stamp, mid, scale, ink, tint(colour, 0xC4A090)),
+            5 => bunny(&mut stamp, mid, scale, ink, tint(colour, 0xC49A88)),
+            6 => claw(&mut stamp, mid, scale, ink, tint(colour, 0xB7A090)),
+            _ => paw(&mut stamp, mid, scale, ink, tint(colour, 0xC49A88)),
         }
-    }
+        let (s, c) = turn.sin_cos();
+        for y in 0..stamp.height {
+            for x in 0..stamp.width {
+                let pixel = stamp.pixels[y * stamp.width + x];
+                if pixel >> 24 == 0 {
+                    continue;
+                }
+                let local = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - mid;
+                let spun = Vec2::new(local.x * c - local.y * s, local.x * s + local.y * c);
+                let dest = at + spun;
+                let dx = dest.x.floor() as i32;
+                let dy = dest.y.floor() as i32;
+                if dx < 0 || dy < 0 || dx >= layer.width as i32 || dy >= layer.height as i32 {
+                    continue;
+                }
+                let i = dy as usize * layer.width + dx as usize;
+                layer.pixels[i] = over_print(layer.pixels[i], pixel);
+            }
+        }
+    });
 }
 
 fn over_print(under: u32, over: u32) -> u32 {
@@ -183,5 +192,17 @@ mod tests {
         assert_eq!(kind(Species::Dragon), 6);
         assert_eq!(kind(Species::Tortoise), 3);
         assert!(Species::Goldfish.tracks().is_none());
+    }
+
+    #[test]
+    fn a_large_print_still_paints_past_the_old_stamp() {
+        let mut layer = Layer::new(160, 160);
+        paint(&mut layer, Vec2::new(80.0, 80.0), 4.0, 1.0, 0, 0);
+        let far = layer.pixels.iter().enumerate().any(|(i, p)| {
+            let x = (i % 160) as i32;
+            let y = (i / 160) as i32;
+            *p >> 24 > 20 && (x - 80).abs() + (y - 80).abs() > 28
+        });
+        assert!(far);
     }
 }

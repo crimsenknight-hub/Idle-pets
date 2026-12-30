@@ -144,6 +144,20 @@ pub fn open(page: &Shared) {
             watch(&p, 0);
         }
     });
+    let p = page.clone();
+    on(&find::<HtmlElement>("panel"), "pointerdown", move |_: web_sys::Event| {
+        if with(&p, |panel| panel.reach) == Some(Reach::Direct) {
+            tell(&p, "do", "active=1".into());
+        }
+    });
+    let p = page.clone();
+    on(&window(), "pagehide", move |_: web_sys::Event| {
+        if with(&p, |panel| panel.reach) == Some(Reach::Direct)
+            && let Some(url) = with(&p, |panel| panel.app.address.url("do"))
+        {
+            let _ = window().navigator().send_beacon_with_opt_str(&url, Some("close=1"));
+        }
+    });
     connect(page);
 }
 
@@ -1095,7 +1109,16 @@ fn tell(page: &Shared, what: &'static str, text: String) {
 
 fn lose(page: &Shared) {
     with(page, |p| p.reach = Reach::Lost);
+    rest_preview();
     draw(page);
+}
+
+fn rest_preview() {
+    for id in ["big", "preview-name", "preview-prints", "preview-home"] {
+        let canvas: web_sys::HtmlCanvasElement = find(id);
+        canvas.set_width(1);
+        canvas.set_height(1);
+    }
 }
 
 fn adopt(page: &Shared, state: &str) {

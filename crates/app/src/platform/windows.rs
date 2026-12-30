@@ -18,7 +18,10 @@ use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NO
 use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
-use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+use windows_sys::Win32::System::Console::{
+    ATTACH_PARENT_PROCESS, AttachConsole, CTRL_BREAK_EVENT, CTRL_C_EVENT, CTRL_CLOSE_EVENT,
+    CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT, SetConsoleCtrlHandler,
+};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::System::Threading::*;
@@ -62,6 +65,8 @@ thread_local! {
 const STARTUP_TASK: &str = "IdlePetsStartup";
 const APPMODEL_ERROR_NO_PACKAGE: u32 = 15700;
 static LEAVING: AtomicBool = AtomicBool::new(false);
+static SAVE_NOW: AtomicBool = AtomicBool::new(false);
+static QUIT_NOW: AtomicBool = AtomicBool::new(false);
 
 pub struct Windows {
     window: HWND,
@@ -104,6 +109,28 @@ fn failed(what: &str) -> Failure {
 pub fn prepare_console() {
     if std::env::args().len() > 1 {
         unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+    }
+    unsafe { SetConsoleCtrlHandler(Some(on_console), 1) };
+}
+
+pub fn leaving() -> bool {
+    QUIT_NOW.swap(false, Ordering::SeqCst)
+}
+
+pub fn save_now() -> bool {
+    SAVE_NOW.swap(false, Ordering::SeqCst)
+}
+
+unsafe extern "system" fn on_console(kind: u32) -> BOOL {
+    if matches!(
+        kind,
+        CTRL_C_EVENT | CTRL_BREAK_EVENT | CTRL_CLOSE_EVENT | CTRL_LOGOFF_EVENT | CTRL_SHUTDOWN_EVENT
+    ) {
+        SAVE_NOW.store(true, Ordering::SeqCst);
+        QUIT_NOW.store(true, Ordering::SeqCst);
+        1
+    } else {
+        0
     }
 }
 
@@ -351,6 +378,7 @@ impl Windows {
                 d.owner = owner;
             });
             watch_exit();
+            SetConsoleCtrlHandler(Some(on_console), 1);
             let mut timer = CreateWaitableTimerExW(
                 null(),
                 null(),
@@ -721,11 +749,15 @@ unsafe extern "system" fn hear(window: HWND, message: u32, w: WPARAM, l: LPARAM)
             }
             0
         }
-        WM_CLOSE | WM_QUERYENDSESSION | WM_ENDSESSION if message != WM_ENDSESSION || w != 0 => {
+        WM_QUERYENDSESSION => {
+            SAVE_NOW.store(true, Ordering::SeqCst);
+            1
+        }
+        WM_CLOSE | WM_ENDSESSION if message != WM_ENDSESSION || w != 0 => {
             hide_every_window();
-            if message != WM_QUERYENDSESSION {
-                DESKTOP.with_borrow_mut(|d| d.orders.push(Order::Quit));
-            }
+            SAVE_NOW.store(true, Ordering::SeqCst);
+            QUIT_NOW.store(true, Ordering::SeqCst);
+            DESKTOP.with_borrow_mut(|d| d.orders.push(Order::Quit));
             1
         }
         WM_ENDSESSION => {
@@ -1042,6 +1074,20 @@ mod tests {
         let taskbar = hear.split("m if m == taskbar").nth(1).unwrap().split("_ =>").next().unwrap();
         assert!(taskbar.contains("d.owner"), "{taskbar}");
         assert!(!taskbar.contains("put_icon(window)"), "{taskbar}");
+    }
+
+    #[test]
+    fn shutdown_asks_the_loop_to_save_before_it_quits() {
+        let src = include_str!("windows.rs");
+        let hear = src.split("unsafe extern \"system\" fn hear").nth(1).unwrap();
+        let query = hear.split("WM_QUERYENDSESSION =>").nth(1).unwrap().split("WM_CLOSE").next().unwrap();
+        assert!(query.contains("SAVE_NOW"), "{query}");
+        assert!(!query.contains("Order::Quit"), "{query}");
+        let ending =
+            hear.split("WM_CLOSE | WM_ENDSESSION").nth(1).unwrap().split("WM_ENDSESSION =>").next().unwrap();
+        assert!(ending.contains("SAVE_NOW") && ending.contains("Order::Quit"), "{ending}");
+        assert!(src.contains("SetConsoleCtrlHandler"));
+        assert!(src.contains("CTRL_SHUTDOWN_EVENT") && src.contains("CTRL_LOGOFF_EVENT"));
     }
 
     #[test]

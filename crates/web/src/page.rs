@@ -752,6 +752,9 @@ fn tick(p: &mut Page, now: f64) {
     if p.helpers.len() < HELPERS {
         return;
     }
+    if document().hidden() || !document().has_focus().unwrap_or(true) {
+        return;
+    }
     let density = density() as f32;
     let look = p.look;
 

@@ -32,6 +32,7 @@ pub struct Play {
     sleep_bank: f32,
     seek_age: f32,
     dirty: bool,
+    acted: bool,
     hold_chest: bool,
     owner: String,
     dpi: f32,
@@ -61,6 +62,7 @@ impl Play {
             sleep_bank: 0.0,
             seek_age: 0.0,
             dirty: false,
+            acted: false,
             hold_chest: false,
             owner: String::new(),
             dpi: 1.0,
@@ -80,8 +82,13 @@ impl Play {
         self.dirty
     }
 
+    pub fn acted(&self) -> bool {
+        self.acted
+    }
+
     pub fn saved(&mut self) {
         self.dirty = false;
+        self.acted = false;
     }
 
     pub fn ask_chest(&mut self, settings: &mut Settings, pet_at: (f64, f64)) {
@@ -91,7 +98,7 @@ impl Play {
         if settings.shown_home().is_none() {
             let pet = settings.look.species.id().to_string();
             if settings.hoard.open(&pet, self.roll()).is_some() {
-                self.dirty = true;
+                self.acted = true;
             }
             return;
         }
@@ -210,6 +217,7 @@ impl Play {
             && let Some((slot, design)) = self.gift_at(p)
         {
             self.wear_gift(settings, slot, design);
+            self.acted = true;
             self.reveal = None;
             self.hold_chest = true;
         }
@@ -383,7 +391,7 @@ impl Play {
             if self.owner.is_empty() { settings.look.species.id().to_string() } else { self.owner.clone() };
         if let Some(pull) = settings.hoard.open(&pet, self.roll()) {
             self.show(pull);
-            self.dirty = true;
+            self.acted = true;
         }
         self.chest = None;
         self.opening = 0.0;
@@ -422,10 +430,10 @@ impl Play {
         let kept = settings.hoard.welcome(id, outfit);
         if kept != settings.outfit {
             settings.outfit = kept;
-            self.dirty = true;
+            self.acted = true;
         }
         if settings.hoard.starter(id).is_some() {
-            self.dirty |= kept != outfit;
+            self.acted |= kept != outfit;
         }
     }
 

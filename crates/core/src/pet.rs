@@ -2243,6 +2243,29 @@ mod tests {
     }
 
     #[test]
+    fn idle_and_nap_keep_their_shipped_frame_rates() {
+        let mut pet = Pet::new(Species::Cat, 0, Accessory::None, 7);
+        chase_for(&mut pet, 8.0, 60.0, vec2(0.3, 0.0));
+        let mut idle = None;
+        let mut nap = None;
+        for _ in 0..240 {
+            pet.update(1.0 / 60.0, Input { pointer: Some(vec2(0.3, 0.0)), ..Input::default() });
+            if pet.mood() == Some(Mood::Idle) && pet.wanted_fps() < 60.0 {
+                idle = Some(pet.wanted_fps());
+            }
+            if pet.mood() == Some(Mood::Nap) && pet.wanted_fps() < 60.0 {
+                nap = Some(pet.wanted_fps());
+            }
+        }
+        assert_eq!(idle, Some(24.0));
+        if let Some(rate) = nap {
+            assert_eq!(rate, 12.0);
+        }
+        chase_for(&mut pet, 1.0, 60.0, vec2(8.0, 0.0));
+        assert!(pet.wanted_fps() >= 60.0, "walking stayed at {}", pet.wanted_fps());
+    }
+
+    #[test]
     fn a_new_target_is_followed_at_once_and_without_a_jolt() {
         for s in Species::ALL {
             let tricks = s.habits().tricks().map(|m| m.mood);
