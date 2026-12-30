@@ -88,7 +88,7 @@ impl Default for Settings {
             tool: Tool::None,
             toy: Toy::None,
             toy_size: 1.0,
-            toy_box: true,
+            toy_box: false,
             toy_box_at: None,
             show_home: true,
             show_bowls: true,
@@ -593,6 +593,8 @@ mod tests {
         let loaded = Settings::load();
         assert_eq!(loaded.look.species, pitterpat_core::animals::Species::MaineCoon);
         assert_eq!(loaded.look, Look::default());
+        assert!(!loaded.toy_box);
+        assert!(Settings::parse("toy_box = true\n").toy_box);
         let kept = Settings::parse("look = cat.ginger\nname = Pip\n");
         assert_eq!(kept.look.species, pitterpat_core::animals::Species::Cat);
         assert_eq!(kept.name, "Pip");
