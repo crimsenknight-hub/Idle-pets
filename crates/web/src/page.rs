@@ -52,6 +52,7 @@ struct Step {
     clicked: bool,
     scale: f32,
     density: f32,
+    bubbles: bool,
 }
 
 impl Actor {
@@ -113,6 +114,7 @@ impl Actor {
             outline.into(),
             u32::from(self.held).into(),
             std::mem::take(&mut self.scroll).into(),
+            u32::from(self.id == 1 && step.bubbles).into(),
         ]);
         self.last = now;
         self.waiting = true;
@@ -770,7 +772,7 @@ fn tick(p: &mut Page, now: f64) {
             look,
             Worn::NONE,
             now,
-            Step { pointer, clicked: p.clicked, scale, density },
+            Step { pointer, clicked: p.clicked, scale, density, bubbles: false },
         )
     {
         p.clicked = false;
@@ -786,7 +788,14 @@ fn tick(p: &mut Page, now: f64) {
         });
         let pointer = toward.or(Some(vec2(-0.35, -0.45)));
         let density = density.min(BIG_PIXELS / scale);
-        p.big.step(&p.helpers, look, p.outfit, now, Step { pointer, clicked: false, scale, density });
+        let bubbles = p.panel.as_ref().is_some_and(Panel::mood_bubbles);
+        p.big.step(
+            &p.helpers,
+            look,
+            p.outfit,
+            now,
+            Step { pointer, clicked: false, scale, density, bubbles },
+        );
     }
 
     for r in &mut p.runners {
@@ -807,7 +816,7 @@ fn tick(p: &mut Page, now: f64) {
             look,
             Worn::NONE,
             now,
-            Step { pointer, clicked: false, scale: LANE, density },
+            Step { pointer, clicked: false, scale: LANE, density, bubbles: false },
         );
     }
 }

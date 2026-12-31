@@ -592,6 +592,9 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 &pet,
                 pointer,
                 at,
+                draw_at,
+                &canvas,
+                screen.density,
                 &prints,
                 &play,
                 &fetch,
@@ -675,6 +678,9 @@ fn show_yard(
     pet: &Pet,
     pointer: Option<(f64, f64)>,
     pet_at: (f64, f64),
+    draw_at: (f64, f64),
+    canvas: &Canvas,
+    density: f64,
     prints: &[(f64, f64, u8, f32, f32)],
     play: &Play,
     fetch: &Fetch,
@@ -697,6 +703,13 @@ fn show_yard(
     spots.extend(fetch.spots(settings, pet_at));
     if settings.toy != Toy::None {
         spots.extend(pointer);
+    }
+    let bubble = (settings.mood_bubbles)
+        .then(|| pet.emote())
+        .flatten()
+        .map(|_| emote_spot(pet, canvas, draw_at, density, dpi, pet_px));
+    if let Some(bubble) = bubble {
+        spots.push(bubble);
     }
     if spots.is_empty() {
         stage.hide_yard();
@@ -776,8 +789,10 @@ fn show_yard(
             },
         );
     }
-    if let Some(mark) = pet.emote() {
-        yard::emote(layer, at(pet_at) + vec2(16.0 * dpi, -36.0 * dpi), dpi, mark);
+    if let (Some(mark), Some(bubble)) = (pet.emote(), bubble) {
+        let local = at(bubble);
+        let held = yard::emote_clamp(local, dpi, layer.width, layer.height);
+        yard::emote(layer, held, dpi, mark);
     }
     play.draw(layer, settings, pet_at, (left, top));
     fetch.draw(layer, settings, (left, top));
@@ -844,6 +859,50 @@ fn still_mark(
     )
 }
 
+fn emote_spot(
+    pet: &Pet,
+    canvas: &Canvas,
+    draw_at: (f64, f64),
+    density: f64,
+    dpi: f32,
+    pet_px: f32,
+) -> (f64, f64) {
+    let pose = pet.pose();
+    let blueprint = &pet.model.blueprint;
+    let bones = pose.bones(blueprint);
+    let unit = pet_px * dpi;
+    let head = canvas.anchor
+        + ground_to_screen(bones[pitterpat_core::anatomy::HEAD].transform_point3(blueprint.head_centre))
+            * unit;
+    let neck_at = blueprint.head_centre - pitterpat_core::glam::Vec3::Z * blueprint.head_radius.z;
+    let neck = canvas.anchor
+        + ground_to_screen(bones[pitterpat_core::anatomy::HEAD].transform_point3(neck_at)) * unit;
+    let ears = [pitterpat_core::anatomy::EAR_L, pitterpat_core::anatomy::EAR_R]
+        .map(|bone| canvas.anchor + ground_to_screen(bones[bone].transform_point3(blueprint.ear)) * unit);
+    let tail: Vec<_> =
+        pose.rope.iter().map(|point| canvas.anchor + ground_to_screen(*point) * unit).collect();
+    let face = pose.rotation * pitterpat_core::glam::Vec3::X;
+    let behind = if face.x >= 0.0 { -1.0 } else { 1.0 };
+    let reach = blueprint.head_radius.x.max(blueprint.head_radius.y) * unit * 1.7;
+    let tall = blueprint.head_radius.z * unit * 3.4;
+    let bubble = dpi * density as f32;
+    let placed = match yard::head_mark(
+        &canvas.pixels,
+        canvas.width,
+        canvas.height,
+        &yard::HeadFrame { head, neck_y: neck.y, ears, tail: &tail, reach, tall, behind },
+    ) {
+        Some((tip, bounds)) => {
+            let near = yard::emote_beside(tip, behind, bubble);
+            yard::emote_clear(near, bounds, behind, bubble)
+        }
+        None => yard::emote_beside(head, behind, bubble),
+    };
+    let origin_x = draw_at.0 - f64::from(canvas.anchor.x) / density;
+    let origin_y = draw_at.1 - f64::from(canvas.anchor.y) / density;
+    (origin_x + f64::from(placed.x) / density, origin_y + f64::from(placed.y) / density)
+}
+
 fn yard_pad(settings: &Settings, pet_px: f32, dpi: f32) -> f64 {
     let home = pitterpat_core::homes::scale_for(pet_px) * dpi;
     let tall = if settings.shown_home().is_some() {
@@ -868,7 +927,7 @@ fn yard_mark(
     let fade = prints.iter().map(|p| (p.4 * 4.0) as i32).sum::<i32>();
     let pointer = if settings.toy != Toy::None { pointer } else { None };
     format!(
-        "{pet_at:?}|{pointer:?}|{spots:?}|{fade}|{}|{}|{}|{}|{:?}|{dpi}|{pet_px}|{}|{}|{}",
+        "{pet_at:?}|{pointer:?}|{spots:?}|{fade}|{}|{}|{}|{}|{:?}|{dpi}|{pet_px}|{}|{}|{}|{}",
         settings.name,
         settings.home_style,
         settings.see_through,
@@ -876,7 +935,8 @@ fn yard_mark(
         pet.emote(),
         settings.food_fill,
         settings.water_fill,
-        settings.outfit.border
+        settings.outfit.border,
+        settings.mood_bubbles
     )
 }
 
@@ -1048,6 +1108,116 @@ mod tests {
         assert!(super::yard_pad(&home, 680.0, 1.0) > wide);
         let (_, _, width, height) = super::yard_layout(&[(100.0, 100.0)], pad);
         assert!(width < 500 && height < 500, "{width}x{height}");
+    }
+
+    #[test]
+    fn a_mood_bubble_stays_clear_of_the_pet_at_every_size_and_mood() {
+        use pitterpat_core::animals::Species;
+        use pitterpat_core::moves::Mood;
+        use pitterpat_core::pet::{Input, Pet};
+        use pitterpat_core::raster::Canvas;
+        use pitterpat_core::wardrobe::Outfit;
+        use pitterpat_core::wear::Accessory;
+        let sizes = [36.0, 96.0, 320.0, 680.0];
+        let moods = [Mood::Idle, Mood::Nap, Mood::Scratch, Mood::Yawn, Mood::Leap];
+        for hat in [0, 12] {
+            for mood in moods {
+                for size in sizes {
+                    for turn in [0.0, std::f32::consts::PI] {
+                        let mut pet = Pet::new(Species::MaineCoon, 0, Accessory::None, 1);
+                        pet.outfit = Outfit { hat, ..Outfit::NONE };
+                        pet.dress(0, Accessory::None);
+                        pet.start(mood);
+                        for _ in 0..24 {
+                            pet.update(1.0 / 60.0, Input::default());
+                        }
+                        let mut pose = pet.pose();
+                        if turn != 0.0 {
+                            pose = pose.turned(
+                                &pet.model.blueprint,
+                                pitterpat_core::glam::Quat::from_rotation_z(turn),
+                            );
+                        }
+                        let mut canvas = Canvas::default();
+                        canvas.draw(
+                            &pet.model,
+                            &pose,
+                            &pitterpat_core::raster::Shot {
+                                scale: size,
+                                outline: pitterpat_core::raster::Outline::Sticker,
+                                shadow: true,
+                                fine: size < 280.0,
+                            },
+                        );
+                        let blueprint = &pet.model.blueprint;
+                        let bones = pose.bones(blueprint);
+                        let head = canvas.anchor
+                            + pitterpat_core::raster::ground_to_screen(
+                                bones[pitterpat_core::anatomy::HEAD].transform_point3(blueprint.head_centre),
+                            ) * size;
+                        let neck_at =
+                            blueprint.head_centre - pitterpat_core::glam::Vec3::Z * blueprint.head_radius.z;
+                        let neck = canvas.anchor
+                            + pitterpat_core::raster::ground_to_screen(
+                                bones[pitterpat_core::anatomy::HEAD].transform_point3(neck_at),
+                            ) * size;
+                        let ears =
+                            [pitterpat_core::anatomy::EAR_L, pitterpat_core::anatomy::EAR_R].map(|bone| {
+                                canvas.anchor
+                                    + pitterpat_core::raster::ground_to_screen(
+                                        bones[bone].transform_point3(blueprint.ear),
+                                    ) * size
+                            });
+                        let tail: Vec<_> = pose
+                            .rope
+                            .iter()
+                            .map(|point| {
+                                canvas.anchor + pitterpat_core::raster::ground_to_screen(*point) * size
+                            })
+                            .collect();
+                        let face = pose.rotation * pitterpat_core::glam::Vec3::X;
+                        let behind = if face.x >= 0.0 { -1.0 } else { 1.0 };
+                        let reach = blueprint.head_radius.x.max(blueprint.head_radius.y) * size * 1.7;
+                        let tall = blueprint.head_radius.z * size * 3.4;
+                        let (tip, bounds) = pitterpat_core::yard::head_mark(
+                            &canvas.pixels,
+                            canvas.width,
+                            canvas.height,
+                            &pitterpat_core::yard::HeadFrame {
+                                head,
+                                neck_y: neck.y,
+                                ears,
+                                tail: &tail,
+                                reach,
+                                tall,
+                                behind,
+                            },
+                        )
+                        .expect("head");
+                        let bubble = pitterpat_core::yard::emote_clear(
+                            pitterpat_core::yard::emote_beside(tip, behind, 1.0),
+                            bounds,
+                            behind,
+                            1.0,
+                        );
+                        let radius = pitterpat_core::yard::emote_radius(1.0);
+                        assert!(
+                            !pitterpat_core::yard::emote_hits(bubble, bounds, 1.0),
+                            "hat {hat} {mood:?} size {size} turn {turn}: {bubble:?} hits {bounds:?}"
+                        );
+                        let rear_edge = if behind >= 0.0 { bounds[2] } else { bounds[0] };
+                        assert!(
+                            (bubble.x - rear_edge).abs() < radius * 4.0 + size * 0.08,
+                            "hat {hat} {mood:?} size {size}: bubble {bubble:?} drifted from rear edge {rear_edge} of {bounds:?}"
+                        );
+                        assert!(
+                            bubble.distance(head) < reach * 1.6 + radius * 4.0,
+                            "hat {hat} {mood:?} size {size}: bubble {bubble:?} left the head {head:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
