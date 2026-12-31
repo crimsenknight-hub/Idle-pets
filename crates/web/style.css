@@ -129,6 +129,7 @@ input[type="color"] { width: 2.4rem; height: 2rem; padding: 0; border: 2px solid
 .lanes span { position: absolute; left: 0; top: .7rem; font-weight: 750; }
 .lanes canvas { position: absolute; left: 0; top: 0; will-change: transform; z-index: 1; }
 .small { font-size: 1rem; }
+#size-note { color: color-mix(in oklab, var(--ink) 75%, white); }
 
 .systems { display: flex; flex-wrap: wrap; gap: .75rem; }
 .facts { display: grid; gap: .75rem; max-width: 46rem; }

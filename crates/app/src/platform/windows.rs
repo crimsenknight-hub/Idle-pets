@@ -76,6 +76,7 @@ pub struct Windows {
     first: HGDIOBJ,
     bits: *mut u32,
     size: (i32, i32),
+    capacity: (i32, i32),
     page: Option<Area>,
     drawn: Option<Area>,
     filmed: bool,
@@ -93,6 +94,7 @@ pub struct Windows {
     yard_bitmap: HBITMAP,
     yard_bits: *mut u32,
     yard_size: (i32, i32),
+    yard_capacity: (i32, i32),
     yard_shown: bool,
     yard_at: (i32, i32),
     yard_pixels: Vec<u32>,
@@ -422,6 +424,7 @@ impl Windows {
                 first: null_mut(),
                 bits: null_mut(),
                 size: (0, 0),
+                capacity: (0, 0),
                 page: None,
                 drawn: None,
                 filmed: false,
@@ -439,6 +442,7 @@ impl Windows {
                 yard_bitmap: null_mut(),
                 yard_bits: null_mut(),
                 yard_size: (0, 0),
+                yard_capacity: (0, 0),
                 yard_shown: false,
                 yard_at: (0, 0),
                 yard_pixels: Vec::new(),
@@ -447,10 +451,12 @@ impl Windows {
     }
 
     fn resize(&mut self, size: (i32, i32)) -> Result<(), Failure> {
-        if self.size == size {
+        let capacity = held_capacity(self.capacity, size);
+        if self.capacity == capacity && !self.bitmap.is_null() {
+            self.size = size;
             return Ok(());
         }
-        let (bitmap, bits) = picture(size)?;
+        let (bitmap, bits) = picture(capacity)?;
         unsafe {
             let old = SelectObject(self.dc, bitmap);
             if self.bitmap.is_null() {
@@ -462,6 +468,7 @@ impl Windows {
         self.bitmap = bitmap;
         self.bits = bits;
         self.size = size;
+        self.capacity = capacity;
         self.drawn = None;
         Ok(())
     }
@@ -608,40 +615,32 @@ fn sheet(area: Area, screens: &[Screen]) -> Area {
     cover.map_or(area, |held| area.clip(held))
 }
 
-fn spanned(area: Area, screens: &[Screen]) -> Area {
-    let mut cover: Option<Area> = None;
-    for screen in screens {
-        let monitor = Area::of(screen);
-        if overlaps(area, monitor) {
-            cover = Some(cover.map_or(monitor, |held| held.around(monitor)));
-        }
-    }
-    cover.unwrap_or(area)
-}
-
 fn page_for(pet: Area, screen: &Screen, filmed: bool, screens: &[Screen]) -> Area {
-    let wide = pet.size().0 as f64 > screen.w || pet.size().1 as f64 > screen.h;
-    let page = if filmed {
-        Area::of(screen)
-    } else if wide {
-        spanned(pet, screens)
-    } else {
-        pet
-    };
+    let page = if filmed { Area::of(screen) } else { sheet(pet, screens) };
+    let page = if page.size().0 > 0 && page.size().1 > 0 { page } else { pet };
     shy(page, screens)
 }
 
 fn shy(mut area: Area, screens: &[Screen]) -> Area {
     for screen in screens {
-        while covers(area, screen) && area.right - area.left > 1 && area.bottom - area.top > 1 {
-            if area.right > (screen.x + screen.w) as i32 || area.left < screen.x as i32 {
-                area.right -= 1;
+        let monitor = Area::of(screen);
+        if covers(area, screen) && area.right - area.left > 1 && area.bottom - area.top > 1 {
+            if area.right > monitor.right || area.left < monitor.left {
+                area.right = area.right.min(monitor.right) - 1;
             } else {
-                area.bottom -= 1;
+                area.bottom = monitor.bottom - 1;
             }
         }
     }
     area
+}
+
+fn held_capacity(capacity: (i32, i32), need: (i32, i32)) -> (i32, i32) {
+    if need.0 <= capacity.0 && need.1 <= capacity.1 && need.0 * 2 >= capacity.0 && need.1 * 2 >= capacity.1 {
+        capacity
+    } else {
+        need
+    }
 }
 
 fn manners(filmed: bool) -> u32 {
@@ -702,12 +701,13 @@ impl Area {
 
 struct Page<'a> {
     pixels: &'a mut [u32],
+    stride: i32,
     size: (i32, i32),
 }
 
 impl Page<'_> {
     fn row(&mut self, y: i32, area: Area) -> &mut [u32] {
-        let start = (y * self.size.0) as usize;
+        let start = (y * self.stride) as usize;
         &mut self.pixels[start + area.left as usize..start + area.right as usize]
     }
 
@@ -912,9 +912,12 @@ impl Stage for Windows {
         let page = page_for(pet, &f.screen, self.filmed, &screens);
         let (w, h) = page.size();
         self.resize((w, h))?;
-        let pixels = unsafe { std::slice::from_raw_parts_mut(self.bits, (w * h) as usize) };
+        let stride = self.capacity.0;
+        let pixels = unsafe {
+            std::slice::from_raw_parts_mut(self.bits, (self.capacity.0 * self.capacity.1) as usize)
+        };
         let (drawn, dirty) =
-            Page { pixels, size: (w, h) }.redraw(self.drawn, pet.seen_from(page), &f.canvas.pixels);
+            Page { pixels, stride, size: (w, h) }.redraw(self.drawn, pet.seen_from(page), &f.canvas.pixels);
         self.drawn = Some(drawn);
         let whole = !self.shown || self.page != Some(page);
         let blend = BLENDFUNCTION {
@@ -939,7 +942,10 @@ impl Stage for Windows {
             prcDirty: if whole { null() } else { &dirty },
         };
         let updated = unsafe { UpdateLayeredWindowIndirect(self.window, &update) } != 0;
-        self.page = updated.then_some(page);
+        if !updated {
+            eprintln!("pitterpat: UpdateLayeredWindow failed {}", unsafe { GetLastError() });
+        }
+        self.page = updated.then_some(page).or(self.page);
         if !self.shown {
             unsafe { ShowWindow(self.window, SW_SHOWNOACTIVATE) };
             self.shown = true;
@@ -1038,8 +1044,9 @@ impl Stage for Windows {
             return Ok(());
         }
         let moved = self.yard_size != size || self.yard_at != (left, top) || !self.yard_shown;
-        if self.yard_size != size {
-            let (bitmap, bits) = picture(size)?;
+        let capacity = held_capacity(self.yard_capacity, size);
+        if self.yard_capacity != capacity || self.yard_bitmap.is_null() {
+            let (bitmap, bits) = picture(capacity)?;
             unsafe {
                 SelectObject(self.yard_dc, bitmap);
                 if !self.yard_bitmap.is_null() {
@@ -1048,10 +1055,12 @@ impl Stage for Windows {
             }
             self.yard_bitmap = bitmap;
             self.yard_bits = bits;
-            self.yard_size = size;
+            self.yard_capacity = capacity;
         }
+        self.yard_size = size;
+        let stride = self.yard_capacity.0 as usize;
         let dest =
-            unsafe { std::slice::from_raw_parts_mut(self.yard_bits, size.0 as usize * size.1 as usize) };
+            unsafe { std::slice::from_raw_parts_mut(self.yard_bits, stride * self.yard_capacity.1 as usize) };
         let mut dirty = Area::at(0, 0, size.0, size.1);
         if !moved && self.yard_pixels.len() == pixels.len() {
             dirty = Area { left: size.0, top: size.1, right: 0, bottom: 0 };
@@ -1074,7 +1083,7 @@ impl Stage for Windows {
         }
         for y in dirty.top..dirty.bottom {
             let from = (y as usize + skip_y) * width + skip_x + dirty.left as usize;
-            let to = y as usize * size.0 as usize + dirty.left as usize;
+            let to = y as usize * stride + dirty.left as usize;
             let wide = (dirty.right - dirty.left) as usize;
             for (to, from) in dest[to..to + wide].iter_mut().zip(&pixels[from..from + wide]) {
                 *to = bgra(*from);
@@ -1103,7 +1112,9 @@ impl Stage for Windows {
             prcDirty: if moved { null() } else { &dirty },
         };
         unsafe {
-            UpdateLayeredWindowIndirect(self.yard, &update);
+            if UpdateLayeredWindowIndirect(self.yard, &update) == 0 {
+                eprintln!("pitterpat: yard UpdateLayeredWindow failed {}", GetLastError());
+            }
             if !self.yard_shown {
                 ShowWindow(self.yard, SW_SHOWNOACTIVATE);
                 self.yard_shown = true;
@@ -1274,6 +1285,67 @@ mod tests {
         assert_eq!(filmed.size(), (1280, 719));
     }
 
+    fn desk() -> [Screen; 3] {
+        [
+            Screen { x: -1920.0, y: 0.0, w: 1920.0, h: 1080.0, scale: 1.0, density: 1.0 },
+            Screen { x: 0.0, y: 0.0, w: 1920.0, h: 1080.0, scale: 1.0, density: 1.0 },
+            Screen { x: 1920.0, y: 0.0, w: 1080.0, h: 1920.0, scale: 1.0, density: 1.0 },
+        ]
+    }
+
+    fn canvas_at(x: f64, y: f64, pet: f32) -> Area {
+        let width = (pet * 2.5).ceil() as i32;
+        let height = (pet * 2.35).ceil() as i32;
+        let left = (x - f64::from(width) * 0.5).floor() as i32;
+        let top = (y - f64::from(height) * 0.74).floor() as i32;
+        Area::at(left, top, width, height)
+    }
+
+    #[test]
+    fn a_large_pet_stays_on_its_page_across_the_three_monitors() {
+        let screens = desk();
+        for pet_px in [480.0, 680.0] {
+            let path = (-80..80)
+                .map(|x| (f64::from(x), 540.0))
+                .chain((0..40).map(|y| (960.0, f64::from(y * 8))))
+                .chain((1800..2000).map(|x| (f64::from(x), 540.0)))
+                .chain((1860..2100).map(|x| (f64::from(x), 200.0)));
+            for (x, y) in path {
+                let screen = screens.iter().copied().find(|screen| screen.contains(x, y)).unwrap();
+                let pet = canvas_at(x, y, pet_px);
+                let page = page_for(pet, &screen, false, &screens);
+                let (w, h) = page.size();
+                assert!(w > 0 && h > 0, "{pet_px} at {x},{y} page {page:?}");
+                assert!(
+                    x >= f64::from(page.left)
+                        && x < f64::from(page.right)
+                        && y >= f64::from(page.top)
+                        && y < f64::from(page.bottom),
+                    "{pet_px} at {x},{y} left page {page:?}"
+                );
+                let spot = pet.seen_from(page);
+                let src = (page.left - pet.left, page.top - pet.top);
+                assert!(spot.left + pet.size().0 > 0 && spot.top + pet.size().1 > 0, "{src:?}");
+                let mut pixels = vec![0; (w * h) as usize];
+                let picture = vec![0xFF_20_40_80; (pet.size().0 * pet.size().1) as usize];
+                let (_, _) =
+                    Page { pixels: &mut pixels, stride: w, size: (w, h) }.redraw(None, spot, &picture);
+                let cx = (x.floor() as i32 - page.left).clamp(0, w - 1);
+                let cy = (y.floor() as i32 - page.top).clamp(0, h - 1);
+                let painted = pixels[(cy * w + cx) as usize] != 0;
+                assert!(painted, "{pet_px} at {x},{y} page {page:?} spot {spot:?} source {src:?}");
+            }
+        }
+        let screen = screens[1];
+        let pet = canvas_at(8.0, 540.0, 680.0);
+        let page = page_for(pet, &screen, false, &screens);
+        assert!(page.size().0 > 0 && page.size().1 > 0, "{page:?}");
+        assert!(page.left < 0 && page.right > 0, "{page:?}");
+        assert!(8.0 >= f64::from(page.left) && 8.0 < f64::from(page.right));
+        assert_eq!(held_capacity((1920, 1080), (1800, 1000)), (1920, 1080));
+        assert_eq!(held_capacity((1920, 1080), (800, 400)), (800, 400));
+    }
+
     #[test]
     fn a_big_page_holds_the_picture_once_and_only_what_changed_is_sent() {
         let (size, picture) = ((9, 7), [0xFF_00_00_01; 6]);
@@ -1282,7 +1354,7 @@ mod tests {
         for (left, top) in [(3, 3), (4, 3), (4, 3), (-1, -1), (7, 6), (20, 20), (2, 2)] {
             let before = pixels;
             let spot = Area::at(left, top, 3, 2);
-            let (new, dirty) = Page { pixels: &mut pixels, size }.redraw(old, spot, &picture);
+            let (new, dirty) = Page { pixels: &mut pixels, stride: size.0, size }.redraw(old, spot, &picture);
             for (i, (now, before)) in pixels.iter().zip(before).enumerate() {
                 let (x, y) = (i as i32 % size.0, i as i32 / size.0);
                 let inside = |a: Area| x >= a.left && x < a.right && y >= a.top && y < a.bottom;
@@ -1297,7 +1369,8 @@ mod tests {
     fn a_page_that_fits_the_picture_is_simply_filled() {
         let mut pixels = [9; 4];
         let spot = Area::at(0, 0, 2, 2);
-        let (new, dirty) = Page { pixels: &mut pixels, size: (2, 2) }.redraw(None, spot, &[1, 2, 3, 4]);
+        let (new, dirty) =
+            Page { pixels: &mut pixels, stride: 2, size: (2, 2) }.redraw(None, spot, &[1, 2, 3, 4]);
         assert_eq!((new, dirty, pixels), (spot, spot, [1, 2, 3, 4].map(bgra)));
     }
 

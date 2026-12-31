@@ -98,7 +98,9 @@ setTimeout(() => {
     byId('settings-pets').contains(byId('animals')) &&
     byId('settings-unlocks').contains(byId('chest-card')) &&
     byId('sizes').textContent.includes('Microscopic') &&
-    byId('sizes').textContent.includes('Eats The Taskbar');
+    byId('sizes').textContent.includes('Landlord, may lag') &&
+    byId('sizes').textContent.includes('Eats The Taskbar, may lag') &&
+    byId('size-note').textContent.includes('may lag on some PCs');
   const box = byId('preview').getBoundingClientRect();
   const plate = byId('preview-name').getBoundingClientRect();
   const marks = byId('preview-prints').getBoundingClientRect();
