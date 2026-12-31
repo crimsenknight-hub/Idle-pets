@@ -3,7 +3,7 @@ use crate::settings::Settings;
 use pitterpat_core::loot;
 use pitterpat_core::moves::Mood;
 use pitterpat_core::pet::Pet;
-use pitterpat_core::yard::{Layer, Toy};
+use pitterpat_core::yard::Layer;
 
 const GRAB: f32 = 28.0;
 const BOX: f32 = 36.0;
@@ -15,6 +15,8 @@ const SLOW: f64 = 18.0;
 pub struct Fetch {
     ball: Option<(f64, f64)>,
     vel: (f64, f64),
+    toys: [pitterpat_core::toys::Body; pitterpat_core::toys::COUNT],
+    live: u16,
     held: bool,
     last: Option<(f64, f64)>,
     from: Option<(f64, f64)>,
@@ -30,6 +32,9 @@ impl Fetch {
         Fetch {
             ball: None,
             vel: (0.0, 0.0),
+            toys: [pitterpat_core::toys::Body::spawn(1, pitterpat_core::glam::Vec2::ZERO);
+                pitterpat_core::toys::COUNT],
+            live: 0,
             held: false,
             last: None,
             from: None,
@@ -75,6 +80,12 @@ impl Fetch {
         if let Some(ball) = self.ball_at(settings) {
             spots.push(ball);
         }
+        for i in 0..pitterpat_core::toys::COUNT {
+            if self.live & (1 << i) != 0 {
+                let at = self.toys[i].centre();
+                spots.push((f64::from(at.x), f64::from(at.y)));
+            }
+        }
         let _ = pet_at;
         spots
     }
@@ -96,15 +107,22 @@ impl Fetch {
             settings.toy_box_colour,
         );
         if self.stored && !self.held {
-            pitterpat_core::yard::toy(
-                layer,
+            pitterpat_core::toys::Body::spawn(
+                1,
                 local(at) + pitterpat_core::glam::vec2(0.0, -10.0 * self.dpi),
-                self.dpi,
-                Toy::Ball,
-                0.85,
-            );
-        } else if let Some(ball) = self.ball {
-            pitterpat_core::yard::toy(layer, local(ball), self.dpi, Toy::Ball, settings.toy_size.max(0.8));
+            )
+            .paint(layer, self.dpi * 0.85);
+        }
+        for i in 0..pitterpat_core::toys::COUNT {
+            if self.live & (1 << i) != 0 {
+                let mut shown = self.toys[i];
+                let centre = shown.centre();
+                let shift = local((f64::from(centre.x), f64::from(centre.y))) - centre;
+                for blob in &mut shown.blobs {
+                    *blob += shift;
+                }
+                shown.paint(layer, self.dpi * settings.toy_size.max(0.8));
+            }
         }
     }
 
@@ -135,6 +153,7 @@ impl Fetch {
                 .or(Some((pet_at.0 - 80.0, pet_at.1 + 40.0)));
         }
         let dt = elapsed.max(0.0) as f64;
+        self.sync_toys(settings);
         if held && let Some(p) = pointer {
             let on_box = box_at(settings, self.dpi).is_some_and(|at| loot::near(at, p, BOX * self.dpi * 1.8));
             if on_box && self.press_from.is_none() {
@@ -162,6 +181,9 @@ impl Fetch {
                     self.vel = ((p.0 - prev.0) / dt.max(0.008), (p.1 - prev.1) / dt.max(0.008));
                 }
                 self.ball = Some(p);
+                self.live |= 1;
+                self.toys[0] =
+                    pitterpat_core::toys::Body::spawn(1, pitterpat_core::glam::vec2(p.0 as f32, p.1 as f32));
             }
         } else {
             self.press_from = None;
@@ -185,12 +207,42 @@ impl Fetch {
             && !self.carrying
             && let Some(ball) = self.ball.as_mut()
         {
-            ball.0 += self.vel.0 * dt;
-            ball.1 += self.vel.1 * dt;
-            self.vel.0 *= 0.92;
-            self.vel.1 *= 0.92;
-            if let Some(desk) = desk {
-                *ball = keep_on(desk, *ball, 16.0 * f64::from(self.dpi));
+            if self.live & 1 == 0 {
+                self.live |= 1;
+                self.toys[0] = pitterpat_core::toys::Body::spawn(
+                    1,
+                    pitterpat_core::glam::vec2(ball.0 as f32, ball.1 as f32),
+                );
+            }
+            self.toys[0].vel[0] = pitterpat_core::glam::vec2(self.vel.0 as f32, self.vel.1 as f32);
+            let floor = desk
+                .and_then(|desk| desk.at(ball.0, ball.1).map(|i| desk.screens[i]))
+                .map(|screen| (screen.y + screen.h - 8.0) as f32)
+                .unwrap_or(pet_at.1 as f32);
+            self.toys[0].step(dt as f32, floor, self.dpi);
+            if let Some(desk) = desk
+                && let Some(bounds) = desk_bounds(desk)
+            {
+                self.toys[0].keep_in(bounds.0, bounds.1, bounds.2, bounds.3, self.dpi);
+            }
+            let at = self.toys[0].centre();
+            *ball = (f64::from(at.x), f64::from(at.y));
+            self.vel = (f64::from(self.toys[0].vel[0].x), f64::from(self.toys[0].vel[0].y));
+        }
+        if let (Some(p), Some(prev)) = (pointer, self.last)
+            && !held
+        {
+            let flick = ((p.0 - prev.0) / dt.max(0.008), (p.1 - prev.1) / dt.max(0.008));
+            if flick.0.hypot(flick.1) > 80.0 {
+                for i in 0..pitterpat_core::toys::COUNT {
+                    if self.live & (1 << i) != 0 {
+                        self.toys[i].shove(
+                            pitterpat_core::glam::vec2(p.0 as f32, p.1 as f32),
+                            pitterpat_core::glam::vec2(flick.0 as f32, flick.1 as f32),
+                            self.dpi,
+                        );
+                    }
+                }
             }
         }
         if self.held || self.stored {
@@ -263,6 +315,32 @@ impl Fetch {
         }
     }
 
+    fn sync_toys(&mut self, settings: &Settings) {
+        let pet = settings.look.species.id();
+        let mut want = 0u16;
+        for kind in 1..=pitterpat_core::toys::COUNT as u8 {
+            let owned = !settings.gacha || settings.hoard.owns_toy(pet, kind);
+            if owned && settings.toys_out & (1 << (kind - 1)) != 0 {
+                want |= 1 << (kind - 1);
+            }
+        }
+        if want == 0 {
+            want = 1;
+        }
+        let home = box_at(settings, self.dpi).unwrap_or((0.0, 0.0));
+        for i in 0..pitterpat_core::toys::COUNT {
+            let bit = 1 << i;
+            if want & bit != 0 && self.live & bit == 0 {
+                let at =
+                    pitterpat_core::glam::vec2((home.0 + 18.0 * i as f64) as f32, (home.1 - 12.0) as f32);
+                self.toys[i] = pitterpat_core::toys::Body::spawn(i as u8 + 1, at);
+                self.live |= bit;
+            } else if want & bit == 0 {
+                self.live &= !bit;
+            }
+        }
+    }
+
     fn store(&mut self, settings: &Settings) {
         self.stored = true;
         self.held = false;
@@ -279,16 +357,19 @@ pub fn box_at(settings: &Settings, dpi: f32) -> Option<(f64, f64)> {
     })
 }
 
-fn keep_on(desk: &Desk, ball: (f64, f64), margin: f64) -> (f64, f64) {
-    let Some(i) = desk.at(ball.0, ball.1) else {
-        return ball;
-    };
-    let screen = desk.screens[i];
-    let inset = margin.min(screen.w * 0.25).min(screen.h * 0.25);
-    (
-        ball.0.clamp(screen.x + inset, screen.x + screen.w - inset),
-        ball.1.clamp(screen.y + inset, screen.y + screen.h - inset),
-    )
+fn desk_bounds(desk: &Desk) -> Option<(f32, f32, f32, f32)> {
+    let first = desk.screens.first()?;
+    let mut left = first.x;
+    let mut top = first.y;
+    let mut right = first.x + first.w;
+    let mut bottom = first.y + first.h;
+    for screen in &desk.screens {
+        left = left.min(screen.x);
+        top = top.min(screen.y);
+        right = right.max(screen.x + screen.w);
+        bottom = bottom.max(screen.y + screen.h);
+    }
+    Some((left as f32, top as f32, right as f32, bottom as f32))
 }
 
 fn ground(spot: (f64, f64), pet_at: (f64, f64), reach: f64) -> pitterpat_core::glam::Vec2 {
@@ -322,7 +403,7 @@ mod tests {
         fetch.tick(&mut settings, &mut pet, (200.0, 200.0), Some((180.0, 160.0)), true, 0.05, 96.0, None);
         fetch.tick(&mut settings, &mut pet, (200.0, 200.0), Some((260.0, 140.0)), false, 0.05, 96.0, None);
         assert!(fetch.busy());
-        for _ in 0..80 {
+        for _ in 0..240 {
             let ball = fetch.ball.unwrap_or((260.0, 140.0));
             fetch.tick(&mut settings, &mut pet, ball, None, false, 0.05, 96.0, None);
             if fetch.carrying {

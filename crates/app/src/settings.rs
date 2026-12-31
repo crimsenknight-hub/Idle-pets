@@ -53,6 +53,7 @@ pub struct Settings {
     pub show_bowls: bool,
     pub toy_box_style: u8,
     pub toy_box_colour: u32,
+    pub toys_out: u16,
     pub bell: bool,
     pub prints: bool,
     pub mood_bubbles: bool,
@@ -107,6 +108,7 @@ impl Default for Settings {
             show_bowls: false,
             toy_box_style: 0,
             toy_box_colour: 0,
+            toys_out: 1,
             bell: true,
             prints: true,
             mood_bubbles: false,
@@ -328,6 +330,9 @@ impl Settings {
                     s.toy_box_style = value.parse().unwrap_or(0).min(pitterpat_core::toybox::STYLES - 1)
                 }
                 "toy_box_colour" => s.toy_box_colour = colour(value),
+                "toys_out" => {
+                    s.toys_out = value.parse::<u16>().unwrap_or(1) | 1;
+                }
                 "bell" => s.bell = switch,
                 "prints" => s.prints = switch,
                 "mood_bubbles" => s.mood_bubbles = switch,
@@ -412,6 +417,7 @@ impl Settings {
              show_bowls = {}\n\
              toy_box_style = {}\n\
              toy_box_colour = {}\n\
+             toys_out = {}\n\
              bell = {}\n\
              prints = {}\n\
              mood_bubbles = {}\n\
@@ -463,6 +469,7 @@ impl Settings {
             self.show_bowls,
             self.toy_box_style,
             show_colour(self.toy_box_colour),
+            self.toys_out,
             self.bell,
             self.prints,
             self.mood_bubbles,

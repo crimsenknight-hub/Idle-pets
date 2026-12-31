@@ -119,6 +119,7 @@ pub struct Hoard {
     pub chest: bool,
     owned: Vec<(String, Vec<Item>)>,
     starter: Vec<(String, Item)>,
+    toys: Vec<(String, u16)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -336,7 +337,40 @@ impl Hoard {
             self.grant(pet, *item);
         }
         self.coins = self.coins.saturating_add(pull.refund);
+        self.grant_next_toy(pet, seed);
         Some(pull)
+    }
+
+    pub fn toy_mask(&self, pet: &str) -> u16 {
+        self.toys.iter().find(|(who, _)| who == pet).map(|(_, mask)| *mask).unwrap_or(1) | 1
+    }
+
+    pub fn owns_toy(&self, pet: &str, kind: u8) -> bool {
+        kind == 1
+            || (1..=crate::toys::COUNT as u8).contains(&kind) && self.toy_mask(pet) & (1 << (kind - 1)) != 0
+    }
+
+    pub fn grant_toy(&mut self, pet: &str, kind: u8) -> bool {
+        if !(1..=crate::toys::COUNT as u8).contains(&kind) || self.owns_toy(pet, kind) {
+            return false;
+        }
+        let bit = 1 << (kind - 1);
+        if let Some((_, mask)) = self.toys.iter_mut().find(|(who, _)| who == pet) {
+            *mask |= bit;
+        } else {
+            self.toys.push((pet.to_string(), 1 | bit));
+        }
+        true
+    }
+
+    fn grant_next_toy(&mut self, pet: &str, seed: u32) {
+        let missing: Vec<u8> =
+            (1..=crate::toys::COUNT as u8).filter(|kind| !self.owns_toy(pet, *kind)).collect();
+        if missing.is_empty() {
+            return;
+        }
+        let kind = missing[(seed as usize) % missing.len()];
+        self.grant_toy(pet, kind);
     }
 
     pub fn take_bowl(&mut self) -> u32 {
@@ -405,6 +439,23 @@ impl Hoard {
                 }
                 true
             }
+            key if key.starts_with("toys.") => {
+                let pet = key.trim_start_matches("toys.").to_string();
+                let mut mask = 1u16;
+                for part in value.split([',', ';']) {
+                    if let Ok(kind) = part.trim().parse::<u8>()
+                        && (1..=crate::toys::COUNT as u8).contains(&kind)
+                    {
+                        mask |= 1 << (kind - 1);
+                    }
+                }
+                if let Some((_, held)) = self.toys.iter_mut().find(|(who, _)| who == &pet) {
+                    *held = mask;
+                } else {
+                    self.toys.push((pet, mask));
+                }
+                true
+            }
             _ => false,
         }
     }
@@ -417,6 +468,14 @@ impl Hoard {
         for (pet, bag) in &self.owned {
             let list = bag.iter().map(|item| item.code()).collect::<Vec<_>>().join(",");
             text.push_str(&format!("owned.{pet} = {list}\n"));
+        }
+        for (pet, mask) in &self.toys {
+            let list = (1..=crate::toys::COUNT as u8)
+                .filter(|kind| mask & (1 << (kind - 1)) != 0)
+                .map(|kind| kind.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            text.push_str(&format!("toys.{pet} = {list}\n"));
         }
         text
     }
