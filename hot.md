@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2026-12-30 (log.md to 2026-12-30). A pet canvas bigger than the screen is shown on the monitor page. The leg stretch after a pounce is not being changed.
+As of 2026-12-31 (log.md to 2026-12-31). Mood bubbles are off until the settings toggle is turned on. A bubble sits behind the head, clear of the drawn pet.
 
 ## In progress
 

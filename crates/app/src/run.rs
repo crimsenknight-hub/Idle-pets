@@ -592,6 +592,9 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 &pet,
                 pointer,
                 at,
+                draw_at,
+                &canvas,
+                screen.density,
                 &prints,
                 &play,
                 &fetch,
@@ -675,6 +678,9 @@ fn show_yard(
     pet: &Pet,
     pointer: Option<(f64, f64)>,
     pet_at: (f64, f64),
+    draw_at: (f64, f64),
+    canvas: &Canvas,
+    density: f64,
     prints: &[(f64, f64, u8, f32, f32)],
     play: &Play,
     fetch: &Fetch,
@@ -697,6 +703,13 @@ fn show_yard(
     spots.extend(fetch.spots(settings, pet_at));
     if settings.toy != Toy::None {
         spots.extend(pointer);
+    }
+    let bubble = (settings.mood_bubbles)
+        .then(|| pet.emote())
+        .flatten()
+        .map(|_| emote_spot(pet, canvas, draw_at, density, dpi));
+    if let Some(bubble) = bubble {
+        spots.push(bubble);
     }
     if spots.is_empty() {
         stage.hide_yard();
@@ -776,8 +789,10 @@ fn show_yard(
             },
         );
     }
-    if let Some(mark) = pet.emote() {
-        yard::emote(layer, at(pet_at) + vec2(16.0 * dpi, -36.0 * dpi), dpi, mark);
+    if let (Some(mark), Some(bubble)) = (pet.emote(), bubble) {
+        let local = at(bubble);
+        let held = yard::emote_clamp(local, dpi, layer.width, layer.height);
+        yard::emote(layer, held, dpi, mark);
     }
     play.draw(layer, settings, pet_at, (left, top));
     fetch.draw(layer, settings, (left, top));
@@ -844,6 +859,41 @@ fn still_mark(
     )
 }
 
+fn emote_spot(pet: &Pet, canvas: &Canvas, draw_at: (f64, f64), density: f64, dpi: f32) -> (f64, f64) {
+    let bounds = pet_bounds(canvas, draw_at, density);
+    let face = pet.pose().rotation * pitterpat_core::glam::Vec3::X;
+    let behind = if face.x >= 0.0 { -1.0 } else { 1.0 };
+    let placed = yard::emote_beside(bounds, behind, dpi);
+    (f64::from(placed.x), f64::from(placed.y))
+}
+
+fn pet_bounds(canvas: &Canvas, draw_at: (f64, f64), density: f64) -> [f32; 4] {
+    let mut left = canvas.width;
+    let mut top = canvas.height;
+    let mut right = 0;
+    let mut bottom = 0;
+    for (i, pixel) in canvas.pixels.iter().enumerate() {
+        if pixel >> 24 > 20 {
+            let (x, y) = (i % canvas.width.max(1), i / canvas.width.max(1));
+            left = left.min(x);
+            top = top.min(y);
+            right = right.max(x + 1);
+            bottom = bottom.max(y + 1);
+        }
+    }
+    if left >= right || top >= bottom {
+        return [0.0, 0.0, 1.0, 1.0];
+    }
+    let origin_x = draw_at.0 - f64::from(canvas.anchor.x) / density;
+    let origin_y = draw_at.1 - f64::from(canvas.anchor.y) / density;
+    [
+        (origin_x + left as f64 / density) as f32,
+        (origin_y + top as f64 / density) as f32,
+        (origin_x + right as f64 / density) as f32,
+        (origin_y + bottom as f64 / density) as f32,
+    ]
+}
+
 fn yard_pad(settings: &Settings, pet_px: f32, dpi: f32) -> f64 {
     let home = pitterpat_core::homes::scale_for(pet_px) * dpi;
     let tall = if settings.shown_home().is_some() {
@@ -868,7 +918,7 @@ fn yard_mark(
     let fade = prints.iter().map(|p| (p.4 * 4.0) as i32).sum::<i32>();
     let pointer = if settings.toy != Toy::None { pointer } else { None };
     format!(
-        "{pet_at:?}|{pointer:?}|{spots:?}|{fade}|{}|{}|{}|{}|{:?}|{dpi}|{pet_px}|{}|{}|{}",
+        "{pet_at:?}|{pointer:?}|{spots:?}|{fade}|{}|{}|{}|{}|{:?}|{dpi}|{pet_px}|{}|{}|{}|{}",
         settings.name,
         settings.home_style,
         settings.see_through,
@@ -876,7 +926,8 @@ fn yard_mark(
         pet.emote(),
         settings.food_fill,
         settings.water_fill,
-        settings.outfit.border
+        settings.outfit.border,
+        settings.mood_bubbles
     )
 }
 
@@ -1048,6 +1099,72 @@ mod tests {
         assert!(super::yard_pad(&home, 680.0, 1.0) > wide);
         let (_, _, width, height) = super::yard_layout(&[(100.0, 100.0)], pad);
         assert!(width < 500 && height < 500, "{width}x{height}");
+    }
+
+    #[test]
+    fn a_mood_bubble_stays_clear_of_the_pet_at_every_size_and_mood() {
+        use pitterpat_core::animals::Species;
+        use pitterpat_core::moves::Mood;
+        use pitterpat_core::pet::{Input, Pet};
+        use pitterpat_core::raster::Canvas;
+        use pitterpat_core::wardrobe::Outfit;
+        use pitterpat_core::wear::Accessory;
+        let sizes = [36.0, 96.0, 320.0, 680.0];
+        let moods = [Mood::Idle, Mood::Nap, Mood::Scratch, Mood::Yawn, Mood::Leap];
+        for hat in [0, 13] {
+            for mood in moods {
+                for size in sizes {
+                    for turn in [0.0, std::f32::consts::PI] {
+                        let mut pet = Pet::new(Species::MaineCoon, 0, Accessory::None, 1);
+                        pet.outfit = Outfit { hat, ..Outfit::NONE };
+                        pet.dress(0, Accessory::None);
+                        pet.start(mood);
+                        for _ in 0..24 {
+                            pet.update(1.0 / 60.0, Input::default());
+                        }
+                        let mut pose = pet.pose();
+                        if turn != 0.0 {
+                            pose = pose.turned(
+                                &pet.model.blueprint,
+                                pitterpat_core::glam::Quat::from_rotation_z(turn),
+                            );
+                        }
+                        let mut canvas = Canvas::default();
+                        canvas.draw(
+                            &pet.model,
+                            &pose,
+                            &pitterpat_core::raster::Shot {
+                                scale: size,
+                                outline: pitterpat_core::raster::Outline::Sticker,
+                                shadow: true,
+                                fine: size < 280.0,
+                            },
+                        );
+                        let mut left = canvas.width;
+                        let mut top = canvas.height;
+                        let mut right = 0;
+                        let mut bottom = 0;
+                        for (i, pixel) in canvas.pixels.iter().enumerate() {
+                            if pixel >> 24 > 20 {
+                                let (x, y) = (i % canvas.width, i / canvas.width);
+                                left = left.min(x);
+                                top = top.min(y);
+                                right = right.max(x + 1);
+                                bottom = bottom.max(y + 1);
+                            }
+                        }
+                        let bounds = [left as f32, top as f32, right as f32, bottom as f32];
+                        let face = pose.rotation * pitterpat_core::glam::Vec3::X;
+                        let behind = if face.x >= 0.0 { -1.0 } else { 1.0 };
+                        let bubble = pitterpat_core::yard::emote_beside(bounds, behind, 1.0);
+                        assert!(
+                            !pitterpat_core::yard::emote_hits(bubble, bounds, 1.0),
+                            "hat {hat} {mood:?} size {size} turn {turn}: {bubble:?} hits {bounds:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

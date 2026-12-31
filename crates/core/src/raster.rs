@@ -160,6 +160,15 @@ impl Canvas {
         self.drawn
     }
 
+    pub fn cover(&mut self, at: Vec2, radius: f32) {
+        let x0 = (at.x - radius).floor().max(0.0) as usize;
+        let y0 = (at.y - radius).floor().max(0.0) as usize;
+        let x1 = ((at.x + radius).ceil() as usize + 1).min(self.width);
+        let y1 = ((at.y + radius).ceil() as usize + 1).min(self.height);
+        self.drawn =
+            [self.drawn[0].min(x0), self.drawn[1].min(y0), self.drawn[2].max(x1), self.drawn[3].max(y1)];
+    }
+
     pub fn draw(&mut self, model: &Model, pose: &Pose, shot: &Shot) {
         self.size(shot.scale, if shot.fine { 2 } else { 1 });
         let ss = self.ss;

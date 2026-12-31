@@ -624,6 +624,36 @@ fn bits(ch: char) -> [u8; 5] {
     }
 }
 
+pub fn emote_radius(scale: f32) -> f32 {
+    9.0 * scale
+}
+
+pub fn emote_beside(bounds: [f32; 4], behind: f32, scale: f32) -> Vec2 {
+    let radius = emote_radius(scale);
+    let gap = radius;
+    let [left, top, right, _] = bounds;
+    let x = if behind >= 0.0 { right + gap + radius } else { left - gap - radius };
+    Vec2::new(x, top - gap - radius)
+}
+
+pub fn emote_hits(at: Vec2, bounds: [f32; 4], scale: f32) -> bool {
+    let radius = emote_radius(scale);
+    let [left, top, right, bottom] = bounds;
+    let x = at.x.clamp(left, right);
+    let y = at.y.clamp(top, bottom);
+    (at.x - x).hypot(at.y - y) < radius
+}
+
+pub fn emote_clamp(at: Vec2, scale: f32, width: usize, height: usize) -> Vec2 {
+    let radius = emote_radius(scale) + 1.0;
+    let wide = width as f32;
+    let tall = height as f32;
+    Vec2::new(
+        at.x.clamp(radius, (wide - radius).max(radius)),
+        at.y.clamp(radius, (tall - radius).max(radius)),
+    )
+}
+
 pub fn emote(layer: &mut Layer, at: Vec2, scale: f32, mark: char) {
     let hex = match mark {
         '♥' | '♡' => 0xFF8EAA,
@@ -641,6 +671,19 @@ pub fn emote(layer: &mut Layer, at: Vec2, scale: f32, mark: char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_emote_sits_above_the_crown_and_stays_inside_the_yard() {
+        let bounds = [20.0, 40.0, 90.0, 110.0];
+        let placed = emote_beside(bounds, 1.0, 1.0);
+        assert!(!emote_hits(placed, bounds, 1.0), "{placed}");
+        assert!(placed.x > bounds[2] && placed.y < bounds[1], "{placed}");
+        let mirrored = emote_beside(bounds, -1.0, 1.0);
+        assert!(mirrored.x < bounds[0] && !emote_hits(mirrored, bounds, 1.0), "{mirrored}");
+        let held = emote_clamp(Vec2::new(placed.x, -4.0), 1.0, 120, 80);
+        assert!(held.y >= emote_radius(1.0), "{held}");
+        assert!(held.y <= 80.0 - emote_radius(1.0), "{held}");
+    }
 
     #[test]
     fn a_bed_and_a_bowl_paint_visible_pixels() {

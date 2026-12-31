@@ -57,7 +57,7 @@ setTimeout(() => {
   const sections = ['general-appearance', 'pet-list', 'behavior-motion', 'unlocks-gacha'];
   const samePreview = () => byId('preview') === preview &&
     preview.getBoundingClientRect().width > 0 && preview.querySelector('#big');
-  const switches = ['show_home', 'show_bowls', 'toy_box'].map(key =>
+  const switches = ['show_home', 'show_bowls', 'toy_box', 'mood_bubbles'].map(key =>
     byId('pet-switches').querySelector('[data-key=' + key + ']'));
   const initial = !byId('settings-general').hidden &&
     switches.every(button => button.getAttribute('aria-checked') === 'false');

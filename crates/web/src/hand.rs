@@ -65,6 +65,41 @@ fn number(message: &Array, at: u32) -> f32 {
     message.get(at).as_f64().unwrap_or(0.0) as f32
 }
 
+fn stamp_bubble(canvas: &mut Canvas, pet: &Pet, scale: f32) {
+    let mut left = canvas.width;
+    let mut top = canvas.height;
+    let mut right = 0;
+    let mut bottom = 0;
+    for (i, pixel) in canvas.pixels.iter().enumerate() {
+        if pixel >> 24 > 20 {
+            let (x, y) = (i % canvas.width.max(1), i / canvas.width.max(1));
+            left = left.min(x);
+            top = top.min(y);
+            right = right.max(x + 1);
+            bottom = bottom.max(y + 1);
+        }
+    }
+    if left >= right || top >= bottom {
+        return;
+    }
+    let bounds = [left as f32, top as f32, right as f32, bottom as f32];
+    let face = pet.pose().rotation * pitterpat_core::glam::Vec3::X;
+    let behind = if face.x >= 0.0 { -1.0 } else { 1.0 };
+    let bubble_scale = (scale / 96.0).clamp(0.8, 2.4);
+    let placed = pitterpat_core::yard::emote_beside(bounds, behind, bubble_scale);
+    let placed = pitterpat_core::yard::emote_clamp(placed, bubble_scale, canvas.width, canvas.height);
+    let mut layer = pitterpat_core::yard::Layer::new(canvas.width, canvas.height);
+    let mark = pet.emote().unwrap_or('z');
+    pitterpat_core::yard::emote(&mut layer, placed, bubble_scale, mark);
+    for (dst, src) in canvas.pixels.iter_mut().zip(layer.pixels) {
+        if src >> 24 == 0 {
+            continue;
+        }
+        *dst = src;
+    }
+    canvas.cover(placed, pitterpat_core::yard::emote_radius(bubble_scale) + 2.0);
+}
+
 impl Hand {
     fn hear(&mut self, m: &Array) -> Option<()> {
         let id = number(m, 1) as u32;
@@ -148,6 +183,9 @@ impl Hand {
         }
         let density = most * self.pace.sharp;
         actor.pet.draw(&mut actor.canvas, scale * density, outline, self.pace.fine);
+        if number(m, 11) > 0.0 {
+            stamp_bubble(&mut actor.canvas, &actor.pet, scale * density);
+        }
         let picture = self.easel.picture(&actor.canvas)?;
         let size = vec2(actor.canvas.width as f32, actor.canvas.height as f32) / density;
         let anchor = actor.canvas.anchor / density;
