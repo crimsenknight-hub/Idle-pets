@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2026-12-31 (log.md to 2026-12-31). Mood bubbles are off until the settings toggle is turned on. A bubble sits behind the head, clear of the drawn pet.
+As of 2026-12-31 (log.md to 2026-12-31). Mood bubbles are off until the settings toggle is turned on. A bubble sits beside the rear ear, clear of the head, ears and hat.
 
 ## In progress
 

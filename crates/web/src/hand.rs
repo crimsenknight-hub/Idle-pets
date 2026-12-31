@@ -66,27 +66,44 @@ fn number(message: &Array, at: u32) -> f32 {
 }
 
 fn stamp_bubble(canvas: &mut Canvas, pet: &Pet, scale: f32) {
-    let mut left = canvas.width;
-    let mut top = canvas.height;
-    let mut right = 0;
-    let mut bottom = 0;
-    for (i, pixel) in canvas.pixels.iter().enumerate() {
-        if pixel >> 24 > 20 {
-            let (x, y) = (i % canvas.width.max(1), i / canvas.width.max(1));
-            left = left.min(x);
-            top = top.min(y);
-            right = right.max(x + 1);
-            bottom = bottom.max(y + 1);
-        }
-    }
-    if left >= right || top >= bottom {
-        return;
-    }
-    let bounds = [left as f32, top as f32, right as f32, bottom as f32];
-    let face = pet.pose().rotation * pitterpat_core::glam::Vec3::X;
+    let pose = pet.pose();
+    let blueprint = &pet.model.blueprint;
+    let bones = pose.bones(blueprint);
+    let head = canvas.anchor
+        + pitterpat_core::raster::ground_to_screen(
+            bones[pitterpat_core::anatomy::HEAD].transform_point3(blueprint.head_centre),
+        ) * scale;
+    let neck_at = blueprint.head_centre - pitterpat_core::glam::Vec3::Z * blueprint.head_radius.z;
+    let neck = canvas.anchor
+        + pitterpat_core::raster::ground_to_screen(
+            bones[pitterpat_core::anatomy::HEAD].transform_point3(neck_at),
+        ) * scale;
+    let ears = [pitterpat_core::anatomy::EAR_L, pitterpat_core::anatomy::EAR_R].map(|bone| {
+        canvas.anchor
+            + pitterpat_core::raster::ground_to_screen(bones[bone].transform_point3(blueprint.ear)) * scale
+    });
+    let tail: Vec<_> = pose
+        .rope
+        .iter()
+        .map(|point| canvas.anchor + pitterpat_core::raster::ground_to_screen(*point) * scale)
+        .collect();
+    let face = pose.rotation * pitterpat_core::glam::Vec3::X;
     let behind = if face.x >= 0.0 { -1.0 } else { 1.0 };
+    let reach = blueprint.head_radius.x.max(blueprint.head_radius.y) * scale * 1.7;
+    let tall = blueprint.head_radius.z * scale * 3.4;
     let bubble_scale = (scale / 96.0).clamp(0.8, 2.4);
-    let placed = pitterpat_core::yard::emote_beside(bounds, behind, bubble_scale);
+    let placed = match pitterpat_core::yard::head_mark(
+        &canvas.pixels,
+        canvas.width,
+        canvas.height,
+        &pitterpat_core::yard::HeadFrame { head, neck_y: neck.y, ears, tail: &tail, reach, tall, behind },
+    ) {
+        Some((tip, bounds)) => {
+            let near = pitterpat_core::yard::emote_beside(tip, behind, bubble_scale);
+            pitterpat_core::yard::emote_clear(near, bounds, behind, bubble_scale)
+        }
+        None => pitterpat_core::yard::emote_beside(head, behind, bubble_scale),
+    };
     let placed = pitterpat_core::yard::emote_clamp(placed, bubble_scale, canvas.width, canvas.height);
     let mut layer = pitterpat_core::yard::Layer::new(canvas.width, canvas.height);
     let mark = pet.emote().unwrap_or('z');

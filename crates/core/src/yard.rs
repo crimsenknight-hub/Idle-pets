@@ -628,20 +628,106 @@ pub fn emote_radius(scale: f32) -> f32 {
     9.0 * scale
 }
 
-pub fn emote_beside(bounds: [f32; 4], behind: f32, scale: f32) -> Vec2 {
+pub fn emote_beside(tip: Vec2, behind: f32, scale: f32) -> Vec2 {
     let radius = emote_radius(scale);
-    let gap = radius;
-    let [left, top, right, _] = bounds;
-    let x = if behind >= 0.0 { right + gap + radius } else { left - gap - radius };
-    Vec2::new(x, top - gap - radius)
+    Vec2::new(tip.x + behind * radius * 2.0, tip.y - radius)
+}
+
+pub struct HeadFrame<'a> {
+    pub head: Vec2,
+    pub neck_y: f32,
+    pub ears: [Vec2; 2],
+    pub tail: &'a [Vec2],
+    pub reach: f32,
+    pub tall: f32,
+    pub behind: f32,
+}
+
+pub fn head_mark(
+    pixels: &[u32],
+    width: usize,
+    height: usize,
+    frame: &HeadFrame<'_>,
+) -> Option<(Vec2, [f32; 4])> {
+    let HeadFrame { head, neck_y, ears, tail, reach, tall, behind } = *frame;
+    let mut left = width;
+    let mut top = height;
+    let mut right = 0;
+    let mut bottom = 0;
+    let mut crown = height as f32;
+    for y in 0..height {
+        for x in 0..width {
+            if pixels[y * width + x] >> 24 <= 20 {
+                continue;
+            }
+            let at = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+            let on_head = (at.x - head.x).abs() <= reach
+                && at.y >= head.y - tall
+                && at.y <= neck_y + reach * 0.25
+                && nearer_head(at, head, ears, tail);
+            if !on_head {
+                continue;
+            }
+            left = left.min(x);
+            top = top.min(y);
+            right = right.max(x + 1);
+            bottom = bottom.max(y + 1);
+            let rear = if behind >= 0.0 { at.x >= head.x } else { at.x <= head.x };
+            if rear {
+                crown = crown.min(at.y);
+            }
+        }
+    }
+    if right <= left || bottom <= top {
+        return None;
+    }
+    let mut tip: Option<Vec2> = None;
+    for y in 0..height {
+        for x in 0..width {
+            if pixels[y * width + x] >> 24 <= 20 {
+                continue;
+            }
+            let at = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+            let on_head = (at.x - head.x).abs() <= reach
+                && at.y >= head.y - tall
+                && at.y <= neck_y + reach * 0.25
+                && nearer_head(at, head, ears, tail);
+            let rear = if behind >= 0.0 { at.x >= head.x } else { at.x <= head.x };
+            if !on_head || !rear || at.y > crown + tall * 0.35 {
+                continue;
+            }
+            if tip.is_none_or(|old| (at.x - head.x) * behind > (old.x - head.x) * behind) {
+                tip = Some(at);
+            }
+        }
+    }
+    let tip = tip?;
+    Some((tip, [left as f32, top as f32, right as f32, bottom as f32]))
+}
+
+fn nearer_head(at: Vec2, head: Vec2, ears: [Vec2; 2], tail: &[Vec2]) -> bool {
+    let head_gap = at.distance(head).min(at.distance(ears[0])).min(at.distance(ears[1]));
+    tail.iter().all(|tip| head_gap <= at.distance(*tip))
+}
+
+pub fn emote_clear(mut at: Vec2, bounds: [f32; 4], behind: f32, scale: f32) -> Vec2 {
+    let step = scale.max(1.0);
+    for _ in 0..512 {
+        if !emote_hits(at, bounds, scale) {
+            break;
+        }
+        at.x += behind * step;
+        at.y -= step * 0.5;
+    }
+    at
 }
 
 pub fn emote_hits(at: Vec2, bounds: [f32; 4], scale: f32) -> bool {
-    let radius = emote_radius(scale);
+    let need = emote_radius(scale) * 2.0;
     let [left, top, right, bottom] = bounds;
     let x = at.x.clamp(left, right);
     let y = at.y.clamp(top, bottom);
-    (at.x - x).hypot(at.y - y) < radius
+    (at.x - x).hypot(at.y - y) < need
 }
 
 pub fn emote_clamp(at: Vec2, scale: f32, width: usize, height: usize) -> Vec2 {
@@ -674,12 +760,13 @@ mod tests {
 
     #[test]
     fn an_emote_sits_above_the_crown_and_stays_inside_the_yard() {
-        let bounds = [20.0, 40.0, 90.0, 110.0];
-        let placed = emote_beside(bounds, 1.0, 1.0);
-        assert!(!emote_hits(placed, bounds, 1.0), "{placed}");
-        assert!(placed.x > bounds[2] && placed.y < bounds[1], "{placed}");
-        let mirrored = emote_beside(bounds, -1.0, 1.0);
-        assert!(mirrored.x < bounds[0] && !emote_hits(mirrored, bounds, 1.0), "{mirrored}");
+        let tip = Vec2::new(70.0, 40.0);
+        let placed = emote_beside(tip, 1.0, 1.0);
+        assert!(placed.x > tip.x && placed.y < tip.y, "{placed}");
+        let mirrored = emote_beside(tip, -1.0, 1.0);
+        assert!(mirrored.x < tip.x && mirrored.y < tip.y, "{mirrored}");
+        let cleared = emote_clear(Vec2::new(40.0, 30.0), [36.0, 28.0, 48.0, 44.0], -1.0, 1.0);
+        assert!(!emote_hits(cleared, [36.0, 28.0, 48.0, 44.0], 1.0), "{cleared}");
         let held = emote_clamp(Vec2::new(placed.x, -4.0), 1.0, 120, 80);
         assert!(held.y >= emote_radius(1.0), "{held}");
         assert!(held.y <= 80.0 - emote_radius(1.0), "{held}");
