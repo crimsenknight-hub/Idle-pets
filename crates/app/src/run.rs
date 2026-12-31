@@ -609,7 +609,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             )?;
             play.saved();
         }
-        let pace = Duration::from_secs_f32(1.0 / pet.wanted_fps().min(settings.max_fps));
+        let pace = Duration::from_secs_f32(1.0 / pace_fps(pet.wanted_fps(), pet_px, settings.max_fps));
         next = (next + pace).max(now);
     }
 }
@@ -981,6 +981,11 @@ fn yard_layout(spots: &[(f64, f64)], pad: f64) -> (f64, f64, usize, usize) {
     (left, top, width, height)
 }
 
+fn pace_fps(wanted: f32, pet_px: f32, max_fps: f32) -> f32 {
+    let capped = if pet_px >= 480.0 && wanted >= 60.0 { 30.0 } else { wanted };
+    capped.min(max_fps)
+}
+
 fn temper(s: &Settings) -> Temper {
     Temper { speed: s.speed, nap_after: s.nap_after }
 }
@@ -1218,6 +1223,15 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_two_biggest_pets_walk_at_thirty_frames() {
+        assert_eq!(super::pace_fps(60.0, 480.0, 60.0), 30.0);
+        assert_eq!(super::pace_fps(60.0, 680.0, 60.0), 30.0);
+        assert_eq!(super::pace_fps(60.0, 320.0, 60.0), 60.0);
+        assert_eq!(super::pace_fps(24.0, 680.0, 60.0), 24.0);
+        assert_eq!(super::pace_fps(60.0, 680.0, 20.0), 20.0);
     }
 
     #[test]

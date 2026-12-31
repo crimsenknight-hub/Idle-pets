@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2026-12-31 (log.md to 2026-12-31). Mood bubbles are off until the settings toggle is turned on. A bubble sits beside the rear ear, clear of the head, ears and hat.
+As of 2026-12-31 (log.md to 2026-12-31). A large pet stays visible when its canvas crosses onto the monitor at negative x. Landlord and Eats The Taskbar walk at 30 frames a second.
 
 ## In progress
 
