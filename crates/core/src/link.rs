@@ -5,7 +5,7 @@ pub const IDLE_MINUTES: u32 = 30;
 pub const MARK: &str = "app";
 pub const HIDE: &str = "hide";
 pub const NOW: &str = "now";
-pub const CHANGEABLE: [&str; 34] = [
+pub const CHANGEABLE: [&str; 35] = [
     "look",
     "cursor",
     "speed",
@@ -34,6 +34,7 @@ pub const CHANGEABLE: [&str; 34] = [
     "toy_box_style",
     "toy_box_colour",
     "toys_out",
+    "playtime",
     "see_through",
     "name_ink",
     "name_back",

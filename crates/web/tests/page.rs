@@ -81,6 +81,10 @@ setTimeout(() => {
     !byId('settings-pets').contains(byId('coat-row')) &&
     byId('settings-behavior').contains(byId('ask')) &&
     byId('settings-behavior').contains(byId('home-ways')) &&
+    byId('home-ways').textContent.includes('Trots after your mouse everywhere, then sits, grooms and naps when you stop.') &&
+    byId('home-ways').textContent.includes('Hangs around its bed and bowls. Click anywhere and it runs over to watch your mouse for 30 seconds.') &&
+    byId('home-ways').textContent.includes('Stays in its home area and ignores clicks') &&
+    byId('home-ways').textContent.includes('When your mouse is still, your pet plays with any toys that are out.') &&
     byId('settings-behavior').contains(byId('places')) &&
     !byId('settings-general').contains(byId('ask')) &&
     byId('unlocks-gacha').firstElementChild === byId('hoard') &&
@@ -178,6 +182,26 @@ setInterval(() => {
   document.body.dataset.swimmer = `${chosen} ${race} ${asked}`;
 }, 300);
 ";
+const CLOSED: &str = "
+setTimeout(() => {
+  const card = document.getElementById('closed');
+  const box = card.querySelector('.closed-card').getBoundingClientRect();
+  const mid = Math.abs((box.left + box.right) / 2 - innerWidth / 2) < 12 &&
+    Math.abs((box.top + box.bottom) / 2 - innerHeight / 2) < 12;
+  const wide = box.width >= Math.min(innerWidth * 0.4, innerWidth * 0.92) - 2;
+  const tall = box.height >= Math.min(innerHeight * 0.25, innerHeight * 0.88) - 2;
+  const text = card.textContent;
+  const shut = !card.hidden &&
+    text.includes('Settings closed') &&
+    text.includes('Closed after 5 minutes of inactivity to save resources. Reopen settings from the tray icon.') &&
+    !!card.querySelector('#retry') &&
+    document.querySelector('header').hasAttribute('inert') &&
+    document.body.classList.contains('lost') &&
+    getComputedStyle(card).position === 'fixed' &&
+    mid && wide && tall;
+  document.body.dataset.closed = shut ? 'pass' : 'fail';
+}, 10000);
+";
 const CHOOSING_TAKES: u64 = 15;
 const RETURNED: &str = "data-returned=\"true\"";
 const PATIENCE: [u64; 3] = [2, 8, 25];
@@ -198,6 +222,7 @@ struct FakeApp {
     address: Address,
     answers: bool,
     heard: Arc<Mutex<Vec<String>>>,
+    closes: bool,
 }
 
 struct Visit {
@@ -252,6 +277,18 @@ fn name_plate_shapes_and_colours_stay_in_sync() {
     let app = FakeApp::start(true);
     let visit = open(&site, &browser, &SCREENS[1], CHOOSING_TAKES, "", NAMEPLATES, Some(&app));
     assert!(visit.page.contains("data-nameplates=\"pass\""), "nameplates did not stay in sync");
+    assert!(!visit.log.lines().any(is_failure), "{}", visit.log);
+}
+
+#[test]
+fn a_closed_settings_page_shows_the_modal() {
+    let (Ok(site), Ok(browser)) = (built_site(), browser()) else {
+        return println!("skipped, see the other test");
+    };
+    let app = FakeApp::start_closing();
+    let screen = Screen { name: "laptop", size: "1280,720", density: "1", race_in_view: false };
+    let visit = open(&site, &browser, &screen, CHOOSING_TAKES, "", CLOSED, Some(&app));
+    assert!(visit.page.contains("data-closed=\"pass\""), "the closed settings modal did not appear");
     assert!(!visit.log.lines().any(is_failure), "{}", visit.log);
 }
 
@@ -348,14 +385,23 @@ impl FakeApp {
     }
 
     fn start(answers: bool) -> FakeApp {
-        FakeApp { address: Address::new(1, [0x5A; 16]), answers, heard: Arc::new(Mutex::new(Vec::new())) }
+        FakeApp {
+            address: Address::new(1, [0x5A; 16]),
+            answers,
+            heard: Arc::new(Mutex::new(Vec::new())),
+            closes: false,
+        }
+    }
+
+    fn start_closing() -> FakeApp {
+        FakeApp { closes: true, ..FakeApp::start(true) }
     }
 
     fn start_apart(answers: bool) -> FakeApp {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
         let address = Address::new(listener.local_addr().expect("an address").port(), [0x5A; 16]);
         let heard = Arc::new(Mutex::new(Vec::new()));
-        let app = FakeApp { address: address.clone(), answers, heard: heard.clone() };
+        let app = FakeApp { address: address.clone(), answers, heard: heard.clone(), closes: false };
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let (heard, start) = (heard.clone(), format!("/{}/", address.token));
@@ -558,7 +604,7 @@ fn visit(
     let address = server.local_addr().expect("an address");
     let site = site.to_path_buf();
     let hash = app.map_or_else(|| hash.to_string(), |app| app.hash_on(address.port()));
-    let app = app.map(|app| (app.token_text(), app.answers, app.heard.clone()));
+    let app = app.map(|app| (app.token_text(), app.answers, app.heard.clone(), app.closes));
     std::thread::spawn(move || {
         for stream in server.incoming().flatten() {
             let (site, app) = (site.clone(), app.clone());
@@ -603,14 +649,17 @@ fn serve(
     site: &Path,
     hold: Duration,
     script: &str,
-    app: Option<(String, bool, Heard)>,
+    app: Option<(String, bool, Heard, bool)>,
 ) -> Option<()> {
-    if let Some((token, answers, heard)) = &app {
+    if let Some((token, answers, heard, closes)) = &app {
         let start = format!("/{token}/");
         let mut peek = [0u8; 512];
         let n = stream.peek(&mut peek).ok()?;
         let first = String::from_utf8_lossy(&peek[..n]);
         if first.split(' ').nth(1).is_some_and(|path| path.starts_with(&start)) {
+            if *closes && heard.lock().ok()?.len() >= 2 {
+                return None;
+            }
             return FakeApp::answer(stream, &start, heard, *answers);
         }
     }

@@ -12,8 +12,11 @@ pub enum Trip {
     Waking,
     Stretching,
     Walking { age: f32 },
+    Circling { age: f32 },
     Settled,
 }
+
+pub const CIRCLE: f32 = 2.8;
 
 pub fn stretch_mood(species: Species) -> Mood {
     let habits = species.habits();

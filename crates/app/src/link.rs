@@ -536,7 +536,7 @@ mod tests {
         let after =
             ask(&link, "POST", "set", &from_ours(&link), "outfit = 2.0.0.0.0.0\nname = Pip\nroam = true");
         assert!(after.contains("outfit = 2.0.0.0.0.0.0\n") && after.contains("name = Pip\n"), "{after}");
-        assert!(after.contains("roam = true\n"), "{after}");
+        assert!(after.contains("roam = follow\n"), "{after}");
         let status = lock(&link.room.status).settings.clone();
         assert_eq!(status.home, kept.home);
         assert_eq!(status.food, kept.food);

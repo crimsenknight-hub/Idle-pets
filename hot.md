@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2027-01-01 (log.md to 2027-01-01). The toy box can hold nine toys. The rubber ball is owned from the start, and chests can unlock the rest. Toys fall to the floor and sleep once they settle. The body shadow no longer cuts discs at the front paws, and the mood bubble glides beside the head.
+As of 2027-01-01 (log.md to 2027-01-01). Paw prints, the bed, bowls and the toy chest stay in the yard under the pet. When the settings page closes, a centered card says so over a dimmed page. The toy box can hold nine toys. The rubber ball is owned from the start, and chests can unlock the rest. Toys rest where they are left and glide across the desk when thrown. A thrown toy pulls the pet off the cursor for about ten seconds, and a pet swat keeps the toy on the chest's monitor. Stay home and Follow the cursor each have a short description. A click in Stay home starts a 30 second watch, and a nap at home settles on the bed. The body shadow no longer cuts discs at the front paws, and the mood bubble glides beside the head.
 
 ## In progress
 

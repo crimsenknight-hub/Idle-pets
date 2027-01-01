@@ -40,7 +40,7 @@
     <div class="panel" id="panel" hidden>
       <h2>Settings</h2>
       <p id="reach" role="status"></p>
-      <button class="button" id="retry" type="button" hidden>Try again</button>
+      <button class="button" id="retry-again" type="button" hidden>Try again</button>
       <div class="options" id="controls">
         <div id="speed-row"><h3>Follow speed</h3><div class="stack"><div class="row" id="paces" role="group" aria-label="Follow speed"></div><p class="small">Instant stays right with the cursor.</p></div></div>
         <div id="nap-row"><h3>Nap after</h3><div class="row" id="naps" role="group" aria-label="Nap after"></div></div>
@@ -109,7 +109,7 @@
           <details><summary>Nameplates</summary><div class="row" id="border" role="group" aria-label="Nameplate shape"></div><div class="row" id="nameplate-colours"><label>Text <input id="nameplate-ink" type="color" value="#4e3c35" aria-label="Nameplate text colour"></label><label>Fill <input id="nameplate-back" type="color" value="#f7f1ea" aria-label="Nameplate fill colour"></label><label>Outline <input id="nameplate-edge" type="color" value="#c4a574" aria-label="Nameplate outline colour"></label><button type="button" id="nameplate-reset">Reset colours</button></div></details>
         </div>
         <div id="wardrobe-actions"><h3>Wardrobe</h3><div class="row"><button type="button" id="random-outfit">Random outfit</button><button type="button" id="remove-all">Remove all</button></div></div>
-        <div id="home-row"><h3>Home</h3><div class="stack"><div class="row" id="homes" role="group" aria-label="Home style"></div><div class="row" id="home-ways" role="group" aria-label="Stay home or follow"></div><div class="row" id="places" role="group" aria-label="Place bed, bowls and toy box"></div><p class="small" id="placing-hint" hidden>Click the desktop where it should sit. You can also double-click the bed, a bowl or the toy box, move the mouse, and click to put it down. Dragging still works.</p></div></div>
+        <div id="home-row"><h3>Home</h3><div class="stack"><div class="row" id="homes" role="group" aria-label="Home style"></div><div id="home-ways" role="group" aria-label="Stay home or follow"></div><div class="row" id="places" role="group" aria-label="Place bed, bowls and toy box"></div><p class="small" id="placing-hint" hidden>Click the desktop where it should sit. You can also double-click the bed, a bowl or the toy box, move the mouse, and click to put it down. Dragging still works.</p></div></div>
         <div id="bowl-look"><h3>Bowls</h3><div class="stack"><div class="row" id="bowl-skins" role="group" aria-label="Bowl skin"></div><div class="row"><label>Colour <input id="bowl-colour" type="color" value="#f4e6d8" aria-label="Bowl colour"></label><button type="button" id="bowl-reset">Reset colour</button></div></div></div>
         <div id="care-block"><h3>Care</h3><div class="stack"><div class="row" id="care" role="group" aria-label="Care"></div><p class="small" id="needs"></p></div></div>
         <div id="toys-row"><h3>Toys</h3><div class="stack"><div class="row" id="toys" role="group" aria-label="Toys"></div><div class="row" id="toy-size" role="group" aria-label="Toy size"></div></div></div>
@@ -150,6 +150,29 @@
     <p id="preview-label" class="preview-only small" aria-live="polite"></p>
   </aside>
 </header>
+<div id="closed" hidden>
+  <div class="closed-card" role="alertdialog" aria-modal="true" aria-labelledby="closed-title" aria-describedby="closed-text">
+    <svg class="closed-pet" viewBox="0 0 160 120" aria-hidden="true">
+      <ellipse cx="80" cy="104" rx="46" ry="8" fill="#d7c4b4"/>
+      <ellipse cx="78" cy="72" rx="48" ry="30" fill="#f3c7a8"/>
+      <ellipse cx="78" cy="78" rx="34" ry="18" fill="#f8dcc8"/>
+      <circle cx="108" cy="58" r="22" fill="#f3c7a8"/>
+      <ellipse cx="96" cy="40" rx="8" ry="12" fill="#f3c7a8"/>
+      <ellipse cx="120" cy="40" rx="8" ry="12" fill="#f3c7a8"/>
+      <ellipse cx="96" cy="42" rx="4" ry="7" fill="#f0b7c4"/>
+      <ellipse cx="120" cy="42" rx="4" ry="7" fill="#f0b7c4"/>
+      <path d="M100 58c3 2 7 2 10 0" fill="none" stroke="#41335a" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M114 58c3 2 7 2 10 0" fill="none" stroke="#41335a" stroke-width="2.4" stroke-linecap="round"/>
+      <ellipse cx="112" cy="66" rx="3.2" ry="2.2" fill="#e39a8c"/>
+      <path d="M42 70c-10 8-8 22 4 24" fill="none" stroke="#e8b08c" stroke-width="10" stroke-linecap="round"/>
+      <text x="124" y="28" fill="#8b7aa8" font-size="16" font-family="Grandstander, sans-serif">z</text>
+      <text x="136" y="16" fill="#8b7aa8" font-size="12" font-family="Grandstander, sans-serif">z</text>
+    </svg>
+    <h2 id="closed-title">Settings closed</h2>
+    <p id="closed-text">Closed after 5 minutes of inactivity to save resources. Reopen settings from the tray icon.</p>
+    <button class="button" id="retry" type="button">Try again</button>
+  </div>
+</div>
 
 <main>
 

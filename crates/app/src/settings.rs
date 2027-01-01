@@ -22,6 +22,37 @@ thread_local! {
     static TEST_FOLDER: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MoveMode {
+    #[default]
+    Follow,
+    Stay,
+    Focus,
+}
+
+impl MoveMode {
+    pub fn parse(value: &str) -> Option<MoveMode> {
+        match value {
+            "true" | "yes" | "on" | "1" | "follow" => Some(MoveMode::Follow),
+            "false" | "no" | "off" | "0" | "stay" => Some(MoveMode::Stay),
+            "focus" | "gaming" => Some(MoveMode::Focus),
+            _ => None,
+        }
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            MoveMode::Follow => "follow",
+            MoveMode::Stay => "stay",
+            MoveMode::Focus => "focus",
+        }
+    }
+
+    pub fn follows(self) -> bool {
+        self == MoveMode::Follow
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub look: Look,
@@ -59,7 +90,8 @@ pub struct Settings {
     pub mood_bubbles: bool,
     pub print_ink: u32,
     pub placing: u8,
-    pub roam: bool,
+    pub roam: MoveMode,
+    pub playtime: bool,
     pub outfits: Vec<(String, Outfit)>,
     pub names: Vec<(String, String)>,
     pub gacha: bool,
@@ -114,7 +146,8 @@ impl Default for Settings {
             mood_bubbles: false,
             print_ink: 0,
             placing: 0,
-            roam: false,
+            roam: MoveMode::Follow,
+            playtime: true,
             outfits: Vec::new(),
             names: Vec::new(),
             gacha: true,
@@ -331,14 +364,22 @@ impl Settings {
                 }
                 "toy_box_colour" => s.toy_box_colour = colour(value),
                 "toys_out" => {
-                    s.toys_out = value.parse::<u16>().unwrap_or(1) | 1;
+                    s.toys_out = value.parse::<u16>().unwrap_or(0) & 0x01FF;
                 }
                 "bell" => s.bell = switch,
                 "prints" => s.prints = switch,
                 "mood_bubbles" => s.mood_bubbles = switch,
                 "print_ink" => s.print_ink = colour(value),
                 "placing" => s.placing = value.parse().unwrap_or(0),
-                "roam" => s.roam = switch,
+                "roam" => {
+                    if let Some(mode) = MoveMode::parse(value) {
+                        s.roam = mode;
+                        if mode != MoveMode::Follow {
+                            s.show_home = true;
+                        }
+                    }
+                }
+                "playtime" => s.playtime = switch,
                 "gacha" => s.gacha = switch,
                 "see_through" => s.see_through = number(0.0, 80.0, s.see_through),
                 "name_ink" => s.name_ink = pitterpat_core::yard::name_colour(value),
@@ -382,6 +423,9 @@ impl Settings {
             }
         }
         s.wardrobe = 2;
+        if s.roam != MoveMode::Follow {
+            s.show_home = true;
+        }
         s
     }
 
@@ -424,6 +468,7 @@ impl Settings {
              print_ink = {}\n\
              placing = {}\n\
              roam = {}\n\
+             playtime = {}\n\
              gacha = {}\n\
              see_through = {}\n\
              name_ink = {}\n\
@@ -475,7 +520,8 @@ impl Settings {
             self.mood_bubbles,
             show_colour(self.print_ink),
             self.placing,
-            self.roam,
+            self.roam.id(),
+            self.playtime,
             self.gacha,
             self.see_through,
             pitterpat_core::yard::name_colour_text(self.name_ink),
@@ -1140,5 +1186,27 @@ mod tests {
         assert!(!Settings::parse("look = cat.ginger\n").mood_bubbles);
         assert!(!text.contains("print_at"));
         assert!(!text.contains("planted"));
+    }
+
+    #[test]
+    fn the_rubber_ball_can_be_left_out_of_the_toy_picker() {
+        let settings = Settings::parse("toys_out = 0\n");
+        assert_eq!(settings.toys_out, 0);
+        let yarn = Settings::parse("toys_out = 2\n");
+        assert_eq!(yarn.toys_out, 2);
+    }
+
+    #[test]
+    fn roam_keeps_old_saves_and_fresh_installs_follow() {
+        assert_eq!(Settings::default().roam, MoveMode::Follow);
+        assert!(Settings::default().playtime);
+        assert_eq!(Settings::parse("roam = false\n").roam, MoveMode::Stay);
+        assert_eq!(Settings::parse("roam = true\n").roam, MoveMode::Follow);
+        let focus = Settings::parse("roam = focus\nshow_home = false\n");
+        assert_eq!(focus.roam, MoveMode::Focus);
+        assert!(focus.show_home);
+        let stay = Settings::default().with("roam=stay");
+        assert_eq!(stay.roam, MoveMode::Stay);
+        assert!(stay.show_home);
     }
 }

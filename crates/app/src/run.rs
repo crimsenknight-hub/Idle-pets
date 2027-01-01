@@ -163,15 +163,17 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 }
                 Order::Place(what) => {
                     if what == 4 {
-                        fresh.roam = true;
+                        fresh.roam = crate::settings::MoveMode::Follow;
                     } else if what == 0 {
-                        fresh.roam = false;
+                        fresh.roam = crate::settings::MoveMode::Stay;
+                        fresh.show_home = true;
                         if fresh.home.is_none() {
                             fresh.placing = 1;
                         }
                     } else {
                         fresh.placing = what;
-                        fresh.roam = false;
+                        fresh.roam = crate::settings::MoveMode::Stay;
+                        fresh.show_home = true;
                     }
                 }
                 Order::Care(tool) => fresh.tool = tool,
@@ -384,7 +386,8 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             }
         }
         pet.host(House {
-            live: kept.shown_home().is_some() && !kept.roam,
+            live: kept.shown_home().is_some() && !kept.roam.follows(),
+            focus: kept.roam == crate::settings::MoveMode::Focus,
             home: local(kept.shown_home()),
             home_style: kept.home_style,
             food: local(kept.shown_food()),
@@ -485,16 +488,17 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             pet.sounds();
         }
 
-        let scale = (reach * screen.density) as f32;
-        canvas.fit(scale);
+        let mut scale = (reach * screen.density) as f32;
         let mut draw_at = at;
         let home_scale = pitterpat_core::homes::scale_for(scale / screen.density as f32);
         let near_bed = settings
             .shown_home()
             .is_some_and(|home| (home.0 - at.0).hypot(home.1 - at.1) < 56.0 * home_scale as f64);
-        if pet.mood() == Some(Mood::Nap) && near_bed {
+        if pet.settled_on_bed() && near_bed {
+            scale *= pitterpat_core::homes::sleep_fit(settings.home_style);
             draw_at.1 -= (pitterpat_core::homes::rest_lift(settings.home_style) * home_scale) as f64;
         }
+        canvas.fit(scale);
         let left = draw_at.0 - canvas.anchor.x as f64 / screen.density;
         let top = draw_at.1 - canvas.anchor.y as f64 / screen.density;
         canvas.nudge = vec2(
@@ -1114,6 +1118,11 @@ mod tests {
         assert_eq!(super::PRINT_CAP, 6);
         let text = crate::settings::Settings::default().render();
         assert!(!text.contains("print_at"));
+        let src = include_str!("run.rs");
+        let yard = src.split("fn show_yard").nth(1).unwrap().split("fn stick_yard").next().unwrap();
+        assert!(yard.contains("track_turned"), "{yard}");
+        let frame = src.split("pet.draw").nth(1).unwrap().split("show_yard").next().unwrap();
+        assert!(!frame.contains("track_turned"), "{frame}");
     }
 
     #[test]
