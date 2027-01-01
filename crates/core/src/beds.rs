@@ -35,8 +35,11 @@ fn render(kind: u8, side: usize, aa: usize, px: f32, lip: bool) -> Sprite {
     let hi = side * aa;
     let lift = framing(kind);
     let anchor = vec2(hi as f32 * 0.5, hi as f32 * lift);
-    let mut colour = vec![Vec3::ZERO; hi * hi];
-    let mut cover = vec![0.0f32; hi * hi];
+    let area = hi * hi;
+    let mut colour = Vec::new();
+    let mut cover = Vec::new();
+    reuse(&mut colour, area, Vec3::ZERO);
+    reuse(&mut cover, area, 0.0);
     let (sin, cos) = crate::raster::PITCH.sin_cos();
     let dir = vec3(0.0, cos, -sin);
     for y in 0..hi {
@@ -62,7 +65,8 @@ fn render(kind: u8, side: usize, aa: usize, px: f32, lip: bool) -> Sprite {
             }
         }
     }
-    let mut rgba = vec![0u32; hi * hi];
+    let mut rgba = Vec::new();
+    reuse(&mut rgba, area, 0);
     let ink = (1.85 * aa as f32).round() as i32;
     let halo = ink + aa as i32 + 1;
     for y in 0..hi {
@@ -95,6 +99,17 @@ fn render(kind: u8, side: usize, aa: usize, px: f32, lip: bool) -> Sprite {
     let mut sprite = downsample(&rgba, hi, side, aa);
     sprite.anchor = vec2(side as f32 * 0.5, side as f32 * lift);
     crop(sprite)
+}
+
+fn reuse<T: Clone>(buf: &mut Vec<T>, len: usize, fill: T) {
+    if buf.capacity() < len {
+        buf.reserve(len - buf.len());
+    }
+    buf.clear();
+    buf.resize(len, fill);
+    if buf.capacity() > len.saturating_mul(2).max(64) {
+        buf.shrink_to(len);
+    }
 }
 
 fn occludes(kind: u8, p: Vec3) -> bool {

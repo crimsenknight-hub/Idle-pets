@@ -58,11 +58,19 @@ impl Layer {
     }
 
     pub fn fit(&mut self, width: usize, height: usize) {
-        if self.width != width || self.height != height {
-            *self = Layer::new(width, height);
-        } else {
-            self.clear();
+        let need = width.saturating_mul(height);
+        if self.pixels.len() != need {
+            if self.pixels.capacity() < need {
+                self.pixels.reserve(need - self.pixels.len());
+            }
+            self.pixels.resize(need, 0);
+            if self.pixels.capacity() > need.saturating_mul(2).max(64) {
+                self.pixels.shrink_to(need);
+            }
         }
+        self.width = width;
+        self.height = height;
+        self.clear();
     }
 
     pub fn disc(&mut self, at: Vec2, radius: f32, hex: u32, alpha: f32) {

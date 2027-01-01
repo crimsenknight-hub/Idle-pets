@@ -1,13 +1,31 @@
 use crate::beds::{self, Sprite};
 use crate::yard::Layer;
 use glam::Vec2;
+use std::cell::Cell;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 
 pub const CAP_PX: f32 = 320.0;
+const CACHE_CAP: usize = 6;
 
 thread_local! {
-    static CACHE: RefCell<HashMap<(u8, u32, bool), Sprite>> = RefCell::new(HashMap::new());
+    static CACHE: RefCell<Cache> = RefCell::new(Cache::default());
+    static REBUILDS: Cell<u64> = const { Cell::new(0) };
+}
+
+#[derive(Default)]
+struct Cache {
+    items: HashMap<(u8, u32, bool), Arc<Sprite>>,
+    order: VecDeque<(u8, u32, bool)>,
+}
+
+pub fn bed_rebuilds() -> u64 {
+    REBUILDS.with(Cell::get)
+}
+
+pub fn scale_key(scale: f32) -> u32 {
+    (scale * 64.0).round().max(1.0) as u32
 }
 
 pub fn scale_for(pet_px: f32) -> f32 {
@@ -96,7 +114,7 @@ pub fn bed_near() -> f32 {
 }
 
 pub fn paint(layer: &mut Layer, at: Vec2, scale: f32, style: u8) {
-    blit(layer, at, &cached(style, scale, false));
+    with_cached(style, scale, false, |sprite| blit(layer, at, sprite));
     shade(layer, at, scale);
 }
 
@@ -140,7 +158,7 @@ fn over_rgb(under: u32, colour: glam::Vec3, alpha: f32) -> u32 {
 }
 
 pub fn front(layer: &mut Layer, at: Vec2, scale: f32, style: u8) {
-    blit(layer, at, &cached(style, scale, true));
+    with_cached(style, scale, true, |sprite| blit(layer, at, sprite));
 }
 
 pub fn cover_pet(
@@ -162,17 +180,31 @@ pub fn cover_pet(
     }
 }
 
-fn cached(style: u8, scale: f32, lip: bool) -> Sprite {
+fn with_cached(style: u8, scale: f32, lip: bool, paint: impl FnOnce(&Sprite)) {
     let style = style.min(crate::wardrobe::HOME_STYLES as u8 - 1);
-    let key = (style, (scale * 64.0).round().max(1.0) as u32, lip);
+    let key = (style, scale_key(scale), lip);
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if let Some(sprite) = cache.get(&key) {
-            return sprite.clone();
-        }
-        let sprite = beds::sprite(style, key.1 as f32 / 64.0, lip);
-        cache.insert(key, sprite.clone());
-        sprite
+        let sprite = cache.items.get(&key).map(Arc::clone);
+        let sprite = if let Some(sprite) = sprite {
+            if let Some(at) = cache.order.iter().position(|held| *held == key) {
+                cache.order.remove(at);
+                cache.order.push_back(key);
+            }
+            sprite
+        } else {
+            let sprite = Arc::new(beds::sprite(style, key.1 as f32 / 64.0, lip));
+            cache.items.insert(key, Arc::clone(&sprite));
+            cache.order.push_back(key);
+            REBUILDS.with(|n| n.set(n.get() + 1));
+            while cache.order.len() > CACHE_CAP {
+                if let Some(old) = cache.order.pop_front() {
+                    cache.items.remove(&old);
+                }
+            }
+            sprite
+        };
+        paint(&sprite);
     })
 }
 
@@ -279,5 +311,23 @@ mod tests {
         paint(&mut a, Vec2::new(110.0, 160.0), 1.0, 0);
         paint(&mut b, Vec2::new(110.0, 160.0), 1.0, 0);
         assert_eq!(a.pixels, b.pixels);
+    }
+
+    #[test]
+    fn a_cached_bed_rebuilds_only_when_style_or_size_changes() {
+        let before = bed_rebuilds();
+        let mut layer = Layer::new(220, 220);
+        paint(&mut layer, Vec2::new(110.0, 160.0), 1.0, 1);
+        let after_first = bed_rebuilds();
+        paint(&mut layer, Vec2::new(110.0, 160.0), 1.0, 1);
+        paint(&mut layer, Vec2::new(110.0, 160.0), 1.001, 1);
+        assert_eq!(bed_rebuilds(), after_first, "same cloud size rebuilt");
+        paint(&mut layer, Vec2::new(110.0, 160.0), 1.0, 2);
+        assert!(bed_rebuilds() > after_first, "style change should rebuild");
+        assert!(after_first > before);
+        front(&mut layer, Vec2::new(110.0, 160.0), 1.0, 2);
+        let after_lip = bed_rebuilds();
+        front(&mut layer, Vec2::new(110.0, 160.0), 1.0, 2);
+        assert_eq!(bed_rebuilds(), after_lip, "lip rebuilt without a size change");
     }
 }
