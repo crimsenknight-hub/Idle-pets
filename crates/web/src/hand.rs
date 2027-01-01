@@ -30,6 +30,7 @@ struct Actor {
     pet: Pet,
     canvas: Canvas,
     away: f32,
+    bubble: pitterpat_core::yard::BubbleGlide,
 }
 
 struct Easel {
@@ -65,7 +66,13 @@ fn number(message: &Array, at: u32) -> f32 {
     message.get(at).as_f64().unwrap_or(0.0) as f32
 }
 
-fn stamp_bubble(canvas: &mut Canvas, pet: &Pet, scale: f32) {
+fn stamp_bubble(
+    canvas: &mut Canvas,
+    pet: &Pet,
+    scale: f32,
+    seconds: f32,
+    glide: &mut pitterpat_core::yard::BubbleGlide,
+) {
     let pose = pet.pose();
     let blueprint = &pet.model.blueprint;
     let bones = pose.bones(blueprint);
@@ -92,18 +99,26 @@ fn stamp_bubble(canvas: &mut Canvas, pet: &Pet, scale: f32) {
     let reach = blueprint.head_radius.x.max(blueprint.head_radius.y) * scale * 1.7;
     let tall = blueprint.head_radius.z * scale * 3.4;
     let bubble_scale = (scale / 96.0).clamp(0.8, 2.4);
-    let placed = match pitterpat_core::yard::head_mark(
+    let marked = pitterpat_core::yard::head_mark(
         &canvas.pixels,
         canvas.width,
         canvas.height,
         &pitterpat_core::yard::HeadFrame { head, neck_y: neck.y, ears, tail: &tail, reach, tall, behind },
-    ) {
+    );
+    let (rear, crown, bounds) = match marked {
         Some((tip, bounds)) => {
-            let near = pitterpat_core::yard::emote_beside(tip, behind, bubble_scale);
-            pitterpat_core::yard::emote_clear(near, bounds, behind, bubble_scale)
+            let (rear, crown) = pitterpat_core::yard::bubble_mark(tip, head, behind);
+            (rear, crown, Some(bounds))
         }
-        None => pitterpat_core::yard::emote_beside(head, behind, bubble_scale),
+        None => {
+            let rear = pet.model.blueprint.head_radius.x.max(pet.model.blueprint.head_radius.y) * scale;
+            (rear, head.y - tall * 0.35, None)
+        }
     };
+    let placed = glide.place(
+        pitterpat_core::yard::BubbleMark { head, rear, crown, behind, tall, scale: bubble_scale, bounds },
+        seconds,
+    );
     let placed = pitterpat_core::yard::emote_clamp(placed, bubble_scale, canvas.width, canvas.height);
     let mut layer = pitterpat_core::yard::Layer::new(canvas.width, canvas.height);
     let mark = pet.emote().unwrap_or('z');
@@ -142,7 +157,13 @@ impl Hand {
                     pet.set_off();
                 }
                 self.actors.retain(|a| a.id != id);
-                self.actors.push(Actor { id, pet, canvas: Canvas::default(), away: 0.0 });
+                self.actors.push(Actor {
+                    id,
+                    pet,
+                    canvas: Canvas::default(),
+                    away: 0.0,
+                    bubble: pitterpat_core::yard::BubbleGlide::default(),
+                });
             }
             "leave" => self.actors.retain(|a| a.id != id),
             "mood" => {
@@ -201,7 +222,9 @@ impl Hand {
         let density = most * self.pace.sharp;
         actor.pet.draw(&mut actor.canvas, scale * density, outline, self.pace.fine);
         if number(m, 11) > 0.0 {
-            stamp_bubble(&mut actor.canvas, &actor.pet, scale * density);
+            stamp_bubble(&mut actor.canvas, &actor.pet, scale * density, number(m, 2), &mut actor.bubble);
+        } else {
+            actor.bubble.rest();
         }
         let picture = self.easel.picture(&actor.canvas)?;
         let size = vec2(actor.canvas.width as f32, actor.canvas.height as f32) / density;

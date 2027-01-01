@@ -41,4 +41,5 @@ pub trait Stage {
         Ok(())
     }
     fn hide_yard(&mut self) {}
+    fn catch_yard(&mut self, _catch: bool) {}
 }

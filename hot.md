@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2026-12-31 (log.md to 2026-12-31). A large pet stays visible when its canvas crosses onto the monitor at negative x. Landlord and Eats The Taskbar walk at 30 frames a second.
+As of 2027-01-01 (log.md to 2027-01-01). The toy box can hold nine toys. The rubber ball is owned from the start, and chests can unlock the rest. Toys fall to the floor and sleep once they settle. The body shadow no longer cuts discs at the front paws, and the mood bubble glides beside the head.
 
 ## In progress
 

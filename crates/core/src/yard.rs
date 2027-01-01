@@ -740,6 +740,103 @@ pub fn emote_clamp(at: Vec2, scale: f32, width: usize, height: usize) -> Vec2 {
     )
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct BubbleMark {
+    pub head: Vec2,
+    pub rear: f32,
+    pub crown: f32,
+    pub behind: f32,
+    pub tall: f32,
+    pub scale: f32,
+    pub bounds: Option<[f32; 4]>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BubbleGlide {
+    offset: Vec2,
+    vel: Vec2,
+    side: f32,
+    side_vel: f32,
+    rear: f32,
+    rear_vel: f32,
+    crown: f32,
+    crown_vel: f32,
+    ready: bool,
+}
+
+impl BubbleGlide {
+    pub fn rest(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn place(&mut self, mark: BubbleMark, seconds: f32) -> Vec2 {
+        let BubbleMark { head, rear, crown, behind, tall, scale, bounds } = mark;
+        let behind = if behind >= 0.0 { 1.0 } else { -1.0 };
+        let rear = rear.max(emote_radius(scale));
+        let snap = (rear + emote_radius(scale) * 4.0).max(24.0);
+        if !self.ready || (Vec2::new(self.rear, self.crown) - Vec2::new(rear, crown)).length() > snap * 2.0 {
+            self.offset = bubble_goal(head, rear, crown, behind, tall, scale) - head;
+            self.vel = Vec2::ZERO;
+            self.side = behind;
+            self.side_vel = 0.0;
+            self.rear = rear;
+            self.rear_vel = 0.0;
+            self.crown = crown;
+            self.crown_vel = 0.0;
+            self.ready = true;
+        } else {
+            let dt = seconds.clamp(0.0, 0.05);
+            (self.side, self.side_vel) = chase(self.side, self.side_vel, behind, dt, 10.0);
+            (self.rear, self.rear_vel) = chase(self.rear, self.rear_vel, rear, dt, 8.0);
+            (self.crown, self.crown_vel) = chase(self.crown, self.crown_vel, crown, dt, 8.0);
+            let goal = bubble_goal(head, self.rear, self.crown, self.side, tall, scale) - head;
+            (self.offset.x, self.vel.x) = chase(self.offset.x, self.vel.x, goal.x, dt, 14.0);
+            (self.offset.y, self.vel.y) = chase(self.offset.y, self.vel.y, goal.y, dt, 14.0);
+        }
+        let mut at = head + self.offset;
+        if let Some(bounds) = bounds
+            && emote_hits(at, bounds, scale)
+        {
+            at = bubble_free(at, head, bounds, scale);
+            self.offset = at - head;
+            self.vel = Vec2::ZERO;
+        }
+        at
+    }
+}
+
+pub fn bubble_goal(head: Vec2, rear: f32, crown: f32, side: f32, tall: f32, scale: f32) -> Vec2 {
+    let radius = emote_radius(scale);
+    let reach = rear.max(radius) + radius * 2.0;
+    let turn = side.clamp(-1.0, 1.0);
+    let arc = (1.0 - turn.abs()) * (tall.max(radius) + radius * 2.5);
+    Vec2::new(head.x + turn * reach, crown.min(head.y) - radius - arc)
+}
+
+pub fn bubble_mark(tip: Vec2, head: Vec2, behind: f32) -> (f32, f32) {
+    (((tip.x - head.x) * behind).max(0.0), tip.y)
+}
+
+fn bubble_free(mut at: Vec2, head: Vec2, bounds: [f32; 4], scale: f32) -> Vec2 {
+    for _ in 0..96 {
+        if !emote_hits(at, bounds, scale) {
+            break;
+        }
+        let away = at - head;
+        let step = if away.length_squared() < 1.0 { Vec2::new(0.0, -1.0) } else { away.normalize() };
+        at += step;
+    }
+    at
+}
+
+fn chase(pos: f32, vel: f32, target: f32, dt: f32, omega: f32) -> (f32, f32) {
+    let x = pos - target;
+    let exp = (-omega * dt).exp();
+    let next = target + (x + (vel + x * omega) * dt) * exp;
+    let next_vel = (vel - (vel + x * omega) * omega * dt) * exp;
+    (next, next_vel)
+}
+
 pub fn emote(layer: &mut Layer, at: Vec2, scale: f32, mark: char) {
     let hex = match mark {
         '♥' | '♡' => 0xFF8EAA,
@@ -770,6 +867,48 @@ mod tests {
         let held = emote_clamp(Vec2::new(placed.x, -4.0), 1.0, 120, 80);
         assert!(held.y >= emote_radius(1.0), "{held}");
         assert!(held.y <= 80.0 - emote_radius(1.0), "{held}");
+    }
+
+    #[test]
+    fn a_mood_bubble_glides_and_crosses_over_when_the_pet_turns() {
+        let head = Vec2::new(80.0, 60.0);
+        let mut glide = BubbleGlide::default();
+        let mark = |behind, rear, crown| BubbleMark {
+            head,
+            rear,
+            crown,
+            behind,
+            tall: 24.0,
+            scale: 1.0,
+            bounds: None,
+        };
+        let left = glide.place(mark(-1.0, 18.0, 42.0), 1.0 / 60.0);
+        let mut last = left;
+        let mut peak = left.y;
+        for _ in 0..24 {
+            let at = glide.place(mark(1.0, 18.0, 42.0), 1.0 / 60.0);
+            assert!((at.x - last.x).abs() < 8.0, "{last} -> {at}");
+            peak = peak.min(at.y);
+            last = at;
+        }
+        assert!(last.x > head.x, "{last}");
+        assert!(peak < left.y - 8.0, "peak {peak} start {}", left.y);
+        let mut slow = BubbleGlide::default();
+        let mut fast = BubbleGlide::default();
+        slow.place(mark(-1.0, 18.0, 42.0), 1.0 / 30.0);
+        fast.place(mark(-1.0, 18.0, 42.0), 1.0 / 60.0);
+        let mut slow_at = head;
+        let mut fast_at = head;
+        for _ in 0..12 {
+            slow_at = slow.place(mark(-1.0, 22.0, 40.0), 1.0 / 30.0);
+        }
+        for _ in 0..24 {
+            fast_at = fast.place(mark(-1.0, 22.0, 40.0), 1.0 / 60.0);
+        }
+        assert!(slow_at.distance(fast_at) < 1.5, "{slow_at} {fast_at}");
+        let bounds = [62.0, 36.0, 98.0, 78.0];
+        let clear = glide.place(BubbleMark { bounds: Some(bounds), ..mark(1.0, 18.0, 42.0) }, 1.0 / 60.0);
+        assert!(!emote_hits(clear, bounds, 1.0), "{clear}");
     }
 
     #[test]

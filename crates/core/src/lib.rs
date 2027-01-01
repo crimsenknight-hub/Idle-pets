@@ -30,6 +30,7 @@ pub mod sim;
 mod swat;
 pub mod swim;
 pub mod toybox;
+pub mod toys;
 pub mod voice;
 pub mod wardrobe;
 pub mod wear;

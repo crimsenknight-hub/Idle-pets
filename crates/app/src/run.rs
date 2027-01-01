@@ -88,6 +88,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
     let mut yard_hold: Option<(f64, f64, usize, usize)> = None;
     let mut yard_still = Layer::new(8, 8);
     let mut yard_still_key = String::new();
+    let mut bubble_glide = yard::BubbleGlide::default();
     let mut bed_lip = Layer::new(8, 8);
 
     loop {
@@ -413,6 +414,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             reach,
         });
         fetch.tick(&mut kept, &mut pet, at, pointer, held, elapsed, reach, Some(&desk));
+        stage.catch_yard(fetch.catches_pointer(&kept, pointer));
         let felt = Input {
             pointer: toward,
             clicked: clicked && !loot_click,
@@ -584,6 +586,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             yard_key.clear();
             yard_hold = None;
             yard_still_key.clear();
+            bubble_glide.rest();
             play.saved();
         } else {
             show_yard(
@@ -600,12 +603,14 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 &fetch,
                 dpi,
                 pet_px,
+                elapsed,
                 screen,
                 &mut yard,
                 &mut yard_key,
                 &mut yard_hold,
                 &mut yard_still,
                 &mut yard_still_key,
+                &mut bubble_glide,
             )?;
             play.saved();
         }
@@ -686,12 +691,14 @@ fn show_yard(
     fetch: &Fetch,
     dpi: f32,
     pet_px: f32,
+    seconds: f32,
     screen: crate::desk::Screen,
     layer: &mut Layer,
     yard_key: &mut String,
     yard_hold: &mut Option<(f64, f64, usize, usize)>,
     still: &mut Layer,
     still_key: &mut String,
+    bubble_glide: &mut yard::BubbleGlide,
 ) -> Result<(), Failure> {
     let mut spots = Vec::new();
     spots.push(pet_at);
@@ -707,7 +714,10 @@ fn show_yard(
     let bubble = (settings.mood_bubbles)
         .then(|| pet.emote())
         .flatten()
-        .map(|_| emote_spot(pet, canvas, draw_at, density, dpi, pet_px));
+        .map(|_| emote_spot(pet, canvas, draw_at, density, dpi, pet_px, seconds, bubble_glide));
+    if bubble.is_none() {
+        bubble_glide.rest();
+    }
     if let Some(bubble) = bubble {
         spots.push(bubble);
     }
@@ -859,6 +869,7 @@ fn still_mark(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn emote_spot(
     pet: &Pet,
     canvas: &Canvas,
@@ -866,6 +877,8 @@ fn emote_spot(
     density: f64,
     dpi: f32,
     pet_px: f32,
+    seconds: f32,
+    glide: &mut yard::BubbleGlide,
 ) -> (f64, f64) {
     let pose = pet.pose();
     let blueprint = &pet.model.blueprint;
@@ -886,18 +899,21 @@ fn emote_spot(
     let reach = blueprint.head_radius.x.max(blueprint.head_radius.y) * unit * 1.7;
     let tall = blueprint.head_radius.z * unit * 3.4;
     let bubble = dpi * density as f32;
-    let placed = match yard::head_mark(
+    let marked = yard::head_mark(
         &canvas.pixels,
         canvas.width,
         canvas.height,
         &yard::HeadFrame { head, neck_y: neck.y, ears, tail: &tail, reach, tall, behind },
-    ) {
+    );
+    let (rear, crown, bounds) = match marked {
         Some((tip, bounds)) => {
-            let near = yard::emote_beside(tip, behind, bubble);
-            yard::emote_clear(near, bounds, behind, bubble)
+            let (rear, crown) = yard::bubble_mark(tip, head, behind);
+            (rear, crown, Some(bounds))
         }
-        None => yard::emote_beside(head, behind, bubble),
+        None => (blueprint.head_radius.x.max(blueprint.head_radius.y) * unit, head.y - tall * 0.35, None),
     };
+    let placed =
+        glide.place(yard::BubbleMark { head, rear, crown, behind, tall, scale: bubble, bounds }, seconds);
     let origin_x = draw_at.0 - f64::from(canvas.anchor.x) / density;
     let origin_y = draw_at.1 - f64::from(canvas.anchor.y) / density;
     (origin_x + f64::from(placed.x) / density, origin_y + f64::from(placed.y) / density)
@@ -1199,11 +1215,19 @@ mod tests {
                             },
                         )
                         .expect("head");
-                        let bubble = pitterpat_core::yard::emote_clear(
-                            pitterpat_core::yard::emote_beside(tip, behind, 1.0),
-                            bounds,
-                            behind,
-                            1.0,
+                        let (rear, crown) = pitterpat_core::yard::bubble_mark(tip, head, behind);
+                        let mut glide = pitterpat_core::yard::BubbleGlide::default();
+                        let bubble = glide.place(
+                            pitterpat_core::yard::BubbleMark {
+                                head,
+                                rear,
+                                crown,
+                                behind,
+                                tall,
+                                scale: 1.0,
+                                bounds: Some(bounds),
+                            },
+                            1.0 / 60.0,
                         );
                         let radius = pitterpat_core::yard::emote_radius(1.0);
                         assert!(

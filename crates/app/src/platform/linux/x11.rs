@@ -353,7 +353,28 @@ impl Stage for X11 {
         Ok(())
     }
 
+    fn catch_yard(&mut self, catch: bool) {
+        let rect = x11rb::protocol::xproto::Rectangle {
+            x: 0,
+            y: 0,
+            width: self.yard_size.0,
+            height: self.yard_size.1,
+        };
+        let rects = if catch { vec![rect] } else { Vec::new() };
+        let _ = self.conn.shape_rectangles(
+            shape::SO::SET,
+            shape::SK::INPUT,
+            ClipOrdering::UNSORTED,
+            self.yard,
+            0,
+            0,
+            &rects,
+        );
+        let _ = self.conn.flush();
+    }
+
     fn hide_yard(&mut self) {
+        self.catch_yard(false);
         if self.yard_shown {
             let _ = self.conn.unmap_window(self.yard);
             let _ = self.conn.flush();

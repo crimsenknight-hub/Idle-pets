@@ -1129,7 +1129,18 @@ impl Stage for Windows {
         Ok(())
     }
 
+    fn catch_yard(&mut self, catch: bool) {
+        unsafe {
+            let style = GetWindowLongPtrW(self.yard, GWL_EXSTYLE) as u32;
+            let next = if catch { style & !WS_EX_TRANSPARENT } else { style | WS_EX_TRANSPARENT };
+            if next != style {
+                SetWindowLongPtrW(self.yard, GWL_EXSTYLE, next as isize);
+            }
+        }
+    }
+
     fn hide_yard(&mut self) {
+        self.catch_yard(false);
         if self.yard_shown {
             unsafe { ShowWindow(self.yard, SW_HIDE) };
             self.yard_shown = false;

@@ -53,6 +53,7 @@ impl Status {
         out += &format!("coins = {}\n", self.settings.hoard.coins);
         out += &format!("bowl = {}\n", self.settings.hoard.bowl);
         out += &format!("owned = {}\n", self.settings.hoard.render_owned(pet));
+        out += &format!("toys = {}\n", self.settings.hoard.toy_mask(pet));
         out += &format!(
             "starter = {}\n",
             self.settings.hoard.starter(pet).map(|item| item.code()).unwrap_or_default()

@@ -123,6 +123,7 @@ pub fn open(page: &Shared) {
     offer_switches(page);
     offer_wardrobe(page);
     offer_hoard(page);
+    offer_toys(page);
     offer_pets(page);
     offer_looks(page);
     arrange_pages();
@@ -536,6 +537,36 @@ fn offer_wardrobe(page: &Shared) {
             });
             let _ = row.append_child(&button);
         }
+    }
+}
+
+fn offer_toys(page: &Shared) {
+    let row: Element = find("toy-cards");
+    for kind in 1..=pitterpat_core::toys::COUNT as u8 {
+        let card: HtmlElement = make("button");
+        let _ = card.set_attribute("type", "button");
+        let _ = card.set_attribute("data-toy", &kind.to_string());
+        let _ = card.set_attribute("data-rarity", pitterpat_core::toys::rarity(kind).id());
+        card.set_text_content(Some(pitterpat_core::toys::NAMES[(kind - 1) as usize]));
+        let page = page.clone();
+        on(&card, "click", move |_: web_sys::Event| {
+            let owned = with(&page, |p| {
+                !p.app.is_on("gacha")
+                    || p.app.get("toys").parse::<u16>().unwrap_or(1) & (1 << (kind - 1)) != 0
+                    || kind == 1
+            })
+            .unwrap_or(kind == 1);
+            if !owned {
+                return;
+            }
+            let mut mask = with(&page, |p| p.app.get("toys_out").parse::<u16>().unwrap_or(1)).unwrap_or(1);
+            mask ^= 1 << (kind - 1);
+            if mask == 0 {
+                mask = 1;
+            }
+            change(&page, "toys_out", mask.to_string());
+        });
+        let _ = row.append_child(&card);
     }
 }
 
@@ -980,6 +1011,20 @@ fn draw(page: &Shared) {
             } else {
                 b.remove_attribute("title").ok();
             }
+        }
+    });
+    each("#toy-cards [data-toy]", |b| {
+        let kind = b.get_attribute("data-toy").and_then(|text| text.parse::<u8>().ok()).unwrap_or(0);
+        let owned = !p.app.is_on("gacha")
+            || kind == 1
+            || p.app.get("toys").parse::<u16>().unwrap_or(1) & (1 << kind.saturating_sub(1)) != 0;
+        let out = p.app.get("toys_out").parse::<u16>().unwrap_or(1) & (1 << kind.saturating_sub(1)) != 0;
+        press(&b, owned && out);
+        let _ = b.toggle_attribute_with_force("disabled", !owned);
+        if owned {
+            b.remove_attribute("title").ok();
+        } else {
+            b.set_attribute("title", "Locked").ok();
         }
     });
     each("#gacha-switch [role=switch]", |b| {
