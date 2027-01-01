@@ -695,11 +695,7 @@ fn shy(mut area: Area, screens: &[Screen]) -> Area {
 }
 
 fn held_capacity(capacity: (i32, i32), need: (i32, i32)) -> (i32, i32) {
-    if need.0 <= capacity.0 && need.1 <= capacity.1 && need.0 * 2 >= capacity.0 && need.1 * 2 >= capacity.1 {
-        capacity
-    } else {
-        need
-    }
+    (capacity.0.max(need.0), capacity.1.max(need.1))
 }
 
 fn manners(filmed: bool) -> u32 {
@@ -1427,7 +1423,8 @@ mod tests {
         assert!(page.left < 0 && page.right > 0, "{page:?}");
         assert!(8.0 >= f64::from(page.left) && 8.0 < f64::from(page.right));
         assert_eq!(held_capacity((1920, 1080), (1800, 1000)), (1920, 1080));
-        assert_eq!(held_capacity((1920, 1080), (800, 400)), (800, 400));
+        assert_eq!(held_capacity((1920, 1080), (800, 400)), (1920, 1080));
+        assert_eq!(held_capacity((800, 400), (1920, 1080)), (1920, 1080));
     }
 
     #[test]

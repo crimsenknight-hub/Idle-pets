@@ -59,14 +59,11 @@ impl Layer {
 
     pub fn fit(&mut self, width: usize, height: usize) {
         let need = width.saturating_mul(height);
+        if self.pixels.capacity() < need {
+            self.pixels.reserve(need - self.pixels.len());
+        }
         if self.pixels.len() != need {
-            if self.pixels.capacity() < need {
-                self.pixels.reserve(need - self.pixels.len());
-            }
             self.pixels.resize(need, 0);
-            if self.pixels.capacity() > need.saturating_mul(2).max(64) {
-                self.pixels.shrink_to(need);
-            }
         }
         self.width = width;
         self.height = height;
@@ -862,6 +859,18 @@ pub fn emote(layer: &mut Layer, at: Vec2, scale: f32, mark: char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_yard_layer_keeps_its_capacity_when_the_pane_shrinks() {
+        let mut layer = Layer::new(8, 8);
+        layer.fit(512, 512);
+        let held = layer.pixels.capacity();
+        layer.fit(256, 256);
+        assert_eq!(layer.pixels.len(), 256 * 256);
+        assert!(layer.pixels.capacity() >= held);
+        layer.fit(512, 512);
+        assert_eq!(layer.pixels.capacity(), held);
+    }
 
     #[test]
     fn an_emote_sits_above_the_crown_and_stays_inside_the_yard() {

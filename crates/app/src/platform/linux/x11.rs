@@ -426,12 +426,19 @@ impl X11 {
                 return Ok(());
             }
         }
-        let mut change = ConfigureWindowAux::new().x(view.left).y(view.top);
-        if self.yards[index].size != (w, h) {
-            change = change.width(u32::from(w)).height(u32::from(h));
-            self.yards[index].size = (w, h);
+        let moved = self.yards[index].at != (view.left, view.top) || !self.yards[index].shown;
+        let resized = self.yards[index].size != (w, h);
+        if moved || resized {
+            let mut change = ConfigureWindowAux::new();
+            if moved {
+                change = change.x(view.left).y(view.top);
+            }
+            if resized {
+                change = change.width(u32::from(w)).height(u32::from(h));
+                self.yards[index].size = (w, h);
+            }
+            self.conn.configure_window(self.yards[index].window, &change)?;
         }
-        self.conn.configure_window(self.yards[index].window, &change)?;
         if !self.yards[index].shown {
             self.conn.map_window(self.yards[index].window)?;
             self.yards[index].shown = true;
@@ -508,5 +515,7 @@ mod tests {
         assert!(order.contains("sibling(under_of)") && order.contains("StackMode::BELOW"), "{order}");
         let show = src.split("fn show_yards").nth(1).unwrap().split("fn catch_yard").next().unwrap();
         assert!(show.contains("order_pet_over_yard"), "{show}");
+        let pane = src.split("fn show_yard_pane").nth(1).unwrap().split("#[cfg(test)]").next().unwrap();
+        assert!(pane.contains("if moved || resized"), "{pane}");
     }
 }
