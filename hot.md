@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2027-01-01 (log.md to 2027-01-01). v1.2.20 is ready to ship. Playtime runs only in Stay home and Focus. In Follow the cursor, an idle pet sits, grooms, or naps, and a thrown toy still gets one reaction within 10 seconds.
+As of 2027-01-01 (log.md to 2027-01-01). v1.2.21 is ready to ship. Focus is a calm stay-put mode: the pet stays on its bed, rests and naps, and does one loaf, groom, stretch, or yawn every 30-60 seconds. Toys and Playtime stay off in Focus. Playtime still runs in Stay home. In Follow the cursor, an idle pet sits, grooms, or naps, and a thrown toy still gets one reaction within 10 seconds.
 
 ## In progress
 
