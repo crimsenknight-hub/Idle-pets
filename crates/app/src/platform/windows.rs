@@ -1378,12 +1378,14 @@ mod tests {
         let small = Area::at(40, 50, 240, 220);
         assert_eq!(page_for(small, &screen, false, &[screen]), small);
         let filmed = page_for(pet, &screen, true, &[screen]);
-        assert_ne!(filmed, page);
         assert_eq!(filmed.size(), (1280, 719));
         let tiny = Area::at(40, 50, 240, 226);
         let page = page_for(tiny, &screen, false, &[screen]);
         assert_eq!(page, tiny);
         assert_ne!(page.size(), (1920, 1079));
+        let filmed_small = page_for(tiny, &screen, true, &[screen]);
+        assert_ne!(filmed_small, tiny);
+        assert_eq!(filmed_small.size(), (1280, 719));
     }
 
     fn desk() -> [Screen; 3] {
