@@ -39,6 +39,8 @@ pub struct Fetch {
     session_span: f32,
     nap_left: f32,
     nap_span: f32,
+    home_nap: bool,
+    home_walk: bool,
     click_gap: f32,
     armed_click: bool,
     doubled: bool,
@@ -98,6 +100,8 @@ impl Fetch {
             session_span: 0.0,
             nap_left: 0.0,
             nap_span: 0.0,
+            home_nap: false,
+            home_walk: false,
             click_gap: 2.0,
             armed_click: false,
             doubled: false,
@@ -155,6 +159,10 @@ impl Fetch {
     pub fn toy_centre(&self, index: usize) -> (f32, f32) {
         let at = self.toys[index].centre();
         (at.x, at.y)
+    }
+
+    pub fn toy_in_hand(&self) -> bool {
+        self.holding.is_some() || self.held
     }
 
     pub fn blocks_click(&self, settings: &Settings, pointer: Option<(f64, f64)>) -> bool {
@@ -252,6 +260,8 @@ impl Fetch {
             self.session = false;
             self.pause = 0.0;
             self.nap_left = 0.0;
+            self.home_nap = false;
+            self.home_walk = false;
             if !self.stored {
                 self.store(settings);
             }
@@ -967,7 +977,8 @@ impl Fetch {
         let watching = settings.roam == crate::settings::MoveMode::Stay && pet.watching_home();
         let doubled = self.doubled;
         self.doubled = false;
-        if watching {
+        let throwing = self.play_left > 0.0 || self.toy_in_hand();
+        if watching && !throwing {
             pet.hold_for_play(false);
             pet.go_for(None);
             pet.leave_bed();
@@ -987,11 +998,24 @@ impl Fetch {
             pet.hold_for_play(false);
             self.nap_left = (self.nap_left - elapsed.max(0.0)).max(0.0);
             if self.nap_left > 0.0 {
-                if !pet.walking_to_bed() && !pet.settled_on_bed() && pet.mood() != Some(Mood::Nap) {
+                if pet.walking_to_bed() {
+                    self.home_walk = true;
+                } else if self.home_walk {
+                    self.home_nap = true;
+                }
+                if self.play_left > 0.0 {
+                    pet.leave_bed();
+                } else if !(self.home_nap && pet.wants_bowl())
+                    && !pet.walking_to_bed()
+                    && !pet.settled_on_bed()
+                    && pet.mood() != Some(Mood::Nap)
+                {
                     pet.nap_at_home();
                 }
                 return;
             }
+            self.home_nap = false;
+            self.home_walk = false;
             if pet.mood() == Some(Mood::Nap) {
                 pet.start(Mood::Wake);
             }
@@ -1166,6 +1190,8 @@ impl Fetch {
     fn begin_nap(&mut self, pet: &mut Pet) {
         self.nap_span = self.span(180.0, 420.0);
         self.nap_left = self.nap_span;
+        self.home_nap = false;
+        self.home_walk = false;
         pet.nap_at_home();
     }
 
@@ -3465,5 +3491,256 @@ mod tests {
         }
         assert!(fetch.in_session(), "Playtime did not start after the nap");
         assert!((30.0..=300.0).contains(&fetch.session_span()));
+    }
+
+    fn stay_desk() -> Desk {
+        Desk::new(vec![crate::desk::Screen {
+            x: 0.0,
+            y: 0.0,
+            w: 1920.0,
+            h: 1080.0,
+            scale: 1.0,
+            density: 1.0,
+        }])
+    }
+
+    fn stay_step(
+        desk: &Desk,
+        fetch: &mut Fetch,
+        settings: &mut Settings,
+        pet: &mut Pet,
+        at: (f64, f64),
+        pointer: (f64, f64),
+        buttons: (bool, bool),
+    ) -> (f64, f64) {
+        let (clicked, held) = buttons;
+        let reach = 128.0;
+        host_mode(pet, settings, at, reach);
+        let on_toy = fetch.blocks_click(settings, Some(pointer));
+        fetch.hear_click(clicked && !on_toy, 1.0 / 60.0);
+        fetch.tick(settings, pet, at, Some(pointer), held, 1.0 / 60.0, reach, Some(desk));
+        let toy_click = on_toy || fetch.toy_in_hand() || fetch.blocks_click(settings, Some(pointer));
+        if clicked && !toy_click {
+            pet.note_click(false);
+        }
+        walk_pet(desk, pet, at, pointer, reach, clicked && !toy_click)
+    }
+
+    #[test]
+    fn stay_home_toy_press_does_not_start_the_watch() {
+        let desk = stay_desk();
+        let home = (960.0, 780.0);
+        let mut settings = Settings {
+            home: Some(home),
+            show_home: true,
+            show_bowls: true,
+            food: Some((900.0, 820.0)),
+            water: Some((1020.0, 820.0)),
+            gacha: false,
+            toys_out: 1,
+            roam: crate::settings::MoveMode::Stay,
+            playtime: false,
+            ..Settings::default()
+        };
+        let mut fetch = Fetch::new();
+        let mut pet = pet();
+        let mut at = home;
+        for _ in 0..10 {
+            at = stay_step(&desk, &mut fetch, &mut settings, &mut pet, at, home, (false, false));
+        }
+        let ball = fetch.toy_centre(0);
+        let grab = (f64::from(ball.0), f64::from(ball.1));
+        let _ = stay_step(&desk, &mut fetch, &mut settings, &mut pet, at, grab, (true, true));
+        assert!(fetch.toy_in_hand(), "press on the ball did not grab it");
+        assert!(!pet.watching_home(), "press on the ball started the Stay home watch");
+    }
+
+    #[test]
+    fn stay_home_throw_wins_over_the_watch() {
+        let desk = stay_desk();
+        let home = (960.0, 780.0);
+        let mut settings = Settings {
+            home: Some(home),
+            show_home: true,
+            gacha: false,
+            toys_out: 1,
+            roam: crate::settings::MoveMode::Stay,
+            playtime: false,
+            ..Settings::default()
+        };
+        let mut fetch = Fetch::new();
+        let mut pet = pet();
+        let mut at = home;
+        for _ in 0..10 {
+            at = stay_step(&desk, &mut fetch, &mut settings, &mut pet, at, home, (false, false));
+        }
+        pet.note_click(false);
+        let ball = fetch.toy_centre(0);
+        let grab = (f64::from(ball.0), f64::from(ball.1));
+        at = stay_step(&desk, &mut fetch, &mut settings, &mut pet, at, grab, (true, true));
+        at = stay_step(
+            &desk,
+            &mut fetch,
+            &mut settings,
+            &mut pet,
+            at,
+            (grab.0 + 90.0, grab.1 - 140.0),
+            (false, true),
+        );
+        at = stay_step(&desk, &mut fetch, &mut settings, &mut pet, at, (1500.0, 220.0), (false, false));
+        assert!(fetch.play_left > 0.0, "throw did not start");
+        let start = at;
+        let toy = fetch.toy_centre(0);
+        let cursor = (360.0, 280.0);
+        for _ in 0..120 {
+            at = stay_step(&desk, &mut fetch, &mut settings, &mut pet, at, cursor, (false, false));
+        }
+        let toy_gain = (f64::from(toy.0) - start.0).hypot(f64::from(toy.1) - start.1)
+            - (f64::from(fetch.toy_centre(0).0) - at.0).hypot(f64::from(fetch.toy_centre(0).1) - at.1);
+        let cursor_gain =
+            (cursor.0 - start.0).hypot(cursor.1 - start.1) - (cursor.0 - at.0).hypot(cursor.1 - at.1);
+        assert!(toy_gain > 40.0, "pet did not chase the thrown ball, gain {toy_gain:.0}");
+        assert!(toy_gain > cursor_gain, "watch beat the throw");
+    }
+
+    #[test]
+    fn stay_home_throw_during_the_nap_wakes_the_chase() {
+        let desk = stay_desk();
+        let home = (1507.0, 463.0);
+        let mut settings = Settings {
+            home: Some(home),
+            show_home: true,
+            show_bowls: true,
+            food: Some((1682.0, 463.0)),
+            water: Some((1682.0, 573.0)),
+            gacha: false,
+            toys_out: 1,
+            roam: crate::settings::MoveMode::Stay,
+            playtime: true,
+            look: Look { size: 128, ..Look::default() },
+            ..Settings::default()
+        };
+        let mut fetch = Fetch::new();
+        let mut pet = pet();
+        let mut at = home;
+        for _ in 0..10 {
+            at = stay_step(&desk, &mut fetch, &mut settings, &mut pet, at, home, (false, false));
+        }
+        fetch.begin_nap(&mut pet);
+        let ball = fetch.toy_centre(0);
+        let grab = (f64::from(ball.0), f64::from(ball.1));
+        at = stay_step(&desk, &mut fetch, &mut settings, &mut pet, at, grab, (true, true));
+        at = stay_step(
+            &desk,
+            &mut fetch,
+            &mut settings,
+            &mut pet,
+            at,
+            (grab.0 - 180.0, grab.1 + 80.0),
+            (false, true),
+        );
+        at = stay_step(&desk, &mut fetch, &mut settings, &mut pet, at, (640.0, 860.0), (false, false));
+        assert!(fetch.play_left > 0.0, "nap throw did not start");
+        let start = at;
+        let toy = fetch.toy_centre(0);
+        for _ in 0..150 {
+            at = stay_step(&desk, &mut fetch, &mut settings, &mut pet, at, (400.0, 300.0), (false, false));
+        }
+        let toy_gain = (f64::from(toy.0) - start.0).hypot(f64::from(toy.1) - start.1)
+            - (f64::from(fetch.toy_centre(0).0) - at.0).hypot(f64::from(fetch.toy_centre(0).1) - at.1);
+        assert!(toy_gain > 40.0, "nap kept the pet from the thrown ball, gain {toy_gain:.0}");
+    }
+
+    #[test]
+    fn stay_home_hungry_pet_walks_home_past_a_bowl_beside_the_bed() {
+        let desk = stay_desk();
+        let home = (1507.0, 463.0);
+        let mut settings = Settings {
+            home: Some(home),
+            show_home: true,
+            home_style: 2,
+            show_bowls: true,
+            food: Some((1682.0, 463.0)),
+            water: Some((1682.0, 573.0)),
+            gacha: false,
+            toys_out: 1,
+            roam: crate::settings::MoveMode::Stay,
+            playtime: true,
+            look: Look { size: 128, ..Look::default() },
+            ..Settings::default()
+        };
+        let mut fetch = Fetch::new();
+        let mut pet = pet();
+        pet.needs.hunger = 0.30;
+        pet.needs.thirst = 0.84;
+        let mut at = (802.0, 998.0);
+        let cursor = (400.0, 400.0);
+        fetch.begin_nap(&mut pet);
+        let mut arrived = false;
+        let mut slow = 0;
+        for step in 0..1400 {
+            let before = at;
+            at = stay_step(&desk, &mut fetch, &mut settings, &mut pet, at, cursor, (false, false));
+            let speed = (at.0 - before.0).hypot(at.1 - before.1) / 0.05;
+            if step > 20 && !arrived && speed < 40.0 && (home.0 - at.0).hypot(home.1 - at.1) > 120.0 {
+                slow += 1;
+            }
+            if pet.settled_on_bed() || (home.0 - at.0).hypot(home.1 - at.1) < 80.0 {
+                arrived = true;
+                break;
+            }
+        }
+        assert!(arrived, "hungry pet did not finish the walk home past the bowl, ended at {at:?}");
+        assert!(pet.needs.hunger < 0.45, "hungry pet ate before reaching the bed");
+        assert!(slow < 40, "hungry pet crawled on the walk home, {slow} slow frames");
+        let mut ate = pet.needs.hunger > 0.5;
+        for _ in 0..900 {
+            at = stay_step(&desk, &mut fetch, &mut settings, &mut pet, at, cursor, (false, false));
+            ate |= pet.needs.hunger > 0.5;
+            if ate {
+                break;
+            }
+        }
+        assert!(
+            ate,
+            "after reaching the bed the hungry pet did not eat, hunger {:.2} at {at:?} mood {:?} settled {} walking {} wants {} home_nap {}",
+            pet.needs.hunger,
+            pet.mood(),
+            pet.settled_on_bed(),
+            pet.walking_to_bed(),
+            pet.wants_bowl(),
+            fetch.home_nap
+        );
+    }
+
+    #[test]
+    fn stay_home_click_away_from_a_toy_starts_the_watch() {
+        let desk = stay_desk();
+        let home = (960.0, 780.0);
+        let mut settings = Settings {
+            home: Some(home),
+            show_home: true,
+            gacha: false,
+            toys_out: 1,
+            roam: crate::settings::MoveMode::Stay,
+            playtime: false,
+            ..Settings::default()
+        };
+        let mut fetch = Fetch::new();
+        let mut pet = pet();
+        let mut at = (720.0, 640.0);
+        let cursor = (400.0, 320.0);
+        for _ in 0..8 {
+            at = stay_step(&desk, &mut fetch, &mut settings, &mut pet, at, cursor, (false, false));
+        }
+        at = stay_step(&desk, &mut fetch, &mut settings, &mut pet, at, cursor, (true, false));
+        assert!(pet.watching_home(), "click away from the toy did not start the watch");
+        let start = at;
+        for _ in 0..100 {
+            at = stay_step(&desk, &mut fetch, &mut settings, &mut pet, at, cursor, (false, false));
+        }
+        let before = (cursor.0 - start.0).hypot(cursor.1 - start.1);
+        let after = (cursor.0 - at.0).hypot(cursor.1 - at.1);
+        assert!(after + 20.0 < before, "watch did not bring the pet toward the cursor");
     }
 }

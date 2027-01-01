@@ -419,9 +419,6 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         let on_pet = toward.is_some_and(|p| p.length() < 0.8);
         fetch.hear_click(clicked, elapsed);
         let doubled = fetch.doubled_click();
-        if clicked && !loot_click && (doubled || !fetch.play_session()) {
-            pet.note_click(on_pet);
-        }
         play.tick(play::Tick {
             settings: &mut kept,
             pet: &mut pet,
@@ -432,10 +429,14 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             reach,
         });
         fetch.tick(&mut kept, &mut pet, at, pointer, held, elapsed, reach, Some(&desk));
+        let toy_click = loot_click || fetch.toy_in_hand() || fetch.blocks_click(&kept, pointer);
+        if clicked && !toy_click && (doubled || !fetch.play_session()) {
+            pet.note_click(on_pet);
+        }
         stage.catch_yard(fetch.catches_pointer(&kept, pointer));
         let felt = Input {
             pointer: toward,
-            clicked: clicked && !loot_click,
+            clicked: clicked && !toy_click,
             held: held && !fetch_click,
             scroll: stage.scrolled(),
         };
