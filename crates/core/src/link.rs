@@ -5,7 +5,7 @@ pub const IDLE_MINUTES: u32 = 30;
 pub const MARK: &str = "app";
 pub const HIDE: &str = "hide";
 pub const NOW: &str = "now";
-pub const CHANGEABLE: [&str; 35] = [
+pub const CHANGEABLE: [&str; 31] = [
     "look",
     "cursor",
     "speed",
@@ -20,7 +20,6 @@ pub const CHANGEABLE: [&str; 35] = [
     "toy_size",
     "bell",
     "prints",
-    "mood_bubbles",
     "print_ink",
     "home_style",
     "roam",
@@ -28,11 +27,8 @@ pub const CHANGEABLE: [&str; 35] = [
     "gacha",
     "starter",
     "tool",
-    "toy_box",
     "show_home",
     "show_bowls",
-    "toy_box_style",
-    "toy_box_colour",
     "toys_out",
     "playtime",
     "see_through",
@@ -273,14 +269,14 @@ mod tests {
         assert!(CHANGEABLE.contains(&"bowl_skin"));
         assert!(CHANGEABLE.contains(&"bowl_colour"));
         assert!(CHANGEABLE.contains(&"prints"));
-        assert!(CHANGEABLE.contains(&"mood_bubbles"));
+        assert!(!CHANGEABLE.contains(&"mood_bubbles"));
         assert!(CHANGEABLE.contains(&"print_ink"));
         assert!(CHANGEABLE.contains(&"gacha"));
         assert!(CHANGEABLE.contains(&"starter"));
         assert!(CHANGEABLE.contains(&"tool"));
         assert!(CHANGEABLE.contains(&"show_home"));
         assert!(CHANGEABLE.contains(&"show_bowls"));
-        assert!(CHANGEABLE.contains(&"toy_box_style"));
-        assert!(CHANGEABLE.contains(&"toy_box_colour"));
+        assert!(!CHANGEABLE.contains(&"toy_box"));
+        assert!(!CHANGEABLE.contains(&"toy_box_style"));
     }
 }

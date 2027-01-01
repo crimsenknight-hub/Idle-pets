@@ -24,6 +24,10 @@ pub fn bed_rebuilds() -> u64 {
     REBUILDS.with(Cell::get)
 }
 
+pub fn cache_bytes() -> usize {
+    CACHE.with(|cache| cache.borrow().items.values().map(|sprite| sprite.pixels.len() * 4).sum())
+}
+
 pub fn scale_key(scale: f32) -> u32 {
     (scale * 64.0).round().max(1.0) as u32
 }

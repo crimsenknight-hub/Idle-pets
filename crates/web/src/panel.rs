@@ -37,10 +37,6 @@ pub struct Panel {
 }
 
 impl Panel {
-    pub fn mood_bubbles(&self) -> bool {
-        self.app.is_on("mood_bubbles")
-    }
-
     pub fn arrive(hash: &str) -> Option<Panel> {
         if is_inside_another_page() {
             return None;
@@ -188,12 +184,10 @@ fn arrange_pages() {
     {
         move_into(id, "general-appearance");
     }
-    for id in ["pet-switches", "home-row", "bowl-look", "toy-box-row"] {
+    for id in ["pet-switches", "home-row", "bowl-look"] {
         move_into(id, "general-home");
     }
-    for (id, label) in
-        [("home-row", "Bed / home style"), ("bowl-look", "Bowls"), ("toy-box-row", "Toy chest")]
-    {
+    for (id, label) in [("home-row", "Bed / home style"), ("bowl-look", "Bowls")] {
         fold(id, label);
     }
     move_into("care-block", "general-care");
@@ -325,8 +319,6 @@ fn offer_pets(page: &Shared) {
     for (key, label) in [
         ("bell", "Bell sound"),
         ("prints", "Paw prints"),
-        ("mood_bubbles", "Mood bubbles"),
-        ("toy_box", "Show toy chest"),
         ("show_home", "Show bed / home"),
         ("show_bowls", "Bowls"),
     ] {
@@ -342,29 +334,6 @@ fn offer_pets(page: &Shared) {
         });
         let _ = row.append_child(&button);
     }
-    let boxes: Element = find("toy-box-styles");
-    for (i, name) in pitterpat_core::toybox::NAMES.iter().enumerate() {
-        let button: HtmlElement = make("button");
-        let _ = button.set_attribute("type", "button");
-        let _ = button.set_attribute("data-box", &i.to_string());
-        button.set_text_content(Some(name));
-        let page = page.clone();
-        on(&button, "click", move |_: web_sys::Event| change(&page, "toy_box_style", i.to_string()));
-        let _ = boxes.append_child(&button);
-    }
-    let colour: web_sys::HtmlInputElement = find("toy-box-colour");
-    let page_colour = page.clone();
-    on(&colour, "input", move |_: web_sys::Event| {
-        let value =
-            find::<web_sys::HtmlInputElement>("toy-box-colour").value().trim_start_matches('#').to_string();
-        change(&page_colour, "toy_box_colour", value);
-    });
-    let reset: HtmlElement = find("toy-box-reset");
-    let page_reset = page.clone();
-    on(&reset, "click", move |_: web_sys::Event| {
-        change(&page_reset, "toy_box_colour", "default".into());
-        refresh(&page_reset);
-    });
     let print_ink: web_sys::HtmlInputElement = find("print-ink");
     let page_print = page.clone();
     on(&print_ink, "input", move |_: web_sys::Event| {
@@ -487,7 +456,6 @@ fn offer_pets(page: &Shared) {
         ("places", "Place bed", "1", "show_home"),
         ("places", "Place food bowl", "2", "show_bowls"),
         ("places", "Place water bowl", "3", "show_bowls"),
-        ("places", "Place toy box", "4", "toy_box"),
     ] {
         let button: HtmlElement = make("button");
         let _ = button.set_attribute("type", "button");
@@ -715,11 +683,7 @@ fn preview(panel: &mut Panel) {
         "show_bowls",
         "bowl_skin",
         "bowl_colour",
-        "toy_box",
-        "toy_box_style",
-        "toy_box_colour",
         "prints",
-        "mood_bubbles",
         "print_ink",
     ];
     let signature =
@@ -781,9 +745,6 @@ fn preview(panel: &mut Panel) {
     if pet_switch(app, "show_bowls") {
         slots.extend([36.0, 36.0]);
     }
-    if pet_switch(app, "toy_box") {
-        slots.push(52.0);
-    }
     let gap = ((300.0 - slots.iter().sum::<f32>()) / (slots.len() as f32 + 1.0)).max(6.0);
     let mut x = gap;
     let mut next = slots.into_iter();
@@ -806,16 +767,6 @@ fn preview(panel: &mut Panel) {
             );
             x += wide + gap;
         }
-    }
-    if pet_switch(app, "toy_box") {
-        let wide = next.next().unwrap_or(52.0);
-        pitterpat_core::toybox::paint(
-            &mut home,
-            vec2(x + wide * 0.5, 168.0),
-            0.8,
-            style("toy_box_style"),
-            colour("toy_box_colour"),
-        );
     }
     paint_preview("preview-home", &home);
 }
@@ -913,11 +864,6 @@ fn draw(page: &Shared) {
         let wanted = if skin.is_empty() { "0" } else { skin };
         press(&b, b.get_attribute("data-bowl").as_deref() == Some(wanted));
     });
-    each("#toy-box-styles [data-box]", |b| {
-        let style = p.app.get("toy_box_style");
-        let wanted = if style.is_empty() { "0" } else { style };
-        press(&b, b.get_attribute("data-box").as_deref() == Some(wanted));
-    });
     each("#home-ways [data-roam]", |b| {
         let roam = p.app.get("roam");
         let wanted = match roam {
@@ -990,22 +936,6 @@ fn draw(page: &Shared) {
         };
         if bowl_colour.value() != value {
             bowl_colour.set_value(&value);
-        }
-    }
-    let box_colour: web_sys::HtmlInputElement = find("toy-box-colour");
-    if document().active_element().as_ref() != Some(box_colour.unchecked_ref()) {
-        let wanted = p.app.get("toy_box_colour");
-        let style = p.app.get("toy_box_style").parse::<u8>().unwrap_or(0);
-        let fallback = format!("#{:06x}", pitterpat_core::toybox::default_colour(style));
-        let value = if wanted.is_empty() || wanted == "default" {
-            fallback
-        } else if wanted.starts_with('#') {
-            wanted.to_ascii_lowercase()
-        } else {
-            format!("#{}", wanted.to_ascii_lowercase())
-        };
-        if box_colour.value() != value {
-            box_colour.set_value(&value);
         }
     }
     let name: web_sys::HtmlInputElement = find("pet-name");

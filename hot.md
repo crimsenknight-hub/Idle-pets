@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2027-01-01 (log.md to 2027-01-01). v1.2.16 is released. v1.2.17 keeps each bed raster cached, reuses yard buffers, and does not restack the yard on every frame. Waiting for Dylin to approve before any tag. Paw prints, the bed, bowls and the toy chest stay in the yard under the pet. A nap at home settles on the bed.
+As of 2027-01-01 (log.md to 2027-01-01). v1.2.18 is the approved test7 build. A toy is grabbed only on its own shape, including at Microscopic and Very Tiny. Changing the pet size redraws resting, flying and held toys at once. Toys rest on the bed, and the bed, each bowl and the coins each have their own small window under one toy layer and the pet. Mood bubbles are gone. Sleep still shows zzz and petting still shows hearts, on the pet window only. A nap at home settles on the bed.
 
 ## In progress
 

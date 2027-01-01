@@ -268,6 +268,7 @@ impl Play {
         }
     }
 
+    #[cfg(test)]
     pub fn spots(&self, settings: &Settings, pet_at: (f64, f64)) -> Vec<(f64, f64)> {
         if !settings.gacha || settings.paused {
             return Vec::new();
@@ -310,6 +311,20 @@ impl Play {
             }
         }
         spots
+    }
+
+    pub fn coins_at(&self, settings: &Settings, pet_at: (f64, f64)) -> Option<(f64, f64)> {
+        settings
+            .shown_home()
+            .map(|_| loot::beside_home(settings.shown_home(), pet_at, home_scale(self.pet_px, self.dpi)))
+    }
+
+    pub fn chest_at(&self) -> Option<(f64, f64)> {
+        self.chest
+    }
+
+    pub fn drop_spots(&self) -> Vec<(f64, f64)> {
+        self.drops.iter().map(|drop| drop.at).collect()
     }
 
     pub fn draw(&self, layer: &mut Layer, settings: &Settings, pet_at: (f64, f64), origin: (f64, f64)) {

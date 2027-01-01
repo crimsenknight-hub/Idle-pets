@@ -30,7 +30,6 @@ struct Actor {
     pet: Pet,
     canvas: Canvas,
     away: f32,
-    bubble: pitterpat_core::yard::BubbleGlide,
 }
 
 struct Easel {
@@ -66,72 +65,6 @@ fn number(message: &Array, at: u32) -> f32 {
     message.get(at).as_f64().unwrap_or(0.0) as f32
 }
 
-fn stamp_bubble(
-    canvas: &mut Canvas,
-    pet: &Pet,
-    scale: f32,
-    seconds: f32,
-    glide: &mut pitterpat_core::yard::BubbleGlide,
-) {
-    let pose = pet.pose();
-    let blueprint = &pet.model.blueprint;
-    let bones = pose.bones(blueprint);
-    let head = canvas.anchor
-        + pitterpat_core::raster::ground_to_screen(
-            bones[pitterpat_core::anatomy::HEAD].transform_point3(blueprint.head_centre),
-        ) * scale;
-    let neck_at = blueprint.head_centre - pitterpat_core::glam::Vec3::Z * blueprint.head_radius.z;
-    let neck = canvas.anchor
-        + pitterpat_core::raster::ground_to_screen(
-            bones[pitterpat_core::anatomy::HEAD].transform_point3(neck_at),
-        ) * scale;
-    let ears = [pitterpat_core::anatomy::EAR_L, pitterpat_core::anatomy::EAR_R].map(|bone| {
-        canvas.anchor
-            + pitterpat_core::raster::ground_to_screen(bones[bone].transform_point3(blueprint.ear)) * scale
-    });
-    let tail: Vec<_> = pose
-        .rope
-        .iter()
-        .map(|point| canvas.anchor + pitterpat_core::raster::ground_to_screen(*point) * scale)
-        .collect();
-    let face = pose.rotation * pitterpat_core::glam::Vec3::X;
-    let behind = if face.x >= 0.0 { -1.0 } else { 1.0 };
-    let reach = blueprint.head_radius.x.max(blueprint.head_radius.y) * scale * 1.7;
-    let tall = blueprint.head_radius.z * scale * 3.4;
-    let bubble_scale = (scale / 96.0).clamp(0.8, 2.4);
-    let marked = pitterpat_core::yard::head_mark(
-        &canvas.pixels,
-        canvas.width,
-        canvas.height,
-        &pitterpat_core::yard::HeadFrame { head, neck_y: neck.y, ears, tail: &tail, reach, tall, behind },
-    );
-    let (rear, crown, bounds) = match marked {
-        Some((tip, bounds)) => {
-            let (rear, crown) = pitterpat_core::yard::bubble_mark(tip, head, behind);
-            (rear, crown, Some(bounds))
-        }
-        None => {
-            let rear = pet.model.blueprint.head_radius.x.max(pet.model.blueprint.head_radius.y) * scale;
-            (rear, head.y - tall * 0.35, None)
-        }
-    };
-    let placed = glide.place(
-        pitterpat_core::yard::BubbleMark { head, rear, crown, behind, tall, scale: bubble_scale, bounds },
-        seconds,
-    );
-    let placed = pitterpat_core::yard::emote_clamp(placed, bubble_scale, canvas.width, canvas.height);
-    let mut layer = pitterpat_core::yard::Layer::new(canvas.width, canvas.height);
-    let mark = pet.emote().unwrap_or('z');
-    pitterpat_core::yard::emote(&mut layer, placed, bubble_scale, mark);
-    for (dst, src) in canvas.pixels.iter_mut().zip(layer.pixels) {
-        if src >> 24 == 0 {
-            continue;
-        }
-        *dst = src;
-    }
-    canvas.cover(placed, pitterpat_core::yard::emote_radius(bubble_scale) + 2.0);
-}
-
 impl Hand {
     fn hear(&mut self, m: &Array) -> Option<()> {
         let id = number(m, 1) as u32;
@@ -157,13 +90,7 @@ impl Hand {
                     pet.set_off();
                 }
                 self.actors.retain(|a| a.id != id);
-                self.actors.push(Actor {
-                    id,
-                    pet,
-                    canvas: Canvas::default(),
-                    away: 0.0,
-                    bubble: pitterpat_core::yard::BubbleGlide::default(),
-                });
+                self.actors.push(Actor { id, pet, canvas: Canvas::default(), away: 0.0 });
             }
             "leave" => self.actors.retain(|a| a.id != id),
             "mood" => {
@@ -221,11 +148,6 @@ impl Hand {
         }
         let density = most * self.pace.sharp;
         actor.pet.draw(&mut actor.canvas, scale * density, outline, self.pace.fine);
-        if number(m, 11) > 0.0 {
-            stamp_bubble(&mut actor.canvas, &actor.pet, scale * density, number(m, 2), &mut actor.bubble);
-        } else {
-            actor.bubble.rest();
-        }
         let picture = self.easel.picture(&actor.canvas)?;
         let size = vec2(actor.canvas.width as f32, actor.canvas.height as f32) / density;
         let anchor = actor.canvas.anchor / density;

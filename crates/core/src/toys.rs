@@ -468,7 +468,7 @@ fn mouse(p: Vec2) -> (f32, glam::Vec3, f32) {
 }
 
 fn tail_curve(p: Vec2) -> f32 {
-    let mut d = 8.0f32;
+    let mut d = f32::MAX;
     for i in 0..7 {
         let t = i as f32 / 6.0;
         let at = Vec2::new(-8.0 - t * 10.0, -1.2 - (t * 3.2).sin() * 2.4);
@@ -646,6 +646,20 @@ fn feel(kind: u8) -> (f32, f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn covers_stays_on_the_drawn_toy_at_small_and_large_scales() {
+        for scale in [0.45, 0.5, 1.0, 680.0 / 96.0] {
+            for kind in 1..=COUNT as u8 {
+                let body = Body::spawn(kind, Vec2::new(400.0, 500.0));
+                assert!(body.covers(body.centre(), scale), "kind {kind} scale {scale} missed its centre");
+                assert!(
+                    !body.covers(Vec2::new(40.0, 40.0), scale),
+                    "kind {kind} scale {scale} covered a far point"
+                );
+            }
+        }
+    }
 
     #[test]
     fn a_settled_toy_sleeps_and_a_flick_wakes_it() {

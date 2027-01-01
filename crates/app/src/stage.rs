@@ -14,6 +14,15 @@ pub struct Frame<'a> {
     pub screen: Screen,
 }
 
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub struct YardView<'a> {
+    pub pixels: &'a [u32],
+    pub width: usize,
+    pub height: usize,
+    pub left: i32,
+    pub top: i32,
+}
+
 pub trait Stage {
     fn desk(&mut self) -> Desk;
     fn pointer(&mut self) -> Option<(f64, f64)>;
@@ -30,14 +39,7 @@ pub trait Stage {
     fn orders(&mut self) -> Vec<Order>;
     fn wait(&mut self, time: Duration) -> Result<(), Failure>;
     fn sound(&mut self, wav: Vec<u8>);
-    fn show_yard(
-        &mut self,
-        _pixels: &[u32],
-        _width: usize,
-        _height: usize,
-        _left: i32,
-        _top: i32,
-    ) -> Result<(), Failure> {
+    fn show_yards(&mut self, _yards: &[YardView<'_>]) -> Result<(), Failure> {
         Ok(())
     }
     fn hide_yard(&mut self) {}
