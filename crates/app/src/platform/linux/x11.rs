@@ -2,7 +2,7 @@ use super::relay::{self, Heard, Report, Shared};
 use super::tray::Tray;
 use crate::desk::{Desk, Screen};
 use crate::menu::{Item, Order};
-use crate::stage::{Failure, Frame, Stage};
+use crate::stage::{Failure, Frame, Stage, YardView};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 use x11rb::connection::{Connection, RequestConnection};
@@ -33,12 +33,18 @@ pub struct X11 {
     relay: Option<Shared>,
     tray: Tray,
     orders: Receiver<Order>,
-    yard: Window,
-    yard_gc: Gcontext,
-    yard_size: (u16, u16),
-    yard_shown: bool,
-    yard_at: (i32, i32),
-    yard_pixels: Vec<u32>,
+    visual: u32,
+    colormap: Colormap,
+    yards: Vec<YardPane>,
+}
+
+struct YardPane {
+    window: Window,
+    gc: Gcontext,
+    size: (u16, u16),
+    shown: bool,
+    at: (i32, i32),
+    pixels: Vec<u32>,
 }
 
 impl X11 {
@@ -131,12 +137,16 @@ impl X11 {
             relay: relay::listen(),
             tray: Tray::new(send),
             orders,
-            yard,
-            yard_gc,
-            yard_size: (1, 1),
-            yard_shown: false,
-            yard_at: (0, 0),
-            yard_pixels: Vec::new(),
+            visual,
+            colormap,
+            yards: vec![YardPane {
+                window: yard,
+                gc: yard_gc,
+                size: (1, 1),
+                shown: false,
+                at: (0, 0),
+                pixels: Vec::new(),
+            }],
         })
     }
 
@@ -314,99 +324,164 @@ impl Stage for X11 {
         super::play(wav);
     }
 
-    fn show_yard(
-        &mut self,
-        pixels: &[u32],
-        width: usize,
-        height: usize,
-        left: i32,
-        top: i32,
-    ) -> Result<(), Failure> {
-        let (w, h) = (width as u16, height as u16);
-        if self.yard_shown
-            && self.yard_size == (w, h)
-            && self.yard_at == (left, top)
-            && self.yard_pixels == pixels
-        {
-            return Ok(());
+    fn show_yards(&mut self, yards: &[YardView<'_>]) -> Result<(), Failure> {
+        self.ensure_yards(yards.len().max(1))?;
+        for (index, view) in yards.iter().enumerate() {
+            self.show_yard_pane(index, view)?;
         }
-        let mut change = ConfigureWindowAux::new().x(left).y(top);
-        if self.yard_size != (w, h) {
-            change = change.width(u32::from(w)).height(u32::from(h));
-            self.yard_size = (w, h);
-        }
-        self.conn.configure_window(self.yard, &change)?;
-        if !self.yard_shown {
-            self.conn.map_window(self.yard)?;
-            self.yard_shown = true;
+        for pane in self.yards.iter_mut().skip(yards.len()) {
+            if pane.shown {
+                let _ = self.conn.unmap_window(pane.window);
+                pane.shown = false;
+            }
         }
         self.order_pet_over_yard()?;
-        self.bytes.clear();
-        self.bytes.extend(pixels.iter().flat_map(|p| {
-            let [r, g, b, a] = p.to_le_bytes();
-            [b, g, r, a]
-        }));
-        self.conn.put_image(
-            ImageFormat::Z_PIXMAP,
-            self.yard,
-            self.yard_gc,
-            w,
-            h,
-            0,
-            0,
-            0,
-            32,
-            &self.bytes,
-        )?;
-        self.conn.flush()?;
-        self.yard_at = (left, top);
-        self.yard_pixels.clear();
-        self.yard_pixels.extend_from_slice(pixels);
         Ok(())
     }
 
     fn catch_yard(&mut self, catch: bool) {
-        let rect = x11rb::protocol::xproto::Rectangle {
-            x: 0,
-            y: 0,
-            width: self.yard_size.0,
-            height: self.yard_size.1,
-        };
-        let rects = if catch { vec![rect] } else { Vec::new() };
-        let _ = self.conn.shape_rectangles(
-            shape::SO::SET,
-            shape::SK::INPUT,
-            ClipOrdering::UNSORTED,
-            self.yard,
-            0,
-            0,
-            &rects,
-        );
+        for pane in &self.yards {
+            let rect =
+                x11rb::protocol::xproto::Rectangle { x: 0, y: 0, width: pane.size.0, height: pane.size.1 };
+            let rects = if catch { vec![rect] } else { Vec::new() };
+            let _ = self.conn.shape_rectangles(
+                shape::SO::SET,
+                shape::SK::INPUT,
+                ClipOrdering::UNSORTED,
+                pane.window,
+                0,
+                0,
+                &rects,
+            );
+        }
         let _ = self.conn.flush();
         let _ = self.order_pet_over_yard();
     }
 
     fn hide_yard(&mut self) {
         self.catch_yard(false);
-        if self.yard_shown {
-            let _ = self.conn.unmap_window(self.yard);
-            let _ = self.conn.flush();
-            self.yard_shown = false;
+        for pane in &mut self.yards {
+            if pane.shown {
+                let _ = self.conn.unmap_window(pane.window);
+                pane.shown = false;
+            }
         }
+        let _ = self.conn.flush();
     }
 }
 
 impl X11 {
+    fn ensure_yards(&mut self, count: usize) -> Result<(), Failure> {
+        while self.yards.len() < count {
+            let yard = self.conn.generate_id()?;
+            self.conn.create_window(
+                32,
+                yard,
+                self.root,
+                0,
+                0,
+                1,
+                1,
+                0,
+                WindowClass::INPUT_OUTPUT,
+                self.visual,
+                &CreateWindowAux::new()
+                    .background_pixel(0)
+                    .border_pixel(0)
+                    .override_redirect(1)
+                    .colormap(self.colormap),
+            )?;
+            self.conn.shape_rectangles(
+                shape::SO::SET,
+                shape::SK::INPUT,
+                ClipOrdering::UNSORTED,
+                yard,
+                0,
+                0,
+                &[],
+            )?;
+            let gc = self.conn.generate_id()?;
+            self.conn.create_gc(gc, yard, &CreateGCAux::new())?;
+            self.yards.push(YardPane {
+                window: yard,
+                gc,
+                size: (1, 1),
+                shown: false,
+                at: (0, 0),
+                pixels: Vec::new(),
+            });
+        }
+        Ok(())
+    }
+
+    fn show_yard_pane(&mut self, index: usize, view: &YardView<'_>) -> Result<(), Failure> {
+        let (w, h) = (view.width as u16, view.height as u16);
+        {
+            let pane = &self.yards[index];
+            if pane.shown
+                && pane.size == (w, h)
+                && pane.at == (view.left, view.top)
+                && pane.pixels == view.pixels
+            {
+                return Ok(());
+            }
+        }
+        let mut change = ConfigureWindowAux::new().x(view.left).y(view.top);
+        if self.yards[index].size != (w, h) {
+            change = change.width(u32::from(w)).height(u32::from(h));
+            self.yards[index].size = (w, h);
+        }
+        self.conn.configure_window(self.yards[index].window, &change)?;
+        if !self.yards[index].shown {
+            self.conn.map_window(self.yards[index].window)?;
+            self.yards[index].shown = true;
+        }
+        self.bytes.clear();
+        self.bytes.extend(view.pixels.iter().flat_map(|p| {
+            let [r, g, b, a] = p.to_le_bytes();
+            [b, g, r, a]
+        }));
+        let rows = (self.conn.maximum_request_bytes() - 64) / (usize::from(w) * 4);
+        for (i, part) in self.bytes.chunks(rows.max(1) * usize::from(w) * 4).enumerate() {
+            let lines = (part.len() / (usize::from(w) * 4)) as u16;
+            self.conn.put_image(
+                ImageFormat::Z_PIXMAP,
+                self.yards[index].window,
+                self.yards[index].gc,
+                w,
+                lines,
+                0,
+                (i * rows) as i16,
+                0,
+                32,
+                part,
+            )?;
+        }
+        self.conn.flush()?;
+        self.yards[index].at = (view.left, view.top);
+        self.yards[index].pixels.clear();
+        self.yards[index].pixels.extend_from_slice(view.pixels);
+        Ok(())
+    }
+
     fn order_pet_over_yard(&mut self) -> Result<(), Failure> {
         if !self.shown {
             return Ok(());
         }
-        if self.yard_shown {
-            let under = ConfigureWindowAux::new().sibling(self.window).stack_mode(StackMode::BELOW);
-            self.conn.configure_window(self.yard, &under)?;
+        let mut under_of = self.window;
+        let mut any = false;
+        for pane in &self.yards {
+            if pane.shown {
+                let under = ConfigureWindowAux::new().sibling(under_of).stack_mode(StackMode::BELOW);
+                self.conn.configure_window(pane.window, &under)?;
+                under_of = pane.window;
+                any = true;
+            }
         }
-        let change = if self.yard_shown {
-            ConfigureWindowAux::new().sibling(self.yard).stack_mode(StackMode::ABOVE)
+        let change = if any {
+            ConfigureWindowAux::new()
+                .sibling(self.yards.iter().find(|p| p.shown).unwrap().window)
+                .stack_mode(StackMode::ABOVE)
         } else {
             ConfigureWindowAux::new().stack_mode(StackMode::ABOVE)
         };
@@ -429,9 +504,9 @@ mod tests {
     fn the_pet_is_stacked_above_the_yard() {
         let src = include_str!("x11.rs");
         let order = src.split("fn order_pet_over_yard").nth(1).unwrap().split("#[cfg(test)]").next().unwrap();
-        assert!(order.contains("sibling(self.yard)") && order.contains("StackMode::ABOVE"), "{order}");
-        assert!(order.contains("sibling(self.window)") && order.contains("StackMode::BELOW"), "{order}");
-        let show = src.split("fn show_yard").nth(1).unwrap().split("fn catch_yard").next().unwrap();
+        assert!(order.contains("StackMode::ABOVE"), "{order}");
+        assert!(order.contains("sibling(under_of)") && order.contains("StackMode::BELOW"), "{order}");
+        let show = src.split("fn show_yards").nth(1).unwrap().split("fn catch_yard").next().unwrap();
         assert!(show.contains("order_pet_over_yard"), "{show}");
     }
 }

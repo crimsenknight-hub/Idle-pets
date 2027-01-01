@@ -450,8 +450,11 @@ impl Fetch {
     }
 
     fn fling(&self) -> (f64, f64) {
-        let recent: Vec<_> =
-            self.trail.iter().take(self.trail_len).filter(|sample| sample.2 <= 0.08).collect();
+        let mut recent: Vec<_> =
+            self.trail.iter().copied().take(self.trail_len).filter(|sample| sample.2 <= 0.25).collect();
+        if recent.len() < 2 {
+            recent = self.trail.iter().copied().take(self.trail_len.min(2)).collect();
+        }
         if recent.len() < 2 {
             return (0.0, 0.0);
         }
@@ -464,6 +467,12 @@ impl Fetch {
             vel = (vel.0 * 1500.0 / speed, vel.1 * 1500.0 / speed);
         }
         vel
+    }
+
+    pub fn toys_busy(&self) -> bool {
+        self.holding.is_some()
+            || self.held
+            || (0..pitterpat_core::toys::COUNT).any(|i| self.live & (1 << i) != 0 && !self.toys[i].asleep)
     }
 
     fn carry_toy(&mut self, settings: &Settings, pointer: Option<(f64, f64)>, held: bool, dt: f32) {
@@ -1086,5 +1095,129 @@ mod tests {
             fetch.tick(&mut settings, &mut pet, (680.0, 300.0), None, false, 0.05, 96.0, Some(&desk));
             assert!(fetch.toy_centre(1).0 < 800.0, "pet-driven toy left the chest screen");
         }
+    }
+
+    #[test]
+    fn a_nap_in_stay_home_does_not_stop_thrown_toys() {
+        let desk = Desk::new(vec![
+            crate::desk::Screen { x: 0.0, y: 0.0, w: 800.0, h: 600.0, scale: 1.0, density: 1.0 },
+            crate::desk::Screen { x: 800.0, y: 0.0, w: 800.0, h: 600.0, scale: 1.0, density: 1.0 },
+        ]);
+        for roam in [
+            crate::settings::MoveMode::Stay,
+            crate::settings::MoveMode::Focus,
+            crate::settings::MoveMode::Follow,
+        ] {
+            for index in 0..pitterpat_core::toys::COUNT {
+                let mut settings = Settings {
+                    home: Some((200.0, 300.0)),
+                    show_home: true,
+                    toy_box: true,
+                    toy_box_at: Some((160.0, 340.0)),
+                    gacha: false,
+                    toys_out: 1 << index,
+                    roam,
+                    playtime: false,
+                    ..Settings::default()
+                };
+                let mut fetch = Fetch::new();
+                let mut pet = pet();
+                pet.start(pitterpat_core::moves::Mood::Nap);
+                fetch.tick(
+                    &mut settings,
+                    &mut pet,
+                    (200.0, 300.0),
+                    None,
+                    false,
+                    1.0 / 12.0,
+                    96.0,
+                    Some(&desk),
+                );
+                assert!(fetch.toy_live(index), "toy {index} missing");
+                let toy = fetch.toy_centre(index);
+                fetch.tick(
+                    &mut settings,
+                    &mut pet,
+                    (200.0, 300.0),
+                    Some((f64::from(toy.0), f64::from(toy.1))),
+                    true,
+                    1.0 / 12.0,
+                    96.0,
+                    Some(&desk),
+                );
+                fetch.tick(
+                    &mut settings,
+                    &mut pet,
+                    (200.0, 300.0),
+                    Some((f64::from(toy.0) + 70.0, f64::from(toy.1) - 20.0)),
+                    true,
+                    1.0 / 12.0,
+                    96.0,
+                    Some(&desk),
+                );
+                fetch.tick(
+                    &mut settings,
+                    &mut pet,
+                    (200.0, 300.0),
+                    Some((f64::from(toy.0) + 150.0, f64::from(toy.1) - 40.0)),
+                    false,
+                    1.0 / 12.0,
+                    96.0,
+                    Some(&desk),
+                );
+                let thrown = fetch.toy_centre(index);
+                for _ in 0..18 {
+                    fetch.tick(
+                        &mut settings,
+                        &mut pet,
+                        (200.0, 300.0),
+                        None,
+                        false,
+                        1.0 / 12.0,
+                        96.0,
+                        Some(&desk),
+                    );
+                }
+                let flown = fetch.toy_centre(index);
+                assert!(
+                    (flown.0 - thrown.0).hypot(flown.1 - thrown.1) > 40.0,
+                    "toy {index} lost its throw in {roam:?} at {flown:?} from {thrown:?}"
+                );
+                assert!(fetch.toys_busy() || fetch.toy_asleep(index));
+            }
+        }
+    }
+
+    #[test]
+    fn resting_toys_stay_asleep_and_do_not_keep_the_loop_busy() {
+        let desk = Desk::new(vec![crate::desk::Screen {
+            x: 0.0,
+            y: 0.0,
+            w: 800.0,
+            h: 600.0,
+            scale: 1.0,
+            density: 1.0,
+        }]);
+        let mut settings = Settings {
+            toy_box: true,
+            toy_box_at: Some((120.0, 220.0)),
+            gacha: false,
+            toys_out: 4,
+            roam: crate::settings::MoveMode::Stay,
+            playtime: false,
+            ..Settings::default()
+        };
+        let mut fetch = Fetch::new();
+        let mut pet = pet();
+        pet.start(pitterpat_core::moves::Mood::Nap);
+        fetch.tick(&mut settings, &mut pet, (200.0, 300.0), None, false, 1.0 / 12.0, 96.0, Some(&desk));
+        for _ in 0..8 {
+            fetch.tick(&mut settings, &mut pet, (200.0, 300.0), None, false, 1.0 / 12.0, 96.0, Some(&desk));
+        }
+        assert!(fetch.toy_asleep(2));
+        assert!(!fetch.toys_busy());
+        let start = fetch.toy_centre(2);
+        fetch.tick(&mut settings, &mut pet, (200.0, 300.0), None, false, 1.0 / 12.0, 96.0, Some(&desk));
+        assert_eq!(fetch.toy_centre(2), start);
     }
 }

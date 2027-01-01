@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2027-01-01 (log.md to 2027-01-01). v1.2.16 is released. v1.2.17 keeps each bed raster cached, reuses yard buffers, and does not restack the yard on every frame. Waiting for Dylin to approve before any tag. Paw prints, the bed, bowls and the toy chest stay in the yard under the pet. A nap at home settles on the bed.
+As of 2027-01-01 (log.md to 2027-01-01). v1.2.17 is released. v1.2.18-test1 keeps the same beds, splits the yard into one small window per monitor, lets thrown toys keep flying while the pet naps, and keeps Stay home from following the mouse until a click. Waiting for Dylin to test. Paw prints, the bed, bowls and the toy chest stay in the yard under the pet. A nap at home settles on the bed.
 
 ## In progress
 

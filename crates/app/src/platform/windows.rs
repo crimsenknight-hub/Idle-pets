@@ -3,7 +3,7 @@
 use crate::desk::{Desk, Screen};
 use crate::menu::{Item, Order};
 use crate::news::Question;
-use crate::stage::{Failure, Frame, Stage};
+use crate::stage::{Failure, Frame, Stage, YardView};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::io;
@@ -50,7 +50,7 @@ struct Desktop {
     icon: Option<HICON>,
     taskbar_created: u32,
     pet: HWND,
-    yard: HWND,
+    yards: Vec<HWND>,
     owner: HWND,
 }
 
@@ -85,15 +85,35 @@ pub struct Windows {
     listening: bool,
     scroll: f32,
     sound: Vec<u8>,
-    yard: HWND,
-    yard_dc: HDC,
-    yard_bitmap: HBITMAP,
-    yard_bits: *mut u32,
-    yard_size: (i32, i32),
-    yard_capacity: (i32, i32),
-    yard_shown: bool,
-    yard_at: (i32, i32),
-    yard_pixels: Vec<u32>,
+    yards: Vec<YardPane>,
+}
+
+struct YardPane {
+    window: HWND,
+    dc: HDC,
+    bitmap: HBITMAP,
+    bits: *mut u32,
+    size: (i32, i32),
+    capacity: (i32, i32),
+    shown: bool,
+    at: (i32, i32),
+    pixels: Vec<u32>,
+}
+
+impl YardPane {
+    fn new(window: HWND) -> YardPane {
+        YardPane {
+            window,
+            dc: unsafe { CreateCompatibleDC(null_mut()) },
+            bitmap: null_mut(),
+            bits: null_mut(),
+            size: (0, 0),
+            capacity: (0, 0),
+            shown: false,
+            at: (0, 0),
+            pixels: Vec::new(),
+        }
+    }
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -257,12 +277,18 @@ unsafe extern "C" fn leave_now() {
 }
 
 fn hide_every_window() {
-    let (pet, yard, owner) = DESKTOP.with(|desk| {
-        desk.try_borrow().map(|d| (d.pet, d.yard, d.owner)).unwrap_or((null_mut(), null_mut(), null_mut()))
+    let (pet, yards, owner) = DESKTOP.with(|desk| {
+        desk.try_borrow().map(|d| (d.pet, d.yards.clone(), d.owner)).unwrap_or((
+            null_mut(),
+            Vec::new(),
+            null_mut(),
+        ))
     });
     unsafe {
-        if !yard.is_null() {
-            ShowWindow(yard, SW_HIDE);
+        for yard in yards {
+            if !yard.is_null() {
+                ShowWindow(yard, SW_HIDE);
+            }
         }
         if !pet.is_null() {
             ShowWindow(pet, SW_HIDE);
@@ -398,7 +424,7 @@ impl Windows {
             DESKTOP.with_borrow_mut(|d| {
                 d.taskbar_created = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
                 d.pet = window;
-                d.yard = yard;
+                d.yards = vec![yard];
                 d.owner = owner;
             });
             watch_exit();
@@ -433,15 +459,7 @@ impl Windows {
                 listening: false,
                 scroll: 0.0,
                 sound: Vec::new(),
-                yard,
-                yard_dc: CreateCompatibleDC(null_mut()),
-                yard_bitmap: null_mut(),
-                yard_bits: null_mut(),
-                yard_size: (0, 0),
-                yard_capacity: (0, 0),
-                yard_shown: false,
-                yard_at: (0, 0),
-                yard_pixels: Vec::new(),
+                yards: vec![YardPane::new(yard)],
             })
         }
     }
@@ -513,17 +531,51 @@ impl Windows {
         let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
         unsafe {
             if !self.filmed {
-                if self.yard_shown {
-                    SetWindowPos(self.yard, HWND_TOPMOST, 0, 0, 0, 0, keep);
+                for pane in &self.yards {
+                    if pane.shown {
+                        SetWindowPos(pane.window, HWND_TOPMOST, 0, 0, 0, 0, keep);
+                    }
                 }
                 if self.shown {
                     SetWindowPos(self.window, HWND_TOPMOST, 0, 0, 0, 0, keep);
                 }
             }
-            if self.yard_shown && self.shown {
-                SetWindowPos(self.yard, self.window, 0, 0, 0, 0, keep);
+            if self.shown {
+                for pane in &self.yards {
+                    if pane.shown {
+                        SetWindowPos(pane.window, self.window, 0, 0, 0, 0, keep);
+                    }
+                }
             }
         }
+    }
+
+    fn ensure_yards(&mut self, count: usize) -> Result<(), Failure> {
+        while self.yards.len() < count {
+            let yard = unsafe {
+                CreateWindowExW(
+                    manners(false) | WS_EX_TOPMOST,
+                    wide(APP).as_ptr(),
+                    wide(NAME).as_ptr(),
+                    WS_POPUP,
+                    0,
+                    0,
+                    1,
+                    1,
+                    null_mut(),
+                    null_mut(),
+                    GetModuleHandleW(null()),
+                    null(),
+                )
+            };
+            if yard.is_null() {
+                return Err(failed("could not open the yard"));
+            }
+            unsafe { SetPropW(yard, wide("NonRudeHWND").as_ptr(), 1 as HANDLE) };
+            self.yards.push(YardPane::new(yard));
+        }
+        DESKTOP.with_borrow_mut(|d| d.yards = self.yards.iter().map(|pane| pane.window).collect());
+        Ok(())
     }
 }
 
@@ -532,13 +584,15 @@ impl Drop for Windows {
         hide_every_window();
         unsafe {
             PlaySoundW(null(), null_mut(), 0);
-            DestroyWindow(self.yard);
+            for pane in &self.yards {
+                DestroyWindow(pane.window);
+                if !pane.bitmap.is_null() {
+                    DeleteObject(pane.bitmap);
+                }
+                DeleteDC(pane.dc);
+            }
             DestroyWindow(self.window);
             DestroyWindow(self.owner);
-            if !self.yard_bitmap.is_null() {
-                DeleteObject(self.yard_bitmap);
-            }
-            DeleteDC(self.yard_dc);
             if !self.bitmap.is_null() {
                 SelectObject(self.dc, self.first);
                 DeleteObject(self.bitmap);
@@ -1026,131 +1080,142 @@ impl Stage for Windows {
         }
     }
 
-    fn show_yard(
-        &mut self,
-        pixels: &[u32],
-        width: usize,
-        height: usize,
-        left: i32,
-        top: i32,
-    ) -> Result<(), Failure> {
-        let source = Area::at(left, top, width as i32, height as i32);
-        let screens = monitors();
-        let shown = shy(sheet(source, &screens), &screens);
-        let size = shown.size();
-        let skip_x = (shown.left - left).max(0) as usize;
-        let skip_y = (shown.top - top).max(0) as usize;
-        let left = shown.left;
-        let top = shown.top;
-        if self.yard_shown
-            && self.yard_size == size
-            && self.yard_at == (left, top)
-            && self.yard_pixels == pixels
-        {
-            return Ok(());
+    fn show_yards(&mut self, yards: &[YardView<'_>]) -> Result<(), Failure> {
+        self.ensure_yards(yards.len().max(1))?;
+        for (index, view) in yards.iter().enumerate() {
+            show_yard_pane(&mut self.yards[index], view)?;
         }
-        let moved = self.yard_size != size || self.yard_at != (left, top) || !self.yard_shown;
-        let capacity = held_capacity(self.yard_capacity, size);
-        if self.yard_capacity != capacity || self.yard_bitmap.is_null() {
-            let (bitmap, bits) = picture(capacity)?;
-            unsafe {
-                SelectObject(self.yard_dc, bitmap);
-                if !self.yard_bitmap.is_null() {
-                    DeleteObject(self.yard_bitmap);
-                }
-            }
-            self.yard_bitmap = bitmap;
-            self.yard_bits = bits;
-            self.yard_capacity = capacity;
-        }
-        self.yard_size = size;
-        let stride = self.yard_capacity.0 as usize;
-        let dest =
-            unsafe { std::slice::from_raw_parts_mut(self.yard_bits, stride * self.yard_capacity.1 as usize) };
-        let mut dirty = Area::at(0, 0, size.0, size.1);
-        if !moved && self.yard_pixels.len() == pixels.len() {
-            dirty = Area { left: size.0, top: size.1, right: 0, bottom: 0 };
-            for y in 0..size.1 as usize {
-                let row = (y + skip_y) * width + skip_x;
-                for x in 0..size.0 as usize {
-                    if pixels[row + x] != self.yard_pixels[row + x] {
-                        dirty.left = dirty.left.min(x as i32);
-                        dirty.top = dirty.top.min(y as i32);
-                        dirty.right = dirty.right.max(x as i32 + 1);
-                        dirty.bottom = dirty.bottom.max(y as i32 + 1);
-                    }
-                }
-            }
-            if dirty.right <= dirty.left || dirty.bottom <= dirty.top {
-                self.yard_pixels.clear();
-                self.yard_pixels.extend_from_slice(pixels);
-                return Ok(());
+        for pane in self.yards.iter_mut().skip(yards.len()) {
+            if pane.shown {
+                unsafe { ShowWindow(pane.window, SW_HIDE) };
+                pane.shown = false;
             }
         }
-        for y in dirty.top..dirty.bottom {
-            let from = (y as usize + skip_y) * width + skip_x + dirty.left as usize;
-            let to = y as usize * stride + dirty.left as usize;
-            let wide = (dirty.right - dirty.left) as usize;
-            for (to, from) in dest[to..to + wide].iter_mut().zip(&pixels[from..from + wide]) {
-                *to = bgra(*from);
-            }
-        }
-        let blend = BLENDFUNCTION {
-            BlendOp: AC_SRC_OVER as u8,
-            BlendFlags: 0,
-            SourceConstantAlpha: 255,
-            AlphaFormat: AC_SRC_ALPHA as u8,
-        };
-        let at = POINT { x: left, y: top };
-        let from = POINT { x: 0, y: 0 };
-        let extent = SIZE { cx: size.0, cy: size.1 };
-        let dirty = RECT { left: dirty.left, top: dirty.top, right: dirty.right, bottom: dirty.bottom };
-        let update = UPDATELAYEREDWINDOWINFO {
-            cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
-            hdcDst: null_mut(),
-            pptDst: &at,
-            psize: &extent,
-            hdcSrc: self.yard_dc,
-            pptSrc: &from,
-            crKey: 0,
-            pblend: &blend,
-            dwFlags: ULW_ALPHA,
-            prcDirty: if moved { null() } else { &dirty },
-        };
-        unsafe {
-            if UpdateLayeredWindowIndirect(self.yard, &update) == 0 {
-                eprintln!("pitterpat: yard UpdateLayeredWindow failed {}", GetLastError());
-            }
-            if !self.yard_shown {
-                ShowWindow(self.yard, SW_SHOWNOACTIVATE);
-                self.yard_shown = true;
-            }
-            self.order_pet_over_yard();
-        }
-        self.yard_at = (left, top);
-        self.yard_pixels.clear();
-        self.yard_pixels.extend_from_slice(pixels);
+        self.order_pet_over_yard();
         Ok(())
     }
 
     fn catch_yard(&mut self, catch: bool) {
         unsafe {
-            let style = GetWindowLongPtrW(self.yard, GWL_EXSTYLE) as u32;
-            let next = if catch { style & !WS_EX_TRANSPARENT } else { style | WS_EX_TRANSPARENT };
-            if next != style {
-                SetWindowLongPtrW(self.yard, GWL_EXSTYLE, next as isize);
-                self.order_pet_over_yard();
+            for pane in &self.yards {
+                let style = GetWindowLongPtrW(pane.window, GWL_EXSTYLE) as u32;
+                let next = if catch { style & !WS_EX_TRANSPARENT } else { style | WS_EX_TRANSPARENT };
+                if next != style {
+                    SetWindowLongPtrW(pane.window, GWL_EXSTYLE, next as isize);
+                }
             }
+            self.order_pet_over_yard();
         }
     }
 
     fn hide_yard(&mut self) {
         self.catch_yard(false);
-        if self.yard_shown {
-            unsafe { ShowWindow(self.yard, SW_HIDE) };
-            self.yard_shown = false;
+        for pane in &mut self.yards {
+            if pane.shown {
+                unsafe { ShowWindow(pane.window, SW_HIDE) };
+                pane.shown = false;
+            }
         }
     }
+}
+
+fn show_yard_pane(pane: &mut YardPane, view: &YardView<'_>) -> Result<(), Failure> {
+    let pixels = view.pixels;
+    let width = view.width;
+    let height = view.height;
+    let left = view.left;
+    let top = view.top;
+    let source = Area::at(left, top, width as i32, height as i32);
+    let screens = monitors();
+    let shown = shy(sheet(source, &screens), &screens);
+    let size = shown.size();
+    let skip_x = (shown.left - left).max(0) as usize;
+    let skip_y = (shown.top - top).max(0) as usize;
+    let left = shown.left;
+    let top = shown.top;
+    if pane.shown && pane.size == size && pane.at == (left, top) && pane.pixels == pixels {
+        return Ok(());
+    }
+    let moved = pane.size != size || pane.at != (left, top) || !pane.shown;
+    let capacity = held_capacity(pane.capacity, size);
+    if pane.capacity != capacity || pane.bitmap.is_null() {
+        let (bitmap, bits) = picture(capacity)?;
+        unsafe {
+            SelectObject(pane.dc, bitmap);
+            if !pane.bitmap.is_null() {
+                DeleteObject(pane.bitmap);
+            }
+        }
+        pane.bitmap = bitmap;
+        pane.bits = bits;
+        pane.capacity = capacity;
+    }
+    pane.size = size;
+    let stride = pane.capacity.0 as usize;
+    let dest = unsafe { std::slice::from_raw_parts_mut(pane.bits, stride * pane.capacity.1 as usize) };
+    let mut dirty = Area::at(0, 0, size.0, size.1);
+    if !moved && pane.pixels.len() == pixels.len() {
+        dirty = Area { left: size.0, top: size.1, right: 0, bottom: 0 };
+        for y in 0..size.1 as usize {
+            let row = (y + skip_y) * width + skip_x;
+            for x in 0..size.0 as usize {
+                if pixels[row + x] != pane.pixels[row + x] {
+                    dirty.left = dirty.left.min(x as i32);
+                    dirty.top = dirty.top.min(y as i32);
+                    dirty.right = dirty.right.max(x as i32 + 1);
+                    dirty.bottom = dirty.bottom.max(y as i32 + 1);
+                }
+            }
+        }
+        if dirty.right <= dirty.left || dirty.bottom <= dirty.top {
+            pane.pixels.clear();
+            pane.pixels.extend_from_slice(pixels);
+            return Ok(());
+        }
+    }
+    for y in dirty.top..dirty.bottom {
+        let from = (y as usize + skip_y) * width + skip_x + dirty.left as usize;
+        let to = y as usize * stride + dirty.left as usize;
+        let wide = (dirty.right - dirty.left) as usize;
+        for (to, from) in dest[to..to + wide].iter_mut().zip(&pixels[from..from + wide]) {
+            *to = bgra(*from);
+        }
+    }
+    let blend = BLENDFUNCTION {
+        BlendOp: AC_SRC_OVER as u8,
+        BlendFlags: 0,
+        SourceConstantAlpha: 255,
+        AlphaFormat: AC_SRC_ALPHA as u8,
+    };
+    let at = POINT { x: left, y: top };
+    let from = POINT { x: 0, y: 0 };
+    let extent = SIZE { cx: size.0, cy: size.1 };
+    let dirty = RECT { left: dirty.left, top: dirty.top, right: dirty.right, bottom: dirty.bottom };
+    let update = UPDATELAYEREDWINDOWINFO {
+        cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
+        hdcDst: null_mut(),
+        pptDst: &at,
+        psize: &extent,
+        hdcSrc: pane.dc,
+        pptSrc: &from,
+        crKey: 0,
+        pblend: &blend,
+        dwFlags: ULW_ALPHA,
+        prcDirty: if moved { null() } else { &dirty },
+    };
+    unsafe {
+        if UpdateLayeredWindowIndirect(pane.window, &update) == 0 {
+            eprintln!("pitterpat: yard UpdateLayeredWindow failed {}", GetLastError());
+        }
+        if !pane.shown {
+            ShowWindow(pane.window, SW_SHOWNOACTIVATE);
+            pane.shown = true;
+        }
+    }
+    pane.at = (left, top);
+    pane.pixels.clear();
+    pane.pixels.extend_from_slice(pixels);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1237,9 +1302,9 @@ mod tests {
         let src = include_str!("windows.rs");
         let order = src.split("fn order_pet_over_yard").nth(1).unwrap().split("impl Drop").next().unwrap();
         assert!(order.contains("HWND_TOPMOST") && order.contains("SWP_NOACTIVATE"), "{order}");
-        assert!(order.contains("self.yard") && order.contains("self.window"), "{order}");
-        assert!(order.contains("SetWindowPos(self.yard, self.window"), "{order}");
-        let show = src.split("fn show_yard").nth(1).unwrap().split("fn hide_yard").next().unwrap();
+        assert!(order.contains("self.yards") && order.contains("self.window"), "{order}");
+        assert!(order.contains("SetWindowPos(pane.window, self.window"), "{order}");
+        let show = src.split("fn show_yards").nth(1).unwrap().split("fn hide_yard").next().unwrap();
         assert!(show.contains("order_pet_over_yard"), "{show}");
         let film = src.split("fn film").nth(1).unwrap().split("fn tray").next().unwrap();
         assert!(film.contains("order_pet_over_yard"), "{film}");

@@ -1226,9 +1226,6 @@ impl Pet {
                 self.begin(Mood::Play);
                 self.stare = 0.0;
             } else if self.stare > 1.2 && self.pointer_speed > 3.0 {
-                if !self.house.focus {
-                    self.company = self.company.max(4.0);
-                }
                 self.thrill = 2.0;
                 self.stare = 0.0;
             } else if self.pointer_speed > 0.5 {
@@ -1434,7 +1431,7 @@ impl Pet {
                             self.errand = self.swat.next.take();
                         }
                     }
-                    Mood::Nap if far && self.still < 0.5 => self.begin(Mood::Wake),
+                    Mood::Nap if far && self.still < 0.5 && self.following() => self.begin(Mood::Wake),
                     Mood::Idle | Mood::Trick(_) | Mood::Happy if far => {
                         self.finish(mood);
                         self.state = State::Travel;
@@ -2553,6 +2550,50 @@ mod tests {
         assert!(!pet.following());
         chase_for(&mut pet, 8.0, 60.0, vec2(8.0, 0.0));
         assert!(pet.sim.position.truncate().length() < 3.4, "did not go back home");
+    }
+
+    #[test]
+    fn stay_home_ignores_mouse_movement_until_a_click() {
+        let mut pet = Pet::new(Species::MaineCoon, 0, Accessory::None, 4);
+        pet.host(House { live: true, home: Some(vec2(0.0, 0.0)), ..House::default() });
+        for _ in 0..150 {
+            pet.update(1.0 / 60.0, Input { pointer: Some(vec2(0.2, 0.05)), ..Input::default() });
+        }
+        assert!(!pet.following(), "mouse over the pet started a watch without a click");
+        let mut at = pet.here();
+        for _ in 0..180 {
+            let away = vec2(7.5, 0.4);
+            at += pet.update(1.0 / 60.0, Input { pointer: Some(away - at), ..Input::default() });
+        }
+        assert!(!pet.following(), "mouse movement started a watch without a click");
+        assert!(pet.here().distance(Vec2::ZERO) < 3.2, "left home without a click at {}", pet.here());
+        pet.update(
+            1.0 / 60.0,
+            Input { pointer: Some(vec2(7.5, 0.4) - pet.here()), clicked: true, ..Input::default() },
+        );
+        assert!(pet.following());
+    }
+
+    #[test]
+    fn stay_home_nap_does_not_wake_for_mouse_movement() {
+        let mut pet = Pet::new(Species::MaineCoon, 0, Accessory::None, 6);
+        let bed = vec2(0.0, 0.0);
+        pet.host(House { live: true, home: Some(bed), home_style: 1, bowls: false, ..House::default() });
+        pet.temper.nap_after = 2.0;
+        for _ in 0..2400 {
+            chase_for(&mut pet, 0.25, 60.0, vec2(4.0, 0.0));
+            if pet.settled_on_bed() {
+                break;
+            }
+        }
+        assert!(pet.settled_on_bed(), "mood {:?} at {}", pet.mood(), pet.here());
+        let mut at = pet.here();
+        for _ in 0..90 {
+            at += pet.update(1.0 / 60.0, Input { pointer: Some(vec2(5.0, 0.2) - at), ..Input::default() });
+        }
+        assert_eq!(pet.mood(), Some(Mood::Nap), "mouse movement woke the nap");
+        assert!(pet.here().distance(bed) < 0.7, "left the bed without a click");
+        assert!(!pet.following());
     }
 
     #[test]

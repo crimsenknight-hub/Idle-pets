@@ -134,6 +134,17 @@ impl Canvas {
         self.size(scale, 2);
     }
 
+    pub fn held_bytes(&self) -> usize {
+        self.pixels.capacity() * 4
+            + self.colour.capacity() * 4
+            + self.depth.capacity() * 4
+            + self.contour.solid.capacity()
+            + self.contour.fold.capacity()
+            + self.contour.away.capacity() * 4
+            + self.contour.inside.capacity() * 4
+            + self.contour.crease.capacity() * 4
+    }
+
     fn size(&mut self, scale: f32, ss: usize) {
         let width = (scale * 2.5).ceil() as usize;
         let height = (scale * 2.35).ceil() as usize;
