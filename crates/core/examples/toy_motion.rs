@@ -6,16 +6,22 @@ use std::io::Write;
 fn main() {
     let dir = std::env::args().nth(1).unwrap_or_else(|| "toy-frames".into());
     std::fs::create_dir_all(&dir).unwrap();
+    let scale = 9.0;
+    let side = 360;
     for kind in 1..=COUNT as u8 {
-        let mut body = Body::spawn(kind, Vec2::new(70.0, 36.0));
-        body.shove(body.centre(), Vec2::new(220.0, -160.0), 1.0);
-        for frame in 0..24 {
-            body.step(1.0 / 30.0, 110.0, 1.0);
-            body.keep_in(8.0, 8.0, 180.0, 120.0, 1.0);
-            let mut layer = Layer::new(180, 120);
-            body.paint(&mut layer, 1.0);
-            let path = format!("{dir}/toy-{kind}-{frame:02}.pam");
-            write_pam(&path, &layer);
+        let mut still = Body::spawn(kind, Vec2::new(side as f32 * 0.5, side as f32 * 0.52));
+        still.asleep = true;
+        let mut layer = Layer::new(side, side);
+        still.paint(&mut layer, scale);
+        write_pam(&format!("{dir}/toy-{kind}.pam"), &layer);
+        let mut body = Body::spawn(kind, Vec2::new(90.0, 70.0));
+        body.shove(body.centre(), Vec2::new(280.0, -220.0), scale);
+        for frame in 0..18 {
+            body.step(1.0 / 30.0, 230.0, scale);
+            body.keep_in(24.0, 24.0, 336.0, 330.0, scale);
+            let mut frame_layer = Layer::new(side, side);
+            body.paint(&mut frame_layer, scale);
+            write_pam(&format!("{dir}/toy-{kind}-{frame:02}.pam"), &frame_layer);
         }
     }
 }

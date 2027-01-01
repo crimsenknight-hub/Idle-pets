@@ -24,6 +24,7 @@ pub struct Fetch {
     carrying: bool,
     stored: bool,
     dpi: f32,
+    pet_px: f32,
     press_from: Option<(f64, f64)>,
 }
 
@@ -42,6 +43,7 @@ impl Fetch {
             carrying: false,
             stored: true,
             dpi: 1.0,
+            pet_px: 96.0,
             press_from: None,
         }
     }
@@ -83,7 +85,10 @@ impl Fetch {
         for i in 0..pitterpat_core::toys::COUNT {
             if self.live & (1 << i) != 0 {
                 let at = self.toys[i].centre();
+                let reach = f64::from(self.toys[i].radius(self.toy_scale(settings)) + 10.0);
                 spots.push((f64::from(at.x), f64::from(at.y)));
+                spots.push((f64::from(at.x) - reach, f64::from(at.y) - reach));
+                spots.push((f64::from(at.x) + reach, f64::from(at.y) + reach));
             }
         }
         let _ = pet_at;
@@ -111,7 +116,7 @@ impl Fetch {
                 1,
                 local(at) + pitterpat_core::glam::vec2(0.0, -10.0 * self.dpi),
             )
-            .paint(layer, self.dpi * 0.85);
+            .paint(layer, self.toy_scale(settings) * 0.85);
         }
         for i in 0..pitterpat_core::toys::COUNT {
             if self.live & (1 << i) != 0 {
@@ -121,7 +126,7 @@ impl Fetch {
                 for blob in &mut shown.blobs {
                     *blob += shift;
                 }
-                shown.paint(layer, self.dpi * settings.toy_size.max(0.8));
+                shown.paint(layer, self.toy_scale(settings));
             }
         }
     }
@@ -153,7 +158,9 @@ impl Fetch {
                 .or(Some((pet_at.0 - 80.0, pet_at.1 + 40.0)));
         }
         let dt = elapsed.max(0.0) as f64;
+        self.pet_px = if reach.is_finite() && reach > 1.0 { reach as f32 } else { 96.0 };
         self.sync_toys(settings);
+        self.settle_toys(settings, pet_at, desk, dt as f32);
         if held && let Some(p) = pointer {
             let on_box = box_at(settings, self.dpi).is_some_and(|at| loot::near(at, p, BOX * self.dpi * 1.8));
             if on_box && self.press_from.is_none() {
@@ -202,6 +209,7 @@ impl Fetch {
             }
         }
         self.last = pointer;
+        let toy_scale = self.toy_scale(settings);
         if !self.held
             && !self.stored
             && !self.carrying
@@ -219,11 +227,11 @@ impl Fetch {
                 .and_then(|desk| desk.at(ball.0, ball.1).map(|i| desk.screens[i]))
                 .map(|screen| (screen.y + screen.h - 8.0) as f32)
                 .unwrap_or(pet_at.1 as f32);
-            self.toys[0].step(dt as f32, floor, self.dpi);
+            self.toys[0].step(dt as f32, floor, toy_scale);
             if let Some(desk) = desk
                 && let Some(bounds) = desk_bounds(desk)
             {
-                self.toys[0].keep_in(bounds.0, bounds.1, bounds.2, bounds.3, self.dpi);
+                self.toys[0].keep_in(bounds.0, bounds.1, bounds.2, bounds.3, toy_scale);
             }
             let at = self.toys[0].centre();
             *ball = (f64::from(at.x), f64::from(at.y));
@@ -239,7 +247,7 @@ impl Fetch {
                         self.toys[i].shove(
                             pitterpat_core::glam::vec2(p.0 as f32, p.1 as f32),
                             pitterpat_core::glam::vec2(flick.0 as f32, flick.1 as f32),
-                            self.dpi,
+                            toy_scale,
                         );
                     }
                 }
@@ -337,6 +345,28 @@ impl Fetch {
                 self.live |= bit;
             } else if want & bit == 0 {
                 self.live &= !bit;
+            }
+        }
+    }
+
+    fn toy_scale(&self, settings: &Settings) -> f32 {
+        self.dpi * settings.toy_size.max(0.8) * (self.pet_px / 96.0).clamp(0.45, 7.5)
+    }
+
+    fn settle_toys(&mut self, settings: &Settings, pet_at: (f64, f64), desk: Option<&Desk>, dt: f32) {
+        let scale = self.toy_scale(settings);
+        let floor = desk
+            .and_then(|desk| desk.at(pet_at.0, pet_at.1).map(|i| desk.screens[i]))
+            .map(|screen| (screen.y + screen.h - 8.0) as f32)
+            .unwrap_or(pet_at.1 as f32 + 40.0);
+        let bounds = desk.and_then(desk_bounds);
+        for i in 0..pitterpat_core::toys::COUNT {
+            if self.live & (1 << i) == 0 || (i == 0 && (!self.stored || self.held)) {
+                continue;
+            }
+            self.toys[i].step(dt, floor, scale);
+            if let Some(bounds) = bounds {
+                self.toys[i].keep_in(bounds.0, bounds.1, bounds.2, bounds.3, scale);
             }
         }
     }
