@@ -334,6 +334,9 @@ impl Stage for X11 {
                 let _ = self.conn.unmap_window(pane.window);
                 pane.shown = false;
             }
+            pane.pixels.clear();
+            pane.pixels.shrink_to_fit();
+            pane.size = (1, 1);
         }
         self.order_pet_over_yard()?;
         Ok(())
@@ -365,6 +368,9 @@ impl Stage for X11 {
                 let _ = self.conn.unmap_window(pane.window);
                 pane.shown = false;
             }
+            pane.pixels.clear();
+            pane.pixels.shrink_to_fit();
+            pane.size = (1, 1);
         }
         let _ = self.conn.flush();
     }

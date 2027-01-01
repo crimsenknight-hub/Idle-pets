@@ -147,8 +147,9 @@ impl Canvas {
 
     fn size(&mut self, scale: f32, ss: usize) {
         let width = (scale * 2.5).ceil() as usize;
-        let height = (scale * 2.35).ceil() as usize;
-        self.anchor = Vec2::new(width as f32 * 0.5, height as f32 * 0.74);
+        let body = (scale * 2.35).ceil() as usize;
+        let height = body + (scale * 0.55).ceil() as usize;
+        self.anchor = Vec2::new(width as f32 * 0.5, body as f32 * 0.74);
         if (width, height, ss) != (self.width, self.height, self.ss) {
             self.width = width;
             self.height = height;

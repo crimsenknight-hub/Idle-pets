@@ -434,6 +434,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             elapsed,
             reach,
         });
+        fetch.hear_click(clicked);
         fetch.tick(&mut kept, &mut pet, at, pointer, held, elapsed, reach, Some(&desk));
         stage.catch_yard(fetch.catches_pointer(&kept, pointer));
         let felt = Input {
@@ -531,6 +532,8 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             top,
             scale,
             puffs: pet.has_puffs(),
+            emote: settings.mood_bubbles.then(|| pet.emote()).flatten(),
+            carrying: fetch.carried_toy().is_some(),
         };
         if shown.as_ref().is_none_or(|s| picture.differs(s)) {
             pet.draw(&mut canvas, scale, settings.look.outline, scale < 280.0);
@@ -551,6 +554,74 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                     settings.home_style,
                     &mut bed_lip,
                 );
+            }
+            if !settings.name.is_empty() {
+                let name_at = vec2(
+                    canvas.anchor.x + ((at.0 - draw_at.0) * screen.density) as f32,
+                    canvas.anchor.y + ((at.1 - draw_at.1) * screen.density) as f32 + 36.0 * dpi,
+                );
+                let mut plate = Layer {
+                    width: canvas.width,
+                    height: canvas.height,
+                    pixels: std::mem::take(&mut canvas.pixels),
+                };
+                yard::plate(
+                    &mut plate,
+                    name_at,
+                    dpi,
+                    yard::Plate {
+                        name: &settings.name,
+                        design: 0,
+                        border: settings.outfit.border,
+                        ink: settings.name_ink,
+                        back: settings.name_back,
+                        edge: settings.name_edge,
+                    },
+                );
+                canvas.pixels = plate.pixels;
+            }
+            if settings.mood_bubbles
+                && let Some(mark) = pet.emote()
+            {
+                let local =
+                    emote_local(&pet, &canvas, screen.density, dpi, pet_px, elapsed, &mut bubble_glide);
+                let held = yard::emote_clamp(local, dpi, canvas.width, canvas.height);
+                let mut plate = Layer {
+                    width: canvas.width,
+                    height: canvas.height,
+                    pixels: std::mem::take(&mut canvas.pixels),
+                };
+                yard::emote(&mut plate, held, dpi, mark);
+                canvas.pixels = plate.pixels;
+            } else {
+                bubble_glide.rest();
+            }
+            if let Some(toy) = fetch.carried_toy() {
+                let pose = pet.pose();
+                let bones = pose.bones(&pet.model.blueprint);
+                let unit = pet_px * dpi;
+                let head = canvas.anchor
+                    + ground_to_screen(
+                        bones[pitterpat_core::anatomy::HEAD]
+                            .transform_point3(pet.model.blueprint.head_centre),
+                    ) * unit;
+                let ahead = ground_to_screen(
+                    pitterpat_core::glam::Quat::from_rotation_z(pet.heading())
+                        * pitterpat_core::glam::Vec3::X,
+                );
+                let mouth = head + ahead * (18.0 * dpi);
+                let mut shown = toy;
+                let shift = mouth - shown.centre();
+                for blob in &mut shown.blobs {
+                    *blob += shift;
+                }
+                let mut plate = Layer {
+                    width: canvas.width,
+                    height: canvas.height,
+                    pixels: std::mem::take(&mut canvas.pixels),
+                };
+                shown.paint(&mut plate, fetch_scale(&settings, dpi, pet_px));
+                canvas.pixels = plate.pixels;
             }
             let faded = settings.see_through > 0.0;
             let kept = faded.then(|| canvas.pixels.clone());
@@ -664,12 +735,17 @@ struct Picture {
     top: f64,
     scale: f32,
     puffs: bool,
+    emote: Option<char>,
+    carrying: bool,
 }
 
 impl Picture {
     fn differs(&self, from: &Picture) -> bool {
         self.puffs
             || from.puffs
+            || self.emote != from.emote
+            || self.carrying
+            || from.carrying
             || (self.look, self.outfit, self.scale) != (from.look, from.outfit, from.scale)
             || self.name != from.name
             || (self.left - from.left).abs() + (self.top - from.top).abs() > 0.1
@@ -760,9 +836,9 @@ fn show_yard(
     settings: &Settings,
     pet: &Pet,
     pet_at: (f64, f64),
-    draw_at: (f64, f64),
-    canvas: &Canvas,
-    density: f64,
+    _draw_at: (f64, f64),
+    _canvas: &Canvas,
+    _density: f64,
     prints: &[(f64, f64, u8, f32, f32)],
     play: &Play,
     fetch: &Fetch,
@@ -775,119 +851,78 @@ fn show_yard(
     backs: &mut Vec<Layer>,
     yard_key: &mut String,
     yard_holds: &mut Vec<Option<YardHold>>,
-    stills: &mut Vec<Layer>,
-    still_keys: &mut Vec<String>,
-    bubble_glide: &mut yard::BubbleGlide,
+    _stills: &mut Vec<Layer>,
+    _still_keys: &mut Vec<String>,
+    _bubble_glide: &mut yard::BubbleGlide,
     yard_bytes: &mut usize,
 ) -> Result<(), Failure> {
-    let mut spots = Vec::new();
-    spots.push(pet_at);
-    spots.extend(settings.shown_home());
-    spots.extend(settings.shown_food());
-    spots.extend(settings.shown_water());
-    spots.extend(prints.iter().map(|p| (p.0, p.1)));
-    spots.extend(play.spots(settings, pet_at));
-    spots.extend(fetch.spots(settings, pet_at));
-    let bubble = (settings.mood_bubbles)
-        .then(|| pet.emote())
-        .flatten()
-        .map(|_| emote_spot(pet, canvas, draw_at, density, dpi, pet_px, seconds, bubble_glide));
-    if bubble.is_none() {
-        bubble_glide.rest();
-    }
-    if let Some(bubble) = bubble {
-        spots.push(bubble);
-    }
-    if spots.is_empty() {
+    let clusters = yard_clusters(settings, pet_at, prints, play, fetch, desk, screen);
+    if clusters.is_empty() {
         stage.hide_yard();
         yard_key.clear();
         return Ok(());
     }
+    let spots: Vec<(f64, f64)> = clusters.iter().flat_map(|cluster| cluster.spots.iter().copied()).collect();
     let key = yard_mark(settings, pet, pet_at, prints, &spots, dpi, pet_px);
     if key == *yard_key {
         return Ok(());
     }
     *yard_key = key;
     let pad = yard_pad(settings, pet_px, dpi);
-    let screens = if desk.screens.is_empty() { vec![screen] } else { desk.screens.clone() };
-    yard_holds.resize(screens.len(), None);
-    layers.resize_with(screens.len(), || Layer::new(8, 8));
-    backs.resize_with(screens.len(), || Layer::new(8, 8));
-    stills.resize_with(screens.len(), || Layer::new(8, 8));
-    still_keys.resize(screens.len(), String::new());
+    yard_holds.resize(clusters.len(), None);
+    layers.resize_with(clusters.len(), || Layer::new(8, 8));
+    backs.resize_with(clusters.len(), || Layer::new(8, 8));
+    _stills.clear();
+    _still_keys.clear();
     let mut views = Vec::new();
     let mut shown = Vec::new();
     *yard_bytes = 0;
-    for (index, pane) in screens.iter().copied().enumerate() {
-        let here: Vec<(f64, f64)> = spots
-            .iter()
-            .copied()
-            .filter(|p| desk.at(p.0, p.1).unwrap_or(0) == index || screens.len() == 1)
-            .collect();
-        if here.is_empty() {
-            yard_holds[index] = None;
-            continue;
-        }
-        let (left, top, width, height) = stick_yard(
-            &mut yard_holds[index],
-            clip_yard(yard_layout(&here, pad), pane),
-            pane,
-            &here,
-            seconds,
-        );
+    for (index, cluster) in clusters.iter().enumerate() {
+        let pane = cluster.screen;
+        let here = &cluster.spots;
+        let (left, top, width, height) =
+            stick_yard(&mut yard_holds[index], clip_yard(yard_layout(here, pad), pane), pane, here, seconds);
         let back = &mut backs[index];
-        let still = &mut stills[index];
         back.fit(width, height);
+        if back.pixels.capacity() > width.saturating_mul(height).saturating_mul(2) {
+            back.pixels.shrink_to_fit();
+        }
+        back.clear();
         let at = |p: (f64, f64)| vec2((p.0 - left) as f32, (p.1 - top) as f32);
-        let still_here = settings.shown_home().is_some_and(|p| overlay_on_pane(p, left, top, width, height))
-            || settings.shown_food().is_some_and(|p| overlay_on_pane(p, left, top, width, height))
-            || settings.shown_water().is_some_and(|p| overlay_on_pane(p, left, top, width, height));
-        if still_here {
-            let still_now = still_mark(settings, left, top, width, height, dpi, pet_px);
-            if still_now != still_keys[index] || still.width != width || still.height != height {
-                still.fit(width, height);
-                if let Some(home) =
-                    settings.shown_home().filter(|p| overlay_on_pane(*p, left, top, width, height))
-                {
-                    let home_scale = pitterpat_core::homes::bed_scale_for(pet_px) * dpi;
-                    yard::home(still, at(home), home_scale, settings.home_style);
-                }
-                if let Some(food) =
-                    settings.shown_food().filter(|p| overlay_on_pane(*p, left, top, width, height))
-                {
-                    yard::bowl_look(
-                        still,
-                        at(food),
-                        dpi,
-                        settings.food_fill,
-                        false,
-                        settings.bowl_skin,
-                        settings.bowl_colour,
-                    );
-                }
-                if let Some(water) =
-                    settings.shown_water().filter(|p| overlay_on_pane(*p, left, top, width, height))
-                {
-                    yard::bowl_look(
-                        still,
-                        at(water),
-                        dpi,
-                        settings.water_fill,
-                        true,
-                        settings.bowl_skin,
-                        settings.bowl_colour,
-                    );
-                }
-                still_keys[index] = still_now;
-                YARD_FULL_REDRAWS.fetch_add(1, Ordering::Relaxed);
+        if cluster.home {
+            if let Some(home) =
+                settings.shown_home().filter(|p| overlay_on_pane(*p, left, top, width, height))
+            {
+                let home_scale = pitterpat_core::homes::bed_scale_for(pet_px) * dpi;
+                yard::home(back, at(home), home_scale, settings.home_style);
             }
-            if still.pixels.len() == back.pixels.len() {
-                back.pixels.copy_from_slice(&still.pixels);
-            } else {
-                back.clear();
+            if let Some(food) =
+                settings.shown_food().filter(|p| overlay_on_pane(*p, left, top, width, height))
+            {
+                yard::bowl_look(
+                    back,
+                    at(food),
+                    dpi,
+                    settings.food_fill,
+                    false,
+                    settings.bowl_skin,
+                    settings.bowl_colour,
+                );
             }
-        } else {
-            back.clear();
+            if let Some(water) =
+                settings.shown_water().filter(|p| overlay_on_pane(*p, left, top, width, height))
+            {
+                yard::bowl_look(
+                    back,
+                    at(water),
+                    dpi,
+                    settings.water_fill,
+                    true,
+                    settings.bowl_skin,
+                    settings.bowl_colour,
+                );
+            }
+            YARD_FULL_REDRAWS.fetch_add(1, Ordering::Relaxed);
         }
         for (i, print) in prints.iter().enumerate() {
             if !overlay_near_pane((print.0, print.1), left, top, width, height, 24.0) {
@@ -905,28 +940,6 @@ fn show_yard(
                 print.3,
             );
         }
-        if !settings.name.is_empty() && overlay_on_pane(pet_at, left, top, width, height) {
-            yard::plate(
-                back,
-                at(pet_at) + vec2(0.0, 36.0 * dpi),
-                dpi,
-                yard::Plate {
-                    name: &settings.name,
-                    design: 0,
-                    border: settings.outfit.border,
-                    ink: settings.name_ink,
-                    back: settings.name_back,
-                    edge: settings.name_edge,
-                },
-            );
-        }
-        if let (Some(mark), Some(bubble)) = (pet.emote(), bubble)
-            && overlay_on_pane(bubble, left, top, width, height)
-        {
-            let local = at(bubble);
-            let held = yard::emote_clamp(local, dpi, back.width, back.height);
-            yard::emote(back, held, dpi, mark);
-        }
         play.draw(back, settings, pet_at, (left, top));
         fetch.draw(back, settings, (left, top));
         if settings.see_through > 0.0 {
@@ -935,6 +948,9 @@ fn show_yard(
         YARD_REDRAWS.fetch_add(1, Ordering::Relaxed);
         *yard_bytes += back.pixels.len() * 4;
         std::mem::swap(&mut layers[index], back);
+        if layers[index].pixels.capacity() > layers[index].pixels.len().saturating_mul(2) {
+            layers[index].pixels.shrink_to_fit();
+        }
         shown.push((index, left as i32, top as i32));
     }
     for (index, left, top) in shown {
@@ -962,7 +978,7 @@ fn clip_yard(layout: (f64, f64, usize, usize), screen: crate::desk::Screen) -> (
 }
 
 const YARD_STEP: usize = 256;
-const YARD_SHRINK: f32 = 12.0;
+const YARD_SHRINK: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug)]
 struct YardHold {
@@ -1029,7 +1045,7 @@ fn stick_yard(
     held: &mut Option<YardHold>,
     layout: (f64, f64, usize, usize),
     screen: crate::desk::Screen,
-    spots: &[(f64, f64)],
+    _spots: &[(f64, f64)],
     seconds: f32,
 ) -> (f64, f64, usize, usize) {
     let (left, top, width, height) = layout;
@@ -1047,19 +1063,10 @@ fn stick_yard(
         return hold.rect();
     }
     let slack = 48.0;
-    let mut next_left = (left - slack).floor();
-    let mut next_top = (top - slack).floor();
-    let mut next_w = width + (slack * 2.0) as usize;
-    let mut next_h = height + (slack * 2.0) as usize;
-    let screen_w = screen.w.ceil().max(8.0) as usize;
-    let screen_h = screen.h.ceil().max(8.0) as usize;
-    let gathered = spots.iter().all(|p| screen.contains(p.0, p.1));
-    if gathered && (next_w > screen_w || next_h > screen_h) {
-        next_left = screen.x;
-        next_top = screen.y;
-        next_w = screen_w;
-        next_h = screen_h;
-    }
+    let next_left = (left - slack).floor();
+    let next_top = (top - slack).floor();
+    let next_w = width + (slack * 2.0) as usize;
+    let next_h = height + (slack * 2.0) as usize;
     let grown = if let Some(hold) = *held {
         union_pane(hold.rect(), (next_left, next_top, next_w, next_h))
     } else {
@@ -1069,31 +1076,6 @@ fn stick_yard(
     *held =
         Some(YardHold { left: clipped.0, top: clipped.1, width: clipped.2, height: clipped.3, idle: 0.0 });
     clipped
-}
-
-fn still_mark(
-    settings: &Settings,
-    left: f64,
-    top: f64,
-    width: usize,
-    height: usize,
-    dpi: f32,
-    pet_px: f32,
-) -> String {
-    format!(
-        "{left}|{top}|{width}|{height}|{}|{}|{:?}|{:?}|{:?}|{}|{}|{}|{}|{}|{}",
-        pitterpat_core::homes::scale_key(dpi),
-        pitterpat_core::homes::scale_key(pet_px / 96.0),
-        settings.shown_home(),
-        settings.shown_food(),
-        settings.shown_water(),
-        settings.home_style,
-        settings.food_fill,
-        settings.water_fill,
-        settings.bowl_skin,
-        settings.bowl_colour,
-        settings.show_home as u8 + (settings.show_bowls as u8) * 2
-    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1144,6 +1126,91 @@ fn emote_spot(
     let origin_x = draw_at.0 - f64::from(canvas.anchor.x) / density;
     let origin_y = draw_at.1 - f64::from(canvas.anchor.y) / density;
     (origin_x + f64::from(placed.x) / density, origin_y + f64::from(placed.y) / density)
+}
+
+fn emote_local(
+    pet: &Pet,
+    canvas: &Canvas,
+    density: f64,
+    dpi: f32,
+    pet_px: f32,
+    seconds: f32,
+    glide: &mut yard::BubbleGlide,
+) -> Vec2 {
+    let screen = emote_spot(pet, canvas, (0.0, 0.0), density, dpi, pet_px, seconds, glide);
+    vec2(
+        (screen.0 * density + f64::from(canvas.anchor.x)) as f32,
+        (screen.1 * density + f64::from(canvas.anchor.y)) as f32,
+    )
+}
+
+struct YardCluster {
+    screen: crate::desk::Screen,
+    spots: Vec<(f64, f64)>,
+    home: bool,
+}
+
+fn screen_of(desk: &crate::desk::Desk, fallback: crate::desk::Screen, at: (f64, f64)) -> crate::desk::Screen {
+    desk.at(at.0, at.1).map(|i| desk.screens[i]).unwrap_or(fallback)
+}
+
+fn yard_clusters(
+    settings: &Settings,
+    pet_at: (f64, f64),
+    prints: &[(f64, f64, u8, f32, f32)],
+    play: &Play,
+    fetch: &Fetch,
+    desk: &crate::desk::Desk,
+    fallback: crate::desk::Screen,
+) -> Vec<YardCluster> {
+    let mut clusters = Vec::new();
+    let mut home_spots = Vec::new();
+    home_spots.extend(settings.shown_home());
+    home_spots.extend(settings.shown_food());
+    home_spots.extend(settings.shown_water());
+    home_spots.extend(play.spots(settings, pet_at));
+    if settings.toy_box
+        && let Some(chest) = settings.toy_box_at.or(settings.shown_home())
+    {
+        home_spots.push(chest);
+    }
+    let screens = if desk.screens.is_empty() { vec![fallback] } else { desk.screens.clone() };
+    for screen in screens {
+        let spots: Vec<_> = home_spots.iter().copied().filter(|p| screen.contains(p.0, p.1)).collect();
+        if !spots.is_empty() {
+            clusters.push(YardCluster { screen, spots, home: true });
+        }
+    }
+    for spot in fetch.toy_spots(settings) {
+        let screen = screen_of(desk, fallback, spot);
+        if let Some(cluster) = clusters.iter_mut().find(|cluster| {
+            !cluster.home
+                && cluster.screen.x == screen.x
+                && cluster.spots.iter().any(|held| (held.0 - spot.0).hypot(held.1 - spot.1) < 80.0)
+        }) {
+            cluster.spots.push(spot);
+        } else if !clusters.iter().any(|cluster| {
+            cluster.home
+                && cluster.screen.x == screen.x
+                && cluster.spots.iter().any(|held| (held.0 - spot.0).hypot(held.1 - spot.1) < 220.0)
+        }) {
+            clusters.push(YardCluster { screen, spots: vec![spot], home: false });
+        } else if let Some(cluster) =
+            clusters.iter_mut().find(|cluster| cluster.home && cluster.screen.x == screen.x)
+        {
+            cluster.spots.push(spot);
+        }
+    }
+    for print in prints {
+        let spot = (print.0, print.1);
+        let screen = screen_of(desk, fallback, spot);
+        clusters.push(YardCluster { screen, spots: vec![spot], home: false });
+    }
+    clusters
+}
+
+fn fetch_scale(settings: &Settings, dpi: f32, pet_px: f32) -> f32 {
+    dpi * settings.toy_size.max(0.8) * (pet_px / 96.0).clamp(0.45, 7.5)
 }
 
 fn yard_pad(settings: &Settings, pet_px: f32, dpi: f32) -> f64 {
@@ -1344,10 +1411,10 @@ mod tests {
         let src = include_str!("run.rs");
         let yard = src.split("fn show_yard").nth(1).unwrap().split("fn clip_yard").next().unwrap();
         assert!(yard.contains("track_turned"), "{yard}");
-        assert!(yard.contains("overlay_on_pane(bubble"), "{yard}");
-        assert!(yard.contains("overlay_on_pane(pet_at"), "{yard}");
+        assert!(!yard.contains("yard::emote"), "{yard}");
         let frame = src.split("pet.draw").nth(1).unwrap().split("show_yard").next().unwrap();
         assert!(!frame.contains("track_turned"), "{frame}");
+        assert!(frame.contains("yard::emote"), "{frame}");
     }
 
     #[test]
@@ -1552,6 +1619,67 @@ mod tests {
             let laid = super::clip_yard(super::yard_layout(&here, 180.0), screen);
             assert!(laid.2 < 800 && laid.3 < 800, "{laid:?}");
             assert!(laid.2 * laid.3 * 4 < 2_000_000, "{laid:?}");
+        }
+    }
+
+    #[test]
+    fn a_far_toy_gets_its_own_yard_pane_instead_of_one_monitor_wide_pane() {
+        let screen = crate::desk::Screen { x: 0.0, y: 0.0, w: 1920.0, h: 1080.0, scale: 1.0, density: 1.0 };
+        let desk = crate::desk::Desk::new(vec![screen]);
+        let mut settings = crate::settings::Settings {
+            home: Some((240.0, 720.0)),
+            show_home: true,
+            toy_box: true,
+            toy_box_at: Some((180.0, 760.0)),
+            gacha: false,
+            toys_out: 2,
+            ..crate::settings::Settings::default()
+        };
+        let mut fetch = crate::fetch::Fetch::new();
+        let mut pet = pitterpat_core::pet::Pet::new(
+            pitterpat_core::look::Look::default().species,
+            0,
+            pitterpat_core::wear::Accessory::None,
+            1,
+        );
+        fetch.tick(&mut settings, &mut pet, (240.0, 720.0), None, false, 0.05, 96.0, Some(&desk));
+        let toy = fetch.toy_centre(1);
+        fetch.tick(
+            &mut settings,
+            &mut pet,
+            (240.0, 720.0),
+            Some((f64::from(toy.0), f64::from(toy.1))),
+            true,
+            0.05,
+            96.0,
+            Some(&desk),
+        );
+        fetch.tick(
+            &mut settings,
+            &mut pet,
+            (240.0, 720.0),
+            Some((1500.0, 240.0)),
+            true,
+            0.05,
+            96.0,
+            Some(&desk),
+        );
+        fetch.tick(
+            &mut settings,
+            &mut pet,
+            (240.0, 720.0),
+            Some((1500.0, 240.0)),
+            false,
+            0.05,
+            96.0,
+            Some(&desk),
+        );
+        let play = crate::play::Play::new(1);
+        let clusters = super::yard_clusters(&settings, (240.0, 720.0), &[], &play, &fetch, &desk, screen);
+        assert!(clusters.len() >= 2, "home and toy shared one pane: {}", clusters.len());
+        for cluster in &clusters {
+            let laid = super::clip_yard(super::yard_layout(&cluster.spots, 160.0), cluster.screen);
+            assert!(laid.2 < 900 && laid.3 < 700, "{laid:?}");
         }
     }
 }

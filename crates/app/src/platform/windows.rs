@@ -465,7 +465,11 @@ impl Windows {
     }
 
     fn resize(&mut self, size: (i32, i32)) -> Result<(), Failure> {
-        let capacity = held_capacity(self.capacity, size);
+        let capacity = if size.0 * 2 < self.capacity.0 || size.1 * 2 < self.capacity.1 {
+            size
+        } else {
+            held_capacity(self.capacity, size)
+        };
         if self.capacity == capacity && !self.bitmap.is_null() {
             self.size = size;
             return Ok(());
@@ -674,8 +678,8 @@ fn sheet(area: Area, screens: &[Screen]) -> Area {
     cover.map_or(area, |held| area.clip(held))
 }
 
-fn page_for(pet: Area, screen: &Screen, filmed: bool, screens: &[Screen]) -> Area {
-    let page = if filmed { Area::of(screen) } else { sheet(pet, screens) };
+fn page_for(pet: Area, _screen: &Screen, _filmed: bool, screens: &[Screen]) -> Area {
+    let page = sheet(pet, screens);
     let page = if page.size().0 > 0 && page.size().1 > 0 { page } else { pet };
     shy(page, screens)
 }
@@ -1082,10 +1086,7 @@ impl Stage for Windows {
             show_yard_pane(&mut self.yards[index], view)?;
         }
         for pane in self.yards.iter_mut().skip(yards.len()) {
-            if pane.shown {
-                unsafe { ShowWindow(pane.window, SW_HIDE) };
-                pane.shown = false;
-            }
+            free_yard_pane(pane);
         }
         self.order_pet_over_yard();
         Ok(())
@@ -1107,12 +1108,27 @@ impl Stage for Windows {
     fn hide_yard(&mut self) {
         self.catch_yard(false);
         for pane in &mut self.yards {
-            if pane.shown {
-                unsafe { ShowWindow(pane.window, SW_HIDE) };
-                pane.shown = false;
-            }
+            free_yard_pane(pane);
         }
     }
+}
+
+fn free_yard_pane(pane: &mut YardPane) {
+    if pane.shown {
+        unsafe { ShowWindow(pane.window, SW_HIDE) };
+        pane.shown = false;
+    }
+    unsafe {
+        if !pane.bitmap.is_null() {
+            DeleteObject(pane.bitmap);
+        }
+    }
+    pane.bitmap = null_mut();
+    pane.bits = null_mut();
+    pane.size = (0, 0);
+    pane.capacity = (0, 0);
+    pane.pixels.clear();
+    pane.pixels.shrink_to_fit();
 }
 
 fn show_yard_pane(pane: &mut YardPane, view: &YardView<'_>) -> Result<(), Failure> {
@@ -1133,7 +1149,11 @@ fn show_yard_pane(pane: &mut YardPane, view: &YardView<'_>) -> Result<(), Failur
         return Ok(());
     }
     let moved = pane.size != size || pane.at != (left, top) || !pane.shown;
-    let capacity = held_capacity(pane.capacity, size);
+    let capacity = if size.0 * 2 < pane.capacity.0 || size.1 * 2 < pane.capacity.1 {
+        size
+    } else {
+        held_capacity(pane.capacity, size)
+    };
     if pane.capacity != capacity || pane.bitmap.is_null() {
         let (bitmap, bits) = picture(capacity)?;
         unsafe {
@@ -1353,7 +1373,7 @@ mod tests {
     fn a_canvas_bigger_than_the_screen_uses_the_screen_page() {
         let screen = Screen { x: 0.0, y: 0.0, w: 1280.0, h: 720.0, scale: 1.0, density: 1.0 };
         let wide = (680.0 * 2.5f32).ceil() as i32;
-        let tall = (680.0 * 2.35f32).ceil() as i32;
+        let tall = (680.0 * 2.35f32).ceil() as i32 + (680.0 * 0.55f32).ceil() as i32;
         assert!(wide as f64 > screen.w && tall as f64 > screen.h);
         let pet = Area::at(-200, -400, wide, tall);
         let page = page_for(pet, &screen, false, &[screen]);
@@ -1362,7 +1382,12 @@ mod tests {
         let small = Area::at(40, 50, 240, 220);
         assert_eq!(page_for(small, &screen, false, &[screen]), small);
         let filmed = page_for(pet, &screen, true, &[screen]);
-        assert_eq!(filmed.size(), (1280, 719));
+        assert_eq!(filmed, page_for(pet, &screen, false, &[screen]));
+        assert!(filmed.size().0 < 1280 && filmed.size().1 < 720, "{filmed:?}");
+        let tiny = Area::at(40, 50, 240, 226);
+        let page = page_for(tiny, &screen, false, &[screen]);
+        assert_eq!(page, tiny);
+        assert_ne!(page.size(), (1920, 1079));
     }
 
     fn desk() -> [Screen; 3] {
@@ -1375,7 +1400,7 @@ mod tests {
 
     fn canvas_at(x: f64, y: f64, pet: f32) -> Area {
         let width = (pet * 2.5).ceil() as i32;
-        let height = (pet * 2.35).ceil() as i32;
+        let height = (pet * 2.35).ceil() as i32 + (pet * 0.55).ceil() as i32;
         let left = (x - f64::from(width) * 0.5).floor() as i32;
         let top = (y - f64::from(height) * 0.74).floor() as i32;
         Area::at(left, top, width, height)

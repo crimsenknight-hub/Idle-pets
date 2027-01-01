@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2027-01-01 (log.md to 2027-01-01). v1.2.17 is released. v1.2.18-test2 keeps each yard pane on a snapped grow-only buffer and draws the mood bubble only on the pane that holds the pet. Waiting for Dylin to test. Paw prints, the bed, bowls and the toy chest stay in the yard under the pet. A nap at home settles on the bed.
+As of 2027-01-01 (log.md to 2027-01-01). v1.2.17 is released. v1.2.18-test3 sizes the pet window to the pet, splits the yard into small panes, and lets Follow throws and Playtime use bat, hard hit, carry home and carry to the cursor. Waiting for Dylin to test. Paw prints, the bed, bowls and the toy chest stay in the yard under the pet. A nap at home settles on the bed.
 
 ## In progress
 
