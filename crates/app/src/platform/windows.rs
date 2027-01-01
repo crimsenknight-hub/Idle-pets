@@ -678,8 +678,8 @@ fn sheet(area: Area, screens: &[Screen]) -> Area {
     cover.map_or(area, |held| area.clip(held))
 }
 
-fn page_for(pet: Area, _screen: &Screen, _filmed: bool, screens: &[Screen]) -> Area {
-    let page = sheet(pet, screens);
+fn page_for(pet: Area, screen: &Screen, filmed: bool, screens: &[Screen]) -> Area {
+    let page = if filmed { Area::of(screen) } else { sheet(pet, screens) };
     let page = if page.size().0 > 0 && page.size().1 > 0 { page } else { pet };
     shy(page, screens)
 }
@@ -1149,11 +1149,7 @@ fn show_yard_pane(pane: &mut YardPane, view: &YardView<'_>) -> Result<(), Failur
         return Ok(());
     }
     let moved = pane.size != size || pane.at != (left, top) || !pane.shown;
-    let capacity = if size.0 * 2 < pane.capacity.0 || size.1 * 2 < pane.capacity.1 {
-        size
-    } else {
-        held_capacity(pane.capacity, size)
-    };
+    let capacity = size;
     if pane.capacity != capacity || pane.bitmap.is_null() {
         let (bitmap, bits) = picture(capacity)?;
         unsafe {
@@ -1382,9 +1378,8 @@ mod tests {
         let small = Area::at(40, 50, 240, 220);
         assert_eq!(page_for(small, &screen, false, &[screen]), small);
         let filmed = page_for(pet, &screen, true, &[screen]);
-        assert_eq!(filmed, page_for(pet, &screen, false, &[screen]));
-        assert!(filmed.size().0 <= 1280 && filmed.size().1 < 720, "{filmed:?}");
-        assert!(filmed.size().0 <= wide && filmed.size().1 <= tall, "{filmed:?}");
+        assert_ne!(filmed, page);
+        assert_eq!(filmed.size(), (1280, 719));
         let tiny = Area::at(40, 50, 240, 226);
         let page = page_for(tiny, &screen, false, &[screen]);
         assert_eq!(page, tiny);

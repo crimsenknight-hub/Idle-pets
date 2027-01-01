@@ -95,11 +95,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
     let mut fetch = Fetch::new();
     let mut carry = crate::carry::Carry::default();
     let mut yard: Vec<Layer> = Vec::new();
-    let mut yard_back: Vec<Layer> = Vec::new();
     let mut yard_key = String::new();
-    let mut yard_holds: Vec<Option<YardHold>> = Vec::new();
-    let mut yard_still: Vec<Layer> = Vec::new();
-    let mut yard_still_key: Vec<String> = Vec::new();
     let mut yard_bytes = 0usize;
     let mut bubble_glide = yard::BubbleGlide::default();
     let mut bed_lip = Layer::new(8, 8);
@@ -120,7 +116,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             stage.hide_yard();
             stage.hide();
             report_stats();
-            report_memory(&canvas, &yard, &yard_back, &yard_still, &bed_lip, yard_bytes, true);
+            report_memory(&canvas, &yard, &bed_lip, yard_bytes, true);
             return Ok(Ending::Quit);
         }
         if crate::platform::save_now() {
@@ -676,11 +672,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         if settings.paused {
             stage.hide_yard();
             yard_key.clear();
-            yard_holds.clear();
-            yard_still_key.clear();
             yard.clear();
-            yard_back.clear();
-            yard_still.clear();
             bubble_glide.rest();
             play.saved();
         } else {
@@ -701,15 +693,10 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 screen,
                 &desk,
                 &mut yard,
-                &mut yard_back,
                 &mut yard_key,
-                &mut yard_holds,
-                &mut yard_still,
-                &mut yard_still_key,
-                &mut bubble_glide,
                 &mut yard_bytes,
             )?;
-            report_memory(&canvas, &yard, &yard_back, &yard_still, &bed_lip, yard_bytes, false);
+            report_memory(&canvas, &yard, &bed_lip, yard_bytes, false);
             play.saved();
         }
         let wanted = if fetch.toys_busy() { pet.wanted_fps().max(60.0) } else { pet.wanted_fps() };
@@ -800,15 +787,7 @@ fn layers_bytes(layers: &[Layer]) -> usize {
     layers.iter().map(layer_bytes).sum()
 }
 
-fn report_memory(
-    canvas: &Canvas,
-    yard: &[Layer],
-    back: &[Layer],
-    still: &[Layer],
-    lip: &Layer,
-    windows: usize,
-    force: bool,
-) {
+fn report_memory(canvas: &Canvas, yard: &[Layer], lip: &Layer, windows: usize, force: bool) {
     if std::env::var_os("PITTERPAT_STATS").is_none() {
         return;
     }
@@ -818,16 +797,17 @@ fn report_memory(
     if !force && LAST.swap(now, Ordering::Relaxed) == now {
         return;
     }
+    let sizes: Vec<String> = yard.iter().map(|layer| format!("{}x{}", layer.width, layer.height)).collect();
     eprintln!(
-        "pitterpat: pet canvas {} yard {} back {} still {} lip {} yard windows {} beds {} font 0",
+        "pitterpat: surfaces {} pet {} yards {} sizes {} lip {} beds {} font 0",
+        1 + yard.len(),
         canvas.held_bytes(),
         layers_bytes(yard),
-        layers_bytes(back),
-        layers_bytes(still),
+        sizes.join(","),
         layer_bytes(lip),
-        windows,
         pitterpat_core::homes::cache_bytes()
     );
+    let _ = windows;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -844,63 +824,50 @@ fn show_yard(
     fetch: &Fetch,
     dpi: f32,
     pet_px: f32,
-    seconds: f32,
+    _seconds: f32,
     screen: crate::desk::Screen,
     desk: &crate::desk::Desk,
     layers: &mut Vec<Layer>,
-    backs: &mut Vec<Layer>,
     yard_key: &mut String,
-    yard_holds: &mut Vec<Option<YardHold>>,
-    _stills: &mut Vec<Layer>,
-    _still_keys: &mut Vec<String>,
-    _bubble_glide: &mut yard::BubbleGlide,
     yard_bytes: &mut usize,
 ) -> Result<(), Failure> {
-    let clusters = yard_clusters(settings, pet_at, prints, play, fetch, desk, screen);
-    if clusters.is_empty() {
+    let surfaces = yard_surfaces(settings, pet_at, prints, play, fetch, desk, screen, pet_px, dpi);
+    if surfaces.is_empty() {
         stage.hide_yard();
         yard_key.clear();
+        layers.clear();
         return Ok(());
     }
-    let spots: Vec<(f64, f64)> = clusters.iter().flat_map(|cluster| cluster.spots.iter().copied()).collect();
-    let key = yard_mark(settings, pet, pet_at, prints, &spots, dpi, pet_px);
-    if key == *yard_key {
+    let key = surfaces
+        .iter()
+        .map(|surface| format!("{}:{}:{}:{}", surface.left, surface.top, surface.width, surface.height))
+        .collect::<Vec<_>>()
+        .join("|")
+        + &yard_mark(settings, pet, pet_at, prints, &[], dpi, pet_px);
+    if key == *yard_key && layers.len() == surfaces.len() {
         return Ok(());
     }
     *yard_key = key;
-    let pad = yard_pad(settings, pet_px, dpi);
-    yard_holds.resize(clusters.len(), None);
-    layers.resize_with(clusters.len(), || Layer::new(8, 8));
-    backs.resize_with(clusters.len(), || Layer::new(8, 8));
-    _stills.clear();
-    _still_keys.clear();
+    layers.resize_with(surfaces.len(), || Layer::new(8, 8));
+    layers.truncate(surfaces.len());
     let mut views = Vec::new();
-    let mut shown = Vec::new();
     *yard_bytes = 0;
-    for (index, cluster) in clusters.iter().enumerate() {
-        let pane = cluster.screen;
-        let here = &cluster.spots;
-        let (left, top, width, height) =
-            stick_yard(&mut yard_holds[index], clip_yard(yard_layout(here, pad), pane), pane, here, seconds);
-        let back = &mut backs[index];
-        back.fit(width, height);
-        if back.pixels.capacity() > width.saturating_mul(height).saturating_mul(2) {
-            back.pixels.shrink_to_fit();
+    for (index, surface) in surfaces.iter().enumerate() {
+        let layer = &mut layers[index];
+        if layer.width != surface.width || layer.height != surface.height {
+            layer.fit(surface.width, surface.height);
+        } else {
+            layer.clear();
         }
-        back.clear();
-        let at = |p: (f64, f64)| vec2((p.0 - left) as f32, (p.1 - top) as f32);
-        if cluster.home {
-            if let Some(home) =
-                settings.shown_home().filter(|p| overlay_on_pane(*p, left, top, width, height))
-            {
+        let at = |p: (f64, f64)| vec2((p.0 - surface.left) as f32, (p.1 - surface.top) as f32);
+        if surface.home {
+            if let Some(home) = settings.shown_home() {
                 let home_scale = pitterpat_core::homes::bed_scale_for(pet_px) * dpi;
-                yard::home(back, at(home), home_scale, settings.home_style);
+                yard::home(layer, at(home), home_scale, settings.home_style);
             }
-            if let Some(food) =
-                settings.shown_food().filter(|p| overlay_on_pane(*p, left, top, width, height))
-            {
+            if let Some(food) = settings.shown_food() {
                 yard::bowl_look(
-                    back,
+                    layer,
                     at(food),
                     dpi,
                     settings.food_fill,
@@ -909,11 +876,9 @@ fn show_yard(
                     settings.bowl_colour,
                 );
             }
-            if let Some(water) =
-                settings.shown_water().filter(|p| overlay_on_pane(*p, left, top, width, height))
-            {
+            if let Some(water) = settings.shown_water() {
                 yard::bowl_look(
-                    back,
+                    layer,
                     at(water),
                     dpi,
                     settings.water_fill,
@@ -922,48 +887,100 @@ fn show_yard(
                     settings.bowl_colour,
                 );
             }
-            YARD_FULL_REDRAWS.fetch_add(1, Ordering::Relaxed);
-        }
-        for (i, print) in prints.iter().enumerate() {
-            if !overlay_near_pane((print.0, print.1), left, top, width, height, 24.0) {
-                continue;
+            for (i, print) in prints.iter().enumerate() {
+                let fade = (1.0 - print.4 / PRINT_LIFE).clamp(0.0, 1.0) * (i + 1) as f32
+                    / prints.len().max(1) as f32;
+                yard::track_turned(
+                    layer,
+                    at((print.0, print.1)),
+                    dpi * (pet_px / 96.0).max(0.45),
+                    fade,
+                    print.2,
+                    settings.print_ink,
+                    print.3,
+                );
             }
-            let fade =
-                (1.0 - print.4 / PRINT_LIFE).clamp(0.0, 1.0) * (i + 1) as f32 / prints.len().max(1) as f32;
-            yard::track_turned(
-                back,
-                at((print.0, print.1)),
-                dpi * (pet_px / 96.0).max(0.45),
-                fade,
-                print.2,
-                settings.print_ink,
-                print.3,
-            );
+            play.draw(layer, settings, pet_at, (surface.left, surface.top));
+            fetch.draw_chest(layer, settings, (surface.left, surface.top));
+            YARD_FULL_REDRAWS.fetch_add(1, Ordering::Relaxed);
+        } else {
+            fetch.draw_toys(layer, settings, (surface.left, surface.top));
         }
-        play.draw(back, settings, pet_at, (left, top));
-        fetch.draw(back, settings, (left, top));
         if settings.see_through > 0.0 {
-            see_through(&mut back.pixels, settings.see_through);
+            see_through(&mut layer.pixels, settings.see_through);
         }
         YARD_REDRAWS.fetch_add(1, Ordering::Relaxed);
-        *yard_bytes += back.pixels.len() * 4;
-        std::mem::swap(&mut layers[index], back);
-        if layers[index].pixels.capacity() > layers[index].pixels.len().saturating_mul(2) {
-            layers[index].pixels.shrink_to_fit();
-        }
-        shown.push((index, left as i32, top as i32));
+        *yard_bytes += layer.pixels.len() * 4;
     }
-    for (index, left, top) in shown {
+    for (index, surface) in surfaces.iter().enumerate() {
         let layer = &layers[index];
-        views.push(YardView { pixels: &layer.pixels, width: layer.width, height: layer.height, left, top });
-    }
-    if views.is_empty() {
-        stage.hide_yard();
-        yard_key.clear();
-        return Ok(());
+        views.push(YardView {
+            pixels: &layer.pixels,
+            width: layer.width,
+            height: layer.height,
+            left: surface.left as i32,
+            top: surface.top as i32,
+        });
     }
     stage.show_yards(&views)?;
     Ok(())
+}
+
+struct YardSurface {
+    left: f64,
+    top: f64,
+    width: usize,
+    height: usize,
+    home: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn yard_surfaces(
+    settings: &Settings,
+    pet_at: (f64, f64),
+    prints: &[(f64, f64, u8, f32, f32)],
+    play: &Play,
+    fetch: &Fetch,
+    desk: &crate::desk::Desk,
+    fallback: crate::desk::Screen,
+    pet_px: f32,
+    dpi: f32,
+) -> Vec<YardSurface> {
+    let mut surfaces = Vec::new();
+    let mut home_spots = Vec::new();
+    home_spots.extend(settings.shown_home());
+    home_spots.extend(settings.shown_food());
+    home_spots.extend(settings.shown_water());
+    home_spots.extend(play.spots(settings, pet_at));
+    if settings.toy_box
+        && let Some(chest) = settings.toy_box_at.or(settings.shown_home())
+    {
+        home_spots.push(chest);
+    }
+    let home_screen = home_spots
+        .first()
+        .and_then(|spot| desk.at(spot.0, spot.1).map(|i| desk.screens[i]))
+        .unwrap_or(fallback);
+    home_spots.extend(
+        prints.iter().map(|print| (print.0, print.1)).filter(|print| home_screen.contains(print.0, print.1)),
+    );
+    if !home_spots.is_empty() {
+        let pad = yard_pad(settings, pet_px, dpi);
+        let (left, top, width, height) = clip_yard(yard_layout(&home_spots, pad), home_screen);
+        surfaces.push(YardSurface { left, top, width, height, home: true });
+    }
+    if fetch.toys_out()
+        && let Some(toy) = fetch.toy_monitor(desk, settings, pet_at).copied().or(Some(fallback))
+    {
+        surfaces.push(YardSurface {
+            left: toy.x,
+            top: toy.y,
+            width: toy.w.ceil().max(8.0) as usize,
+            height: toy.h.ceil().max(8.0) as usize,
+            home: false,
+        });
+    }
+    surfaces
 }
 
 fn clip_yard(layout: (f64, f64, usize, usize), screen: crate::desk::Screen) -> (f64, f64, usize, usize) {
@@ -975,107 +992,6 @@ fn clip_yard(layout: (f64, f64, usize, usize), screen: crate::desk::Screen) -> (
     let width = (right - left).ceil().max(8.0) as usize;
     let height = (bottom - top).ceil().max(8.0) as usize;
     (left, top, width, height)
-}
-
-const YARD_STEP: usize = 256;
-const YARD_SHRINK: f32 = 3.0;
-
-#[derive(Clone, Copy, Debug)]
-struct YardHold {
-    left: f64,
-    top: f64,
-    width: usize,
-    height: usize,
-    idle: f32,
-}
-
-impl YardHold {
-    fn rect(self) -> (f64, f64, usize, usize) {
-        (self.left, self.top, self.width, self.height)
-    }
-}
-
-fn overlay_on_pane(spot: (f64, f64), left: f64, top: f64, width: usize, height: usize) -> bool {
-    overlay_near_pane(spot, left, top, width, height, 0.0)
-}
-
-fn overlay_near_pane(spot: (f64, f64), left: f64, top: f64, width: usize, height: usize, pad: f64) -> bool {
-    spot.0 >= left - pad
-        && spot.1 >= top - pad
-        && spot.0 < left + width as f64 + pad
-        && spot.1 < top + height as f64 + pad
-}
-
-fn pane_holds(hold: YardHold, layout: (f64, f64, usize, usize)) -> bool {
-    let (left, top, width, height) = layout;
-    left >= hold.left
-        && top >= hold.top
-        && left + width as f64 <= hold.left + hold.width as f64
-        && top + height as f64 <= hold.top + hold.height as f64
-}
-
-fn snap_pane(n: usize) -> usize {
-    n.div_ceil(YARD_STEP).saturating_mul(YARD_STEP).max(YARD_STEP)
-}
-
-fn bucket_pane(layout: (f64, f64, usize, usize), screen: crate::desk::Screen) -> (f64, f64, usize, usize) {
-    let (mut left, mut top, width, height) = layout;
-    let screen_w = screen.w.ceil().max(8.0) as usize;
-    let screen_h = screen.h.ceil().max(8.0) as usize;
-    let width = snap_pane(width).min(screen_w);
-    let height = snap_pane(height).min(screen_h);
-    if left + width as f64 > screen.x + screen.w {
-        left = screen.x + screen.w - width as f64;
-    }
-    if top + height as f64 > screen.y + screen.h {
-        top = screen.y + screen.h - height as f64;
-    }
-    clip_yard((left.max(screen.x), top.max(screen.y), width, height), screen)
-}
-
-fn union_pane(a: (f64, f64, usize, usize), b: (f64, f64, usize, usize)) -> (f64, f64, usize, usize) {
-    let left = a.0.min(b.0);
-    let top = a.1.min(b.1);
-    let right = (a.0 + a.2 as f64).max(b.0 + b.2 as f64);
-    let bottom = (a.1 + a.3 as f64).max(b.1 + b.3 as f64);
-    (left, top, (right - left).ceil().max(8.0) as usize, (bottom - top).ceil().max(8.0) as usize)
-}
-
-fn stick_yard(
-    held: &mut Option<YardHold>,
-    layout: (f64, f64, usize, usize),
-    screen: crate::desk::Screen,
-    _spots: &[(f64, f64)],
-    seconds: f32,
-) -> (f64, f64, usize, usize) {
-    let (left, top, width, height) = layout;
-    if let Some(hold) = held.as_mut()
-        && pane_holds(*hold, layout)
-    {
-        hold.idle += seconds.max(0.0);
-        let tight = bucket_pane(layout, screen);
-        if hold.idle >= YARD_SHRINK
-            && (hold.width > tight.2 || hold.height > tight.3 || hold.left != tight.0 || hold.top != tight.1)
-        {
-            *hold = YardHold { left: tight.0, top: tight.1, width: tight.2, height: tight.3, idle: 0.0 };
-            return tight;
-        }
-        return hold.rect();
-    }
-    let slack = 48.0;
-    let next_left = (left - slack).floor();
-    let next_top = (top - slack).floor();
-    let next_w = width + (slack * 2.0) as usize;
-    let next_h = height + (slack * 2.0) as usize;
-    let grown = if let Some(hold) = *held {
-        union_pane(hold.rect(), (next_left, next_top, next_w, next_h))
-    } else {
-        (next_left, next_top, next_w, next_h)
-    };
-    let clipped = bucket_pane(clip_yard(grown, screen), screen);
-    *held =
-        Some(YardHold { left: clipped.0, top: clipped.1, width: clipped.2, height: clipped.3, idle: 0.0 });
-    clipped
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1142,71 +1058,6 @@ fn emote_local(
         (screen.0 * density + f64::from(canvas.anchor.x)) as f32,
         (screen.1 * density + f64::from(canvas.anchor.y)) as f32,
     )
-}
-
-struct YardCluster {
-    screen: crate::desk::Screen,
-    spots: Vec<(f64, f64)>,
-    home: bool,
-}
-
-fn screen_of(desk: &crate::desk::Desk, fallback: crate::desk::Screen, at: (f64, f64)) -> crate::desk::Screen {
-    desk.at(at.0, at.1).map(|i| desk.screens[i]).unwrap_or(fallback)
-}
-
-fn yard_clusters(
-    settings: &Settings,
-    pet_at: (f64, f64),
-    prints: &[(f64, f64, u8, f32, f32)],
-    play: &Play,
-    fetch: &Fetch,
-    desk: &crate::desk::Desk,
-    fallback: crate::desk::Screen,
-) -> Vec<YardCluster> {
-    let mut clusters = Vec::new();
-    let mut home_spots = Vec::new();
-    home_spots.extend(settings.shown_home());
-    home_spots.extend(settings.shown_food());
-    home_spots.extend(settings.shown_water());
-    home_spots.extend(play.spots(settings, pet_at));
-    if settings.toy_box
-        && let Some(chest) = settings.toy_box_at.or(settings.shown_home())
-    {
-        home_spots.push(chest);
-    }
-    let screens = if desk.screens.is_empty() { vec![fallback] } else { desk.screens.clone() };
-    for screen in screens {
-        let spots: Vec<_> = home_spots.iter().copied().filter(|p| screen.contains(p.0, p.1)).collect();
-        if !spots.is_empty() {
-            clusters.push(YardCluster { screen, spots, home: true });
-        }
-    }
-    for spot in fetch.toy_spots(settings) {
-        let screen = screen_of(desk, fallback, spot);
-        if let Some(cluster) = clusters.iter_mut().find(|cluster| {
-            !cluster.home
-                && cluster.screen.x == screen.x
-                && cluster.spots.iter().any(|held| (held.0 - spot.0).hypot(held.1 - spot.1) < 80.0)
-        }) {
-            cluster.spots.push(spot);
-        } else if !clusters.iter().any(|cluster| {
-            cluster.home
-                && cluster.screen.x == screen.x
-                && cluster.spots.iter().any(|held| (held.0 - spot.0).hypot(held.1 - spot.1) < 220.0)
-        }) {
-            clusters.push(YardCluster { screen, spots: vec![spot], home: false });
-        } else if let Some(cluster) =
-            clusters.iter_mut().find(|cluster| cluster.home && cluster.screen.x == screen.x)
-        {
-            cluster.spots.push(spot);
-        }
-    }
-    for print in prints {
-        let spot = (print.0, print.1);
-        let screen = screen_of(desk, fallback, spot);
-        clusters.push(YardCluster { screen, spots: vec![spot], home: false });
-    }
-    clusters
 }
 
 fn fetch_scale(settings: &Settings, dpi: f32, pet_px: f32) -> f32 {
@@ -1560,47 +1411,14 @@ mod tests {
     }
 
     #[test]
-    fn a_yard_keeps_its_buffer_while_the_pet_steps_and_stays_on_a_small_screen() {
-        let screen = crate::desk::Screen { x: 0.0, y: 0.0, w: 1280.0, h: 720.0, scale: 1.0, density: 1.0 };
-        let mut held = None;
-        let first = super::stick_yard(&mut held, (100.0, 80.0, 220, 180), screen, &[(140.0, 120.0)], 0.016);
-        let stepped = super::stick_yard(&mut held, (108.0, 84.0, 220, 180), screen, &[(148.0, 124.0)], 0.016);
-        assert_eq!(first, stepped);
-        let huge =
-            super::stick_yard(&mut held, (-400.0, -300.0, 2100, 1600), screen, &[(200.0, 200.0)], 0.016);
-        assert_eq!(huge, (0.0, 0.0, 1280, 720));
-        let held_small =
-            super::stick_yard(&mut held, (100.0, 80.0, 220, 180), screen, &[(140.0, 120.0)], 0.016);
-        assert_eq!(held_small, huge, "pane shrank before it had been idle");
-        let mut waited = 0.0;
-        let mut shrunk = held_small;
-        while waited < super::YARD_SHRINK + 0.1 {
-            shrunk = super::stick_yard(&mut held, (100.0, 80.0, 220, 180), screen, &[(140.0, 120.0)], 1.0);
-            waited += 1.0;
-        }
-        assert!(shrunk.2 < 500 && shrunk.3 < 400, "{shrunk:?}");
-        assert_eq!(shrunk.2 % super::YARD_STEP, 0);
-        assert_eq!(shrunk.3 % super::YARD_STEP, 0);
-    }
-
-    #[test]
-    fn a_mood_bubble_is_not_clamped_onto_a_neighbouring_pane() {
-        let left = (-527.0, 258.0, 527, 822);
-        let primary = (830.0, 475.0, 1090, 605);
-        let bubble = (960.0, 500.0);
-        let pet = (940.0, 620.0);
-        assert!(!super::overlay_on_pane(bubble, left.0, left.1, left.2, left.3));
-        assert!(super::overlay_on_pane(bubble, primary.0, primary.1, primary.2, primary.3));
-        assert!(!super::overlay_on_pane(pet, left.0, left.1, left.2, left.3));
-        assert!(super::overlay_on_pane(pet, primary.0, primary.1, primary.2, primary.3));
-        let local = pitterpat_core::glam::vec2((bubble.0 - left.0) as f32, (bubble.1 - left.1) as f32);
-        let clamped = pitterpat_core::yard::emote_clamp(local, 1.0, left.2, left.3);
-        assert!(
-            clamped.x > left.2 as f32 - 20.0,
-            "the old clamp would pin the bubble to the left pane seam at {clamped}"
-        );
-        assert!(super::overlay_near_pane((-10.0, 500.0), left.0, left.1, left.2, left.3, 0.0));
-        assert!(!super::overlay_on_pane((960.0, 656.0), left.0, left.1, left.2, left.3));
+    fn overlays_are_drawn_only_on_the_pet_window() {
+        let src = include_str!("run.rs");
+        let yard = src.split("fn show_yard").nth(1).unwrap().split("fn clip_yard").next().unwrap();
+        assert!(!yard.contains("yard::emote"), "{yard}");
+        assert!(!yard.contains("yard::plate"), "{yard}");
+        let frame = src.split("pet.draw").nth(1).unwrap().split("show_yard").next().unwrap();
+        assert!(frame.contains("yard::emote"), "{frame}");
+        assert!(frame.contains("yard::plate"), "{frame}");
     }
 
     #[test]
@@ -1675,11 +1493,19 @@ mod tests {
             Some(&desk),
         );
         let play = crate::play::Play::new(1);
-        let clusters = super::yard_clusters(&settings, (240.0, 720.0), &[], &play, &fetch, &desk, screen);
-        assert!(clusters.len() >= 2, "home and toy shared one pane: {}", clusters.len());
-        for cluster in &clusters {
-            let laid = super::clip_yard(super::yard_layout(&cluster.spots, 160.0), cluster.screen);
-            assert!(laid.2 < 900 && laid.3 < 700, "{laid:?}");
-        }
+        let surfaces =
+            super::yard_surfaces(&settings, (240.0, 720.0), &[], &play, &fetch, &desk, screen, 96.0, 1.0);
+        assert_eq!(surfaces.len(), 2, "expected a home window and one toy layer");
+        assert!(surfaces[0].home);
+        assert!(!surfaces[1].home);
+        assert_eq!((surfaces[1].width, surfaces[1].height), (1920, 1080));
+        assert!(surfaces[0].width < 900 && surfaces[0].height < 700, "{:?}", surfaces[0].width);
+        assert!(surfaces.len() < 3);
+        settings.toys_out = 0;
+        fetch.tick(&mut settings, &mut pet, (240.0, 720.0), None, false, 0.05, 96.0, Some(&desk));
+        let hidden =
+            super::yard_surfaces(&settings, (240.0, 720.0), &[], &play, &fetch, &desk, screen, 96.0, 1.0);
+        assert_eq!(hidden.len(), 1);
+        assert!(hidden[0].home);
     }
 }
