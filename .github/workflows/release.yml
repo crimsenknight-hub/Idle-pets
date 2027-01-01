@@ -84,19 +84,9 @@ jobs:
           notes=(--generate-notes)
           if [[ "$GITHUB_REF_NAME" == *-test* ]]; then
             extra+=(--prerelease --latest=false)
-          elif [[ "$GITHUB_REF_NAME" == v1.2.18 ]]; then
+          elif [[ "$GITHUB_REF_NAME" == v1.2.19 ]]; then
             notes=(--notes "$(printf '%s\n' \
-              "What's new since v1.2.17:" \
-              "" \
-              "- After a throw, the pet can bat the toy, hit it hard, carry it home, or carry it to the mouse. Playtime chains three to six of those actions." \
-              "- Follow, Stay home, and Focus are in place. Stay home follows only after a click, then naps on the bed. Focus stays in its box. In Follow, moving the mouse stops Playtime. In Stay home and Focus, only a click stops it." \
-              "- All toys share one monitor and move together when one is dragged or carried to another screen. Toys spawn on the bed." \
-              "- The toy chest is gone. Coins and the gacha chest stay." \
-              "- The mood bubble is gone. Sleep still shows zzz, and petting still shows hearts." \
-              "- The bed, each bowl, the coins, and the gacha chest each have their own small window." \
-              "- Memory stays around 40 MB and flat, and the earlier flicker is fixed." \
-              "- At Microscopic and Very Tiny, a click grabs a toy only when it lands on that toy." \
-              "- Changing the pet size resizes toys at once.")")
+              "Toy play now always ends within 10 seconds. After that the pet returns to its movement mode: Follow goes back to the cursor, Stay home goes home to nap on the bed, and Focus goes back to its box. A click in Stay home interrupts toy play. Moving the mouse ends Playtime in Follow.")")
             extra+=(--latest)
           fi
           assets=(IdlePets-windows-x64.zip DesktopFreeloaders-*-windows-x64.zip SHA256SUMS)
