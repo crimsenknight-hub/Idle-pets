@@ -97,7 +97,6 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
     let mut yard: Vec<Layer> = Vec::new();
     let mut yard_key = String::new();
     let mut yard_bytes = 0usize;
-    let mut bubble_glide = yard::BubbleGlide::default();
     let mut bed_lip = Layer::new(8, 8);
 
     loop {
@@ -116,7 +115,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             stage.hide_yard();
             stage.hide();
             report_stats();
-            report_memory(&canvas, &yard, &bed_lip, yard_bytes, true);
+            report_memory(&canvas, &yard, &bed_lip, settings.obs, true);
             return Ok(Ending::Quit);
         }
         if crate::platform::save_now() {
@@ -528,7 +527,6 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             top,
             scale,
             puffs: pet.has_puffs(),
-            emote: settings.mood_bubbles.then(|| pet.emote()).flatten(),
             carrying: fetch.carried_toy().is_some(),
         };
         if shown.as_ref().is_none_or(|s| picture.differs(s)) {
@@ -541,6 +539,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                     canvas.anchor.x + ((home.0 - draw_at.0) * screen.density) as f32,
                     canvas.anchor.y + ((home.1 - draw_at.1) * screen.density) as f32,
                 );
+                let solid: Vec<bool> = canvas.pixels.iter().map(|pixel| pixel >> 24 != 0).collect();
                 pitterpat_core::homes::cover_pet(
                     &mut canvas.pixels,
                     canvas.width,
@@ -550,6 +549,11 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                     settings.home_style,
                     &mut bed_lip,
                 );
+                for (pixel, solid) in canvas.pixels.iter_mut().zip(solid) {
+                    if !solid {
+                        *pixel = 0;
+                    }
+                }
             }
             if !settings.name.is_empty() {
                 let name_at = vec2(
@@ -575,22 +579,6 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                     },
                 );
                 canvas.pixels = plate.pixels;
-            }
-            if settings.mood_bubbles
-                && let Some(mark) = pet.emote()
-            {
-                let local =
-                    emote_local(&pet, &canvas, screen.density, dpi, pet_px, elapsed, &mut bubble_glide);
-                let held = yard::emote_clamp(local, dpi, canvas.width, canvas.height);
-                let mut plate = Layer {
-                    width: canvas.width,
-                    height: canvas.height,
-                    pixels: std::mem::take(&mut canvas.pixels),
-                };
-                yard::emote(&mut plate, held, dpi, mark);
-                canvas.pixels = plate.pixels;
-            } else {
-                bubble_glide.rest();
             }
             if let Some(toy) = fetch.carried_toy() {
                 let pose = pet.pose();
@@ -673,7 +661,6 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             stage.hide_yard();
             yard_key.clear();
             yard.clear();
-            bubble_glide.rest();
             play.saved();
         } else {
             show_yard(
@@ -696,7 +683,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 &mut yard_key,
                 &mut yard_bytes,
             )?;
-            report_memory(&canvas, &yard, &bed_lip, yard_bytes, false);
+            report_memory(&canvas, &yard, &bed_lip, settings.obs, false);
             play.saved();
         }
         let wanted = if fetch.toys_busy() { pet.wanted_fps().max(60.0) } else { pet.wanted_fps() };
@@ -722,7 +709,6 @@ struct Picture {
     top: f64,
     scale: f32,
     puffs: bool,
-    emote: Option<char>,
     carrying: bool,
 }
 
@@ -730,7 +716,6 @@ impl Picture {
     fn differs(&self, from: &Picture) -> bool {
         self.puffs
             || from.puffs
-            || self.emote != from.emote
             || self.carrying
             || from.carrying
             || (self.look, self.outfit, self.scale) != (from.look, from.outfit, from.scale)
@@ -787,27 +772,26 @@ fn layers_bytes(layers: &[Layer]) -> usize {
     layers.iter().map(layer_bytes).sum()
 }
 
-fn report_memory(canvas: &Canvas, yard: &[Layer], lip: &Layer, windows: usize, force: bool) {
+fn report_memory(canvas: &Canvas, yard: &[Layer], lip: &Layer, filmed: bool, force: bool) {
     if std::env::var_os("PITTERPAT_STATS").is_none() {
         return;
     }
     static LAST: AtomicU64 = AtomicU64::new(0);
     let yard_len = yard.iter().map(|layer| layer.pixels.len() as u64).sum::<u64>();
-    let now = windows as u64 ^ (yard_len << 8) ^ (canvas.pixels.len() as u64);
+    let now = u64::from(filmed) ^ (yard_len << 8) ^ (canvas.pixels.len() as u64);
     if !force && LAST.swap(now, Ordering::Relaxed) == now {
         return;
     }
-    let sizes: Vec<String> = yard.iter().map(|layer| format!("{}x{}", layer.width, layer.height)).collect();
     eprintln!(
-        "pitterpat: surfaces {} pet {} yards {} sizes {} lip {} beds {} font 0",
+        "pitterpat: surfaces {} pet {}x{}{} yards {} lip {} beds {} font 0",
         1 + yard.len(),
-        canvas.held_bytes(),
+        canvas.width,
+        canvas.height,
+        if filmed { " filmed" } else { "" },
         layers_bytes(yard),
-        sizes.join(","),
         layer_bytes(lip),
         pitterpat_core::homes::cache_bytes()
     );
-    let _ = windows;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -923,6 +907,12 @@ fn show_yard(
         });
     }
     stage.show_yards(&views)?;
+    if std::env::var_os("PITTERPAT_STATS").is_some() {
+        for surface in &surfaces {
+            let role = if surface.home { "home" } else { "toys" };
+            eprintln!("pitterpat: {role} {}x{}", surface.width, surface.height);
+        }
+    }
     Ok(())
 }
 
@@ -938,8 +928,8 @@ struct YardSurface {
 fn yard_surfaces(
     settings: &Settings,
     pet_at: (f64, f64),
-    prints: &[(f64, f64, u8, f32, f32)],
-    play: &Play,
+    _prints: &[(f64, f64, u8, f32, f32)],
+    _play: &Play,
     fetch: &Fetch,
     desk: &crate::desk::Desk,
     fallback: crate::desk::Screen,
@@ -951,7 +941,6 @@ fn yard_surfaces(
     home_spots.extend(settings.shown_home());
     home_spots.extend(settings.shown_food());
     home_spots.extend(settings.shown_water());
-    home_spots.extend(play.spots(settings, pet_at));
     if settings.toy_box
         && let Some(chest) = settings.toy_box_at.or(settings.shown_home())
     {
@@ -961,9 +950,6 @@ fn yard_surfaces(
         .first()
         .and_then(|spot| desk.at(spot.0, spot.1).map(|i| desk.screens[i]))
         .unwrap_or(fallback);
-    home_spots.extend(
-        prints.iter().map(|print| (print.0, print.1)).filter(|print| home_screen.contains(print.0, print.1)),
-    );
     if !home_spots.is_empty() {
         let pad = yard_pad(settings, pet_px, dpi);
         let (left, top, width, height) = clip_yard(yard_layout(&home_spots, pad), home_screen);
@@ -994,72 +980,6 @@ fn clip_yard(layout: (f64, f64, usize, usize), screen: crate::desk::Screen) -> (
     (left, top, width, height)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn emote_spot(
-    pet: &Pet,
-    canvas: &Canvas,
-    draw_at: (f64, f64),
-    density: f64,
-    dpi: f32,
-    pet_px: f32,
-    seconds: f32,
-    glide: &mut yard::BubbleGlide,
-) -> (f64, f64) {
-    let pose = pet.pose();
-    let blueprint = &pet.model.blueprint;
-    let bones = pose.bones(blueprint);
-    let unit = pet_px * dpi;
-    let head = canvas.anchor
-        + ground_to_screen(bones[pitterpat_core::anatomy::HEAD].transform_point3(blueprint.head_centre))
-            * unit;
-    let neck_at = blueprint.head_centre - pitterpat_core::glam::Vec3::Z * blueprint.head_radius.z;
-    let neck = canvas.anchor
-        + ground_to_screen(bones[pitterpat_core::anatomy::HEAD].transform_point3(neck_at)) * unit;
-    let ears = [pitterpat_core::anatomy::EAR_L, pitterpat_core::anatomy::EAR_R]
-        .map(|bone| canvas.anchor + ground_to_screen(bones[bone].transform_point3(blueprint.ear)) * unit);
-    let tail: Vec<_> =
-        pose.rope.iter().map(|point| canvas.anchor + ground_to_screen(*point) * unit).collect();
-    let face = pose.rotation * pitterpat_core::glam::Vec3::X;
-    let behind = if face.x >= 0.0 { -1.0 } else { 1.0 };
-    let reach = blueprint.head_radius.x.max(blueprint.head_radius.y) * unit * 1.7;
-    let tall = blueprint.head_radius.z * unit * 3.4;
-    let bubble = dpi * density as f32;
-    let marked = yard::head_mark(
-        &canvas.pixels,
-        canvas.width,
-        canvas.height,
-        &yard::HeadFrame { head, neck_y: neck.y, ears, tail: &tail, reach, tall, behind },
-    );
-    let (rear, crown, bounds) = match marked {
-        Some((tip, bounds)) => {
-            let (rear, crown) = yard::bubble_mark(tip, head, behind);
-            (rear, crown, Some(bounds))
-        }
-        None => (blueprint.head_radius.x.max(blueprint.head_radius.y) * unit, head.y - tall * 0.35, None),
-    };
-    let placed =
-        glide.place(yard::BubbleMark { head, rear, crown, behind, tall, scale: bubble, bounds }, seconds);
-    let origin_x = draw_at.0 - f64::from(canvas.anchor.x) / density;
-    let origin_y = draw_at.1 - f64::from(canvas.anchor.y) / density;
-    (origin_x + f64::from(placed.x) / density, origin_y + f64::from(placed.y) / density)
-}
-
-fn emote_local(
-    pet: &Pet,
-    canvas: &Canvas,
-    density: f64,
-    dpi: f32,
-    pet_px: f32,
-    seconds: f32,
-    glide: &mut yard::BubbleGlide,
-) -> Vec2 {
-    let screen = emote_spot(pet, canvas, (0.0, 0.0), density, dpi, pet_px, seconds, glide);
-    vec2(
-        (screen.0 * density + f64::from(canvas.anchor.x)) as f32,
-        (screen.1 * density + f64::from(canvas.anchor.y)) as f32,
-    )
-}
-
 fn fetch_scale(settings: &Settings, dpi: f32, pet_px: f32) -> f32 {
     dpi * settings.toy_size.max(0.8) * (pet_px / 96.0).clamp(0.45, 7.5)
 }
@@ -1077,7 +997,7 @@ fn yard_pad(settings: &Settings, pet_px: f32, dpi: f32) -> f64 {
 #[allow(clippy::too_many_arguments)]
 fn yard_mark(
     settings: &Settings,
-    pet: &Pet,
+    _pet: &Pet,
     pet_at: (f64, f64),
     prints: &[(f64, f64, u8, f32, f32)],
     spots: &[(f64, f64)],
@@ -1088,16 +1008,14 @@ fn yard_mark(
     let pet_px_at = (pet_at.0.round() as i32, pet_at.1.round() as i32);
     let spot_px: Vec<(i32, i32)> = spots.iter().map(|p| (p.0.round() as i32, p.1.round() as i32)).collect();
     format!(
-        "{pet_px_at:?}|{spot_px:?}|{fade}|{}|{}|{}|{}|{:?}|{dpi}|{pet_px}|{}|{}|{}|{}",
+        "{pet_px_at:?}|{spot_px:?}|{fade}|{}|{}|{}|{}|{dpi}|{pet_px}|{}|{}|{}",
         settings.name,
         settings.home_style,
         settings.see_through,
         settings.print_ink,
-        pet.emote(),
         settings.food_fill,
         settings.water_fill,
         settings.outfit.border,
-        settings.mood_bubbles
     )
 }
 
@@ -1265,7 +1183,6 @@ mod tests {
         assert!(!yard.contains("yard::emote"), "{yard}");
         let frame = src.split("pet.draw").nth(1).unwrap().split("show_yard").next().unwrap();
         assert!(!frame.contains("track_turned"), "{frame}");
-        assert!(frame.contains("yard::emote"), "{frame}");
     }
 
     #[test]
@@ -1284,124 +1201,6 @@ mod tests {
     }
 
     #[test]
-    fn a_mood_bubble_stays_clear_of_the_pet_at_every_size_and_mood() {
-        use pitterpat_core::animals::Species;
-        use pitterpat_core::moves::Mood;
-        use pitterpat_core::pet::{Input, Pet};
-        use pitterpat_core::raster::Canvas;
-        use pitterpat_core::wardrobe::Outfit;
-        use pitterpat_core::wear::Accessory;
-        let sizes = [36.0, 96.0, 320.0, 680.0];
-        let moods = [Mood::Idle, Mood::Nap, Mood::Scratch, Mood::Yawn, Mood::Leap];
-        for hat in [0, 12] {
-            for mood in moods {
-                for size in sizes {
-                    for turn in [0.0, std::f32::consts::PI] {
-                        let mut pet = Pet::new(Species::MaineCoon, 0, Accessory::None, 1);
-                        pet.outfit = Outfit { hat, ..Outfit::NONE };
-                        pet.dress(0, Accessory::None);
-                        pet.start(mood);
-                        for _ in 0..24 {
-                            pet.update(1.0 / 60.0, Input::default());
-                        }
-                        let mut pose = pet.pose();
-                        if turn != 0.0 {
-                            pose = pose.turned(
-                                &pet.model.blueprint,
-                                pitterpat_core::glam::Quat::from_rotation_z(turn),
-                            );
-                        }
-                        let mut canvas = Canvas::default();
-                        canvas.draw(
-                            &pet.model,
-                            &pose,
-                            &pitterpat_core::raster::Shot {
-                                scale: size,
-                                outline: pitterpat_core::raster::Outline::Sticker,
-                                shadow: true,
-                                fine: size < 280.0,
-                            },
-                        );
-                        let blueprint = &pet.model.blueprint;
-                        let bones = pose.bones(blueprint);
-                        let head = canvas.anchor
-                            + pitterpat_core::raster::ground_to_screen(
-                                bones[pitterpat_core::anatomy::HEAD].transform_point3(blueprint.head_centre),
-                            ) * size;
-                        let neck_at =
-                            blueprint.head_centre - pitterpat_core::glam::Vec3::Z * blueprint.head_radius.z;
-                        let neck = canvas.anchor
-                            + pitterpat_core::raster::ground_to_screen(
-                                bones[pitterpat_core::anatomy::HEAD].transform_point3(neck_at),
-                            ) * size;
-                        let ears =
-                            [pitterpat_core::anatomy::EAR_L, pitterpat_core::anatomy::EAR_R].map(|bone| {
-                                canvas.anchor
-                                    + pitterpat_core::raster::ground_to_screen(
-                                        bones[bone].transform_point3(blueprint.ear),
-                                    ) * size
-                            });
-                        let tail: Vec<_> = pose
-                            .rope
-                            .iter()
-                            .map(|point| {
-                                canvas.anchor + pitterpat_core::raster::ground_to_screen(*point) * size
-                            })
-                            .collect();
-                        let face = pose.rotation * pitterpat_core::glam::Vec3::X;
-                        let behind = if face.x >= 0.0 { -1.0 } else { 1.0 };
-                        let reach = blueprint.head_radius.x.max(blueprint.head_radius.y) * size * 1.7;
-                        let tall = blueprint.head_radius.z * size * 3.4;
-                        let (tip, bounds) = pitterpat_core::yard::head_mark(
-                            &canvas.pixels,
-                            canvas.width,
-                            canvas.height,
-                            &pitterpat_core::yard::HeadFrame {
-                                head,
-                                neck_y: neck.y,
-                                ears,
-                                tail: &tail,
-                                reach,
-                                tall,
-                                behind,
-                            },
-                        )
-                        .expect("head");
-                        let (rear, crown) = pitterpat_core::yard::bubble_mark(tip, head, behind);
-                        let mut glide = pitterpat_core::yard::BubbleGlide::default();
-                        let bubble = glide.place(
-                            pitterpat_core::yard::BubbleMark {
-                                head,
-                                rear,
-                                crown,
-                                behind,
-                                tall,
-                                scale: 1.0,
-                                bounds: Some(bounds),
-                            },
-                            1.0 / 60.0,
-                        );
-                        let radius = pitterpat_core::yard::emote_radius(1.0);
-                        assert!(
-                            !pitterpat_core::yard::emote_hits(bubble, bounds, 1.0),
-                            "hat {hat} {mood:?} size {size} turn {turn}: {bubble:?} hits {bounds:?}"
-                        );
-                        let rear_edge = if behind >= 0.0 { bounds[2] } else { bounds[0] };
-                        assert!(
-                            (bubble.x - rear_edge).abs() < radius * 4.0 + size * 0.08,
-                            "hat {hat} {mood:?} size {size}: bubble {bubble:?} drifted from rear edge {rear_edge} of {bounds:?}"
-                        );
-                        assert!(
-                            bubble.distance(head) < reach * 1.6 + radius * 4.0,
-                            "hat {hat} {mood:?} size {size}: bubble {bubble:?} left the head {head:?}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
     fn the_two_biggest_pets_walk_at_thirty_frames() {
         assert_eq!(super::pace_fps(60.0, 480.0, 60.0), 30.0);
         assert_eq!(super::pace_fps(60.0, 680.0, 60.0), 30.0);
@@ -1417,8 +1216,9 @@ mod tests {
         assert!(!yard.contains("yard::emote"), "{yard}");
         assert!(!yard.contains("yard::plate"), "{yard}");
         let frame = src.split("pet.draw").nth(1).unwrap().split("show_yard").next().unwrap();
-        assert!(frame.contains("yard::emote"), "{frame}");
+        assert!(!frame.contains("yard::emote"), "{frame}");
         assert!(frame.contains("yard::plate"), "{frame}");
+        assert!(frame.contains("cover_pet"), "{frame}");
     }
 
     #[test]
@@ -1507,5 +1307,75 @@ mod tests {
             super::yard_surfaces(&settings, (240.0, 720.0), &[], &play, &fetch, &desk, screen, 96.0, 1.0);
         assert_eq!(hidden.len(), 1);
         assert!(hidden[0].home);
+        let far = [(1500.0, 240.0, 1, 0.0, 0.0), (200.0, 900.0, 1, 0.0, 1.0)];
+        let walked =
+            super::yard_surfaces(&settings, (240.0, 720.0), &far, &play, &fetch, &desk, screen, 96.0, 1.0);
+        assert_eq!((walked[0].width, walked[0].height), (hidden[0].width, hidden[0].height));
+        assert!(walked[0].width < 900 && walked[0].height < 700);
+    }
+
+    #[test]
+    fn a_toy_on_the_bed_is_drawn_only_on_the_toy_layer() {
+        let screen = crate::desk::Screen { x: 0.0, y: 0.0, w: 1920.0, h: 1080.0, scale: 1.0, density: 1.0 };
+        let desk = crate::desk::Desk::new(vec![screen]);
+        let mut settings = crate::settings::Settings {
+            home: Some((420.0, 640.0)),
+            show_home: true,
+            toy_box: true,
+            toy_box_at: Some((300.0, 700.0)),
+            gacha: false,
+            toys_out: 2,
+            playtime: false,
+            ..crate::settings::Settings::default()
+        };
+        let mut fetch = crate::fetch::Fetch::new();
+        let mut pet = pitterpat_core::pet::Pet::new(
+            pitterpat_core::look::Look::default().species,
+            0,
+            pitterpat_core::wear::Accessory::None,
+            1,
+        );
+        fetch.tick(&mut settings, &mut pet, (420.0, 640.0), None, false, 0.05, 96.0, Some(&desk));
+        let toy = fetch.toy_centre(1);
+        fetch.tick(
+            &mut settings,
+            &mut pet,
+            (420.0, 640.0),
+            Some((f64::from(toy.0), f64::from(toy.1))),
+            true,
+            0.05,
+            96.0,
+            Some(&desk),
+        );
+        for step in 0..6 {
+            let x = 420.0 + step as f64 * 8.0;
+            fetch.tick(
+                &mut settings,
+                &mut pet,
+                (420.0, 640.0),
+                Some((x, 640.0)),
+                true,
+                0.05,
+                96.0,
+                Some(&desk),
+            );
+            let mut home = pitterpat_core::yard::Layer::new(8, 8);
+            home.fit(640, 420);
+            let bed = pitterpat_core::glam::vec2(220.0, 180.0);
+            pitterpat_core::yard::home(&mut home, bed, 96.0, settings.home_style);
+            fetch.draw_chest(&mut home, &settings, (200.0, 460.0));
+            let mut home_again = pitterpat_core::yard::Layer::new(8, 8);
+            home_again.fit(640, 420);
+            pitterpat_core::yard::home(&mut home_again, bed, 96.0, settings.home_style);
+            fetch.draw_chest(&mut home_again, &settings, (200.0, 460.0));
+            assert_eq!(home.pixels, home_again.pixels, "the home window drew the toy");
+            let mut toys = pitterpat_core::yard::Layer::new(8, 8);
+            toys.fit(1920, 1080);
+            fetch.draw_toys(&mut toys, &settings, (0.0, 0.0));
+            let at = fetch.toy_centre(1);
+            let px = toys.pixels[at.1 as usize * 1920 + at.0 as usize];
+            assert_ne!(px, 0, "toy missing from the toy layer at {at:?}");
+            assert!((at.0 - 420.0).abs() < 80.0 && (at.1 - 640.0).abs() < 40.0, "toy left the bed at {at:?}");
+        }
     }
 }

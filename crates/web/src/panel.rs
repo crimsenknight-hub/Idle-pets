@@ -37,10 +37,6 @@ pub struct Panel {
 }
 
 impl Panel {
-    pub fn mood_bubbles(&self) -> bool {
-        self.app.is_on("mood_bubbles")
-    }
-
     pub fn arrive(hash: &str) -> Option<Panel> {
         if is_inside_another_page() {
             return None;
@@ -325,7 +321,6 @@ fn offer_pets(page: &Shared) {
     for (key, label) in [
         ("bell", "Bell sound"),
         ("prints", "Paw prints"),
-        ("mood_bubbles", "Mood bubbles"),
         ("toy_box", "Show toy chest"),
         ("show_home", "Show bed / home"),
         ("show_bowls", "Bowls"),
@@ -719,7 +714,6 @@ fn preview(panel: &mut Panel) {
         "toy_box_style",
         "toy_box_colour",
         "prints",
-        "mood_bubbles",
         "print_ink",
     ];
     let signature =

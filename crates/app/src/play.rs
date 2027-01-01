@@ -268,6 +268,7 @@ impl Play {
         }
     }
 
+    #[cfg(test)]
     pub fn spots(&self, settings: &Settings, pet_at: (f64, f64)) -> Vec<(f64, f64)> {
         if !settings.gacha || settings.paused {
             return Vec::new();

@@ -5,7 +5,7 @@ pub const IDLE_MINUTES: u32 = 30;
 pub const MARK: &str = "app";
 pub const HIDE: &str = "hide";
 pub const NOW: &str = "now";
-pub const CHANGEABLE: [&str; 35] = [
+pub const CHANGEABLE: [&str; 34] = [
     "look",
     "cursor",
     "speed",
@@ -20,7 +20,6 @@ pub const CHANGEABLE: [&str; 35] = [
     "toy_size",
     "bell",
     "prints",
-    "mood_bubbles",
     "print_ink",
     "home_style",
     "roam",
@@ -273,7 +272,7 @@ mod tests {
         assert!(CHANGEABLE.contains(&"bowl_skin"));
         assert!(CHANGEABLE.contains(&"bowl_colour"));
         assert!(CHANGEABLE.contains(&"prints"));
-        assert!(CHANGEABLE.contains(&"mood_bubbles"));
+        assert!(!CHANGEABLE.contains(&"mood_bubbles"));
         assert!(CHANGEABLE.contains(&"print_ink"));
         assert!(CHANGEABLE.contains(&"gacha"));
         assert!(CHANGEABLE.contains(&"starter"));

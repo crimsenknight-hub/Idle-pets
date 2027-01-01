@@ -195,15 +195,9 @@ impl Canvas {
     pub fn draw(&mut self, model: &Model, pose: &Pose, shot: &Shot) {
         self.size(shot.scale, if shot.fine { 2 } else { 1 });
         let ss = self.ss;
-        let [x0, y0, x1, y1] = self.drawn;
-        for y in y0 * ss..y1 * ss {
-            let row = self.spot(0, y);
-            self.colour[row + x0 * ss..row + x1 * ss].fill(0);
-            self.depth[row + x0 * ss..row + x1 * ss].fill(FAR);
-        }
-        for y in y0..y1 {
-            self.pixels[y * self.width + x0..y * self.width + x1].fill(0);
-        }
+        self.colour.fill(0);
+        self.depth.fill(FAR);
+        self.pixels.fill(0);
         self.drawn = [self.width, self.height, 0, 0];
         let bones = pose.bones(&model.blueprint);
         let view = View { scale: shot.scale * ss as f32, anchor: (self.anchor + self.nudge) * ss as f32 };
@@ -865,6 +859,25 @@ mod tests {
             assert!((0..c.height).all(|y| !solid(0, y) && !solid(c.width - 1, y)));
             assert!(c.pixels.iter().filter(|p| **p >> 24 > 200).count() > 500);
         }
+    }
+
+    #[test]
+    fn a_redraw_clears_pixels_outside_the_pet() {
+        let model = Model::build_at(Species::Duck, 0, Accessory::None, 0.03);
+        let mut canvas = Canvas::default();
+        canvas.draw(&model, &Pose::rest(&model.blueprint), &SHOT);
+        let width = canvas.width;
+        let height = canvas.height;
+        canvas.pixels[0] = 0xFFFF_FFFF;
+        canvas.pixels[width - 1] = 0xFFFF_FFFF;
+        canvas.pixels[(height - 1) * width] = 0xFFFF_FFFF;
+        canvas.pixels[height * width - 1] = 0xFFEE_DDCC;
+        canvas.draw(&model, &Pose::rest(&model.blueprint), &SHOT);
+        let mut fresh = Canvas::default();
+        fresh.draw(&model, &Pose::rest(&model.blueprint), &SHOT);
+        assert_eq!(canvas.pixels, fresh.pixels);
+        assert_eq!(canvas.pixels[0], fresh.pixels[0]);
+        assert_eq!(canvas.pixels[width * height - 1], fresh.pixels[width * height - 1]);
     }
 
     #[test]

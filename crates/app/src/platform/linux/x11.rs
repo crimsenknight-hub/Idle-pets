@@ -326,19 +326,26 @@ impl Stage for X11 {
 
     fn show_yards(&mut self, yards: &[YardView<'_>]) -> Result<(), Failure> {
         self.ensure_yards(yards.len().max(1))?;
+        let mut restack = false;
         for (index, view) in yards.iter().enumerate() {
+            let before = (self.yards[index].shown, self.yards[index].at, self.yards[index].size);
             self.show_yard_pane(index, view)?;
+            let pane = &self.yards[index];
+            restack |= before != (pane.shown, pane.at, pane.size);
         }
         for pane in self.yards.iter_mut().skip(yards.len()) {
             if pane.shown {
                 let _ = self.conn.unmap_window(pane.window);
                 pane.shown = false;
+                restack = true;
             }
             pane.pixels.clear();
             pane.pixels.shrink_to_fit();
             pane.size = (1, 1);
         }
-        self.order_pet_over_yard()?;
+        if restack {
+            self.order_pet_over_yard()?;
+        }
         Ok(())
     }
 
@@ -483,7 +490,7 @@ impl X11 {
         }
         let mut under_of = self.window;
         let mut any = false;
-        for pane in &self.yards {
+        for pane in self.yards.iter().rev() {
             if pane.shown {
                 let under = ConfigureWindowAux::new().sibling(under_of).stack_mode(StackMode::BELOW);
                 self.conn.configure_window(pane.window, &under)?;
@@ -519,7 +526,9 @@ mod tests {
         let order = src.split("fn order_pet_over_yard").nth(1).unwrap().split("#[cfg(test)]").next().unwrap();
         assert!(order.contains("StackMode::ABOVE"), "{order}");
         assert!(order.contains("sibling(under_of)") && order.contains("StackMode::BELOW"), "{order}");
+        assert!(order.contains("self.yards.iter().rev()"), "{order}");
         let show = src.split("fn show_yards").nth(1).unwrap().split("fn catch_yard").next().unwrap();
+        assert!(show.contains("if restack"), "{show}");
         assert!(show.contains("order_pet_over_yard"), "{show}");
         let pane = src.split("fn show_yard_pane").nth(1).unwrap().split("#[cfg(test)]").next().unwrap();
         assert!(pane.contains("if moved || resized"), "{pane}");

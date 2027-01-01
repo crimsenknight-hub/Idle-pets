@@ -534,22 +534,20 @@ impl Windows {
     fn order_pet_over_yard(&self) {
         let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
         unsafe {
-            if !self.filmed {
-                for pane in &self.yards {
-                    if pane.shown {
-                        SetWindowPos(pane.window, HWND_TOPMOST, 0, 0, 0, 0, keep);
-                    }
+            if self.shown && !self.filmed {
+                SetWindowPos(self.window, HWND_TOPMOST, 0, 0, 0, 0, keep);
+            }
+            let mut above = self.window;
+            for pane in self.yards.iter().rev() {
+                if !pane.shown {
+                    continue;
                 }
                 if self.shown {
-                    SetWindowPos(self.window, HWND_TOPMOST, 0, 0, 0, 0, keep);
+                    SetWindowPos(pane.window, above, 0, 0, 0, 0, keep);
+                } else if !self.filmed {
+                    SetWindowPos(pane.window, HWND_TOPMOST, 0, 0, 0, 0, keep);
                 }
-            }
-            if self.shown {
-                for pane in &self.yards {
-                    if pane.shown {
-                        SetWindowPos(pane.window, self.window, 0, 0, 0, 0, keep);
-                    }
-                }
+                above = pane.window;
             }
         }
     }
@@ -770,13 +768,14 @@ impl Page<'_> {
         &mut self.pixels[start + area.left as usize..start + area.right as usize]
     }
 
-    fn redraw(&mut self, old: Option<Area>, spot: Area, picture: &[u32]) -> (Area, Area) {
+    fn redraw(&mut self, _old: Option<Area>, spot: Area, picture: &[u32]) -> (Area, Area) {
         let new = spot.clipped(self.size);
-        let dirty = old.map_or(new, |o| o.around(new));
-        if let Some(old) = old.filter(|o| o.around(new) != new) {
-            for y in old.top..old.bottom {
-                self.row(y, old).fill(0);
-            }
+        let wide = self.size.0.max(0) as usize;
+        let tall = self.size.1.max(0) as usize;
+        let stride = self.stride.max(0) as usize;
+        for y in 0..tall {
+            let start = y * stride;
+            self.pixels[start..start + wide].fill(0);
         }
         let across = spot.size().0.max(1) as usize;
         let skip = (new.left - spot.left) as usize;
@@ -787,7 +786,7 @@ impl Page<'_> {
                 }
             }
         }
-        (new, dirty)
+        (new, Area::at(0, 0, self.size.0, self.size.1))
     }
 }
 
@@ -975,10 +974,9 @@ impl Stage for Windows {
         let pixels = unsafe {
             std::slice::from_raw_parts_mut(self.bits, (self.capacity.0 * self.capacity.1) as usize)
         };
-        let (drawn, dirty) =
+        let (drawn, _) =
             Page { pixels, stride, size: (w, h) }.redraw(self.drawn, pet.seen_from(page), &f.canvas.pixels);
         self.drawn = Some(drawn);
-        let whole = !self.shown || self.page != Some(page);
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             BlendFlags: 0,
@@ -987,7 +985,6 @@ impl Stage for Windows {
         };
         let (at, from, size) =
             (POINT { x: page.left, y: page.top }, POINT { x: 0, y: 0 }, SIZE { cx: w, cy: h });
-        let dirty = RECT { left: dirty.left, top: dirty.top, right: dirty.right, bottom: dirty.bottom };
         let update = UPDATELAYEREDWINDOWINFO {
             cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
             hdcDst: null_mut(),
@@ -998,7 +995,7 @@ impl Stage for Windows {
             crKey: 0,
             pblend: &blend,
             dwFlags: ULW_ALPHA,
-            prcDirty: if whole { null() } else { &dirty },
+            prcDirty: null(),
         };
         let updated = unsafe { UpdateLayeredWindowIndirect(self.window, &update) } != 0;
         if !updated {
@@ -1082,13 +1079,19 @@ impl Stage for Windows {
 
     fn show_yards(&mut self, yards: &[YardView<'_>]) -> Result<(), Failure> {
         self.ensure_yards(yards.len().max(1))?;
+        let mut restack = false;
         for (index, view) in yards.iter().enumerate() {
-            show_yard_pane(&mut self.yards[index], view)?;
+            restack |= show_yard_pane(&mut self.yards[index], view)?;
         }
         for pane in self.yards.iter_mut().skip(yards.len()) {
+            if pane.shown {
+                restack = true;
+            }
             free_yard_pane(pane);
         }
-        self.order_pet_over_yard();
+        if restack {
+            self.order_pet_over_yard();
+        }
         Ok(())
     }
 
@@ -1131,7 +1134,7 @@ fn free_yard_pane(pane: &mut YardPane) {
     pane.pixels.shrink_to_fit();
 }
 
-fn show_yard_pane(pane: &mut YardPane, view: &YardView<'_>) -> Result<(), Failure> {
+fn show_yard_pane(pane: &mut YardPane, view: &YardView<'_>) -> Result<bool, Failure> {
     let pixels = view.pixels;
     let width = view.width;
     let height = view.height;
@@ -1146,9 +1149,9 @@ fn show_yard_pane(pane: &mut YardPane, view: &YardView<'_>) -> Result<(), Failur
     let left = shown.left;
     let top = shown.top;
     if pane.shown && pane.size == size && pane.at == (left, top) && pane.pixels == pixels {
-        return Ok(());
+        return Ok(false);
     }
-    let moved = pane.size != size || pane.at != (left, top) || !pane.shown;
+    let restack = !pane.shown || pane.size != size || pane.at != (left, top);
     let capacity = size;
     if pane.capacity != capacity || pane.bitmap.is_null() {
         let (bitmap, bits) = picture(capacity)?;
@@ -1165,30 +1168,14 @@ fn show_yard_pane(pane: &mut YardPane, view: &YardView<'_>) -> Result<(), Failur
     pane.size = size;
     let stride = pane.capacity.0 as usize;
     let dest = unsafe { std::slice::from_raw_parts_mut(pane.bits, stride * pane.capacity.1 as usize) };
-    let mut dirty = Area::at(0, 0, size.0, size.1);
-    if !moved && pane.pixels.len() == pixels.len() {
-        dirty = Area { left: size.0, top: size.1, right: 0, bottom: 0 };
-        for y in 0..size.1 as usize {
-            let row = (y + skip_y) * width + skip_x;
-            for x in 0..size.0 as usize {
-                if pixels[row + x] != pane.pixels[row + x] {
-                    dirty.left = dirty.left.min(x as i32);
-                    dirty.top = dirty.top.min(y as i32);
-                    dirty.right = dirty.right.max(x as i32 + 1);
-                    dirty.bottom = dirty.bottom.max(y as i32 + 1);
-                }
-            }
-        }
-        if dirty.right <= dirty.left || dirty.bottom <= dirty.top {
-            pane.pixels.clear();
-            pane.pixels.extend_from_slice(pixels);
-            return Ok(());
-        }
+    for y in 0..size.1 {
+        let start = y as usize * stride;
+        dest[start..start + size.0 as usize].fill(0);
     }
-    for y in dirty.top..dirty.bottom {
-        let from = (y as usize + skip_y) * width + skip_x + dirty.left as usize;
-        let to = y as usize * stride + dirty.left as usize;
-        let wide = (dirty.right - dirty.left) as usize;
+    for y in 0..size.1 as usize {
+        let from = (y + skip_y) * width + skip_x;
+        let to = y * stride;
+        let wide = size.0 as usize;
         for (to, from) in dest[to..to + wide].iter_mut().zip(&pixels[from..from + wide]) {
             *to = bgra(*from);
         }
@@ -1202,7 +1189,6 @@ fn show_yard_pane(pane: &mut YardPane, view: &YardView<'_>) -> Result<(), Failur
     let at = POINT { x: left, y: top };
     let from = POINT { x: 0, y: 0 };
     let extent = SIZE { cx: size.0, cy: size.1 };
-    let dirty = RECT { left: dirty.left, top: dirty.top, right: dirty.right, bottom: dirty.bottom };
     let update = UPDATELAYEREDWINDOWINFO {
         cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
         hdcDst: null_mut(),
@@ -1213,7 +1199,7 @@ fn show_yard_pane(pane: &mut YardPane, view: &YardView<'_>) -> Result<(), Failur
         crKey: 0,
         pblend: &blend,
         dwFlags: ULW_ALPHA,
-        prcDirty: if moved { null() } else { &dirty },
+        prcDirty: null(),
     };
     unsafe {
         if UpdateLayeredWindowIndirect(pane.window, &update) == 0 {
@@ -1227,7 +1213,7 @@ fn show_yard_pane(pane: &mut YardPane, view: &YardView<'_>) -> Result<(), Failur
     pane.at = (left, top);
     pane.pixels.clear();
     pane.pixels.extend_from_slice(pixels);
-    Ok(())
+    Ok(restack)
 }
 
 #[cfg(test)]
@@ -1315,8 +1301,10 @@ mod tests {
         let order = src.split("fn order_pet_over_yard").nth(1).unwrap().split("impl Drop").next().unwrap();
         assert!(order.contains("HWND_TOPMOST") && order.contains("SWP_NOACTIVATE"), "{order}");
         assert!(order.contains("self.yards") && order.contains("self.window"), "{order}");
-        assert!(order.contains("SetWindowPos(pane.window, self.window"), "{order}");
+        assert!(order.contains("self.yards.iter().rev()"), "{order}");
+        assert!(order.contains("SetWindowPos(pane.window, above"), "{order}");
         let show = src.split("fn show_yards").nth(1).unwrap().split("fn hide_yard").next().unwrap();
+        assert!(show.contains("if restack"), "{show}");
         assert!(show.contains("order_pet_over_yard"), "{show}");
         let film = src.split("fn film").nth(1).unwrap().split("fn tray").next().unwrap();
         assert!(film.contains("order_pet_over_yard"), "{film}");

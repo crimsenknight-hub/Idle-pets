@@ -87,7 +87,6 @@ pub struct Settings {
     pub toys_out: u16,
     pub bell: bool,
     pub prints: bool,
-    pub mood_bubbles: bool,
     pub print_ink: u32,
     pub placing: u8,
     pub roam: MoveMode,
@@ -144,7 +143,6 @@ impl Default for Settings {
             toys_out: 1,
             bell: true,
             prints: true,
-            mood_bubbles: false,
             print_ink: 0,
             placing: 0,
             roam: MoveMode::Follow,
@@ -383,7 +381,6 @@ impl Settings {
                 }
                 "bell" => s.bell = switch,
                 "prints" => s.prints = switch,
-                "mood_bubbles" => s.mood_bubbles = switch,
                 "print_ink" => s.print_ink = colour(value),
                 "placing" => s.placing = value.parse().unwrap_or(0),
                 "roam" => {
@@ -486,7 +483,6 @@ impl Settings {
              toys_out = {}\n\
              bell = {}\n\
              prints = {}\n\
-             mood_bubbles = {}\n\
              print_ink = {}\n\
              placing = {}\n\
              roam = {}\n\
@@ -540,7 +536,6 @@ impl Settings {
             self.toys_out,
             self.bell,
             self.prints,
-            self.mood_bubbles,
             show_colour(self.print_ink),
             self.placing,
             self.roam.id(),
@@ -807,7 +802,7 @@ mod tests {
         let loaded = Settings::load();
         assert_eq!(loaded.look.species, pitterpat_core::animals::Species::MaineCoon);
         assert_eq!(loaded.look, Look::default());
-        assert!(!loaded.show_home && !loaded.show_bowls && !loaded.toy_box && !loaded.mood_bubbles);
+        assert!(!loaded.show_home && !loaded.show_bowls && !loaded.toy_box);
         let kept = Settings::parse("look = cat.ginger\nname = Pip\n");
         assert_eq!(kept.look.species, pitterpat_core::animals::Species::Cat);
         assert_eq!(kept.name, "Pip");
@@ -1209,8 +1204,9 @@ mod tests {
     fn live_paw_prints_are_not_part_of_the_settings_file() {
         let text = Settings::default().render();
         assert!(text.contains("prints = true"));
-        assert!(text.contains("mood_bubbles = false"));
-        assert!(!Settings::parse("look = cat.ginger\n").mood_bubbles);
+        assert!(!text.contains("mood_bubbles"));
+        let old = Settings::parse("look = cat.ginger\nmood_bubbles = true\n");
+        assert_eq!(old.look.species, pitterpat_core::animals::Species::Cat);
         assert!(!text.contains("print_at"));
         assert!(!text.contains("planted"));
     }
