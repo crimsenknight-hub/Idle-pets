@@ -105,6 +105,7 @@ impl Body {
         self.age += dt;
         self.squash = (self.squash - dt * 3.2).max(0.0);
         let (bounce, friction, sway) = feel(self.kind);
+        let bounce = (bounce * 2.0).min(0.98);
         let r = self.radius(scale);
         let n = self.n as usize;
         for i in 0..n {
@@ -193,6 +194,12 @@ impl Body {
         }
         if hit_x || hit_y {
             self.squash = if matches!(self.kind, 3 | 5 | 6 | 8) { 1.0 } else { 0.45 };
+            let speed = self.vel[i].length();
+            if speed > 1500.0 {
+                self.vel[i] *= 1500.0 / speed;
+            } else if speed < 12.0 {
+                self.vel[i] = Vec2::ZERO;
+            }
         }
         if !covered(panes, at.x, at.y) {
             at = snap(panes, at);
@@ -787,6 +794,35 @@ mod tests {
         }
         assert!(yarn.centre().x < rubber.centre().x, "{} {}", yarn.centre(), rubber.centre());
         assert!(rubber.centre().y > 70.0 && rubber.centre().y < 90.0);
+    }
+
+    #[test]
+    fn a_border_bounce_is_about_twice_as_lively_and_never_gains_speed() {
+        let room = [Pane { left: 0.0, top: 0.0, right: 400.0, bottom: 300.0 }];
+        let mut yarn = Body::spawn(2, Vec2::new(40.0, 80.0));
+        yarn.throw(Vec2::new(-480.0, 0.0));
+        let mut incoming = 0.0;
+        let mut outgoing = 0.0;
+        for _ in 0..40 {
+            let before = yarn.vel[0].x;
+            yarn.step(1.0 / 60.0, &room, 1.0);
+            if before < -20.0 && yarn.vel[0].x > 0.0 {
+                incoming = -before;
+                outgoing = yarn.vel[0].x;
+                break;
+            }
+        }
+        assert!(incoming > 0.0, "yarn never hit the left border");
+        let ratio = outgoing / incoming;
+        assert!(ratio > 0.7 && ratio < 1.0, "border rebound ratio {ratio}");
+        assert!(outgoing <= incoming + 1.0, "border bounce gained speed");
+        let mut fast = Body::spawn(1, Vec2::new(30.0, 80.0));
+        fast.throw(Vec2::new(-2400.0, 0.0));
+        for _ in 0..20 {
+            fast.step(1.0 / 60.0, &room, 1.0);
+            assert!(fast.vel[0].length() <= 1500.0, "border bounce speed {}", fast.vel[0].length());
+            assert!(fast.centre().x >= 0.0 && fast.centre().x <= 400.0);
+        }
     }
 
     #[test]

@@ -84,9 +84,9 @@ jobs:
           notes=(--generate-notes)
           if [[ "$GITHUB_REF_NAME" == *-test* ]]; then
             extra+=(--prerelease --latest=false)
-          elif [[ "$GITHUB_REF_NAME" == v1.2.19 ]]; then
+          elif [[ "$GITHUB_REF_NAME" == v1.2.20 ]]; then
             notes=(--notes "$(printf '%s\n' \
-              "Toy play now always ends within 10 seconds. After that the pet returns to its movement mode: Follow goes back to the cursor, Stay home goes home to nap on the bed, and Focus goes back to its box. A click in Stay home interrupts toy play. Moving the mouse ends Playtime in Follow.")")
+              "Playtime is a ball-focused session of 30 seconds to 5 minutes in Stay home and Focus. The pet attacks every 3 to 7 seconds, then naps for 3 to 7 minutes, and the cycle repeats. A double click within 1 second ends Playtime. Follow the cursor no longer starts Playtime: an idle pet sits, grooms, or naps, and a thrown toy still gets one reaction within 10 seconds before the pet follows the cursor again. A toy on the bed no longer loops, a nap keeps the chosen size, and a toy stuck in a corner is scooped back in. Screen edges bounce toys about twice as hard. Tiny pets can be clicked without grabbing a toy by mistake, and toys resize as soon as the pet size changes.")")
             extra+=(--latest)
           fi
           assets=(IdlePets-windows-x64.zip DesktopFreeloaders-*-windows-x64.zip SHA256SUMS)
