@@ -440,6 +440,18 @@ impl Pet {
         self.seek = spot.map(|at| self.reported + at);
     }
 
+    pub fn leave_bed(&mut self) {
+        if matches!(
+            self.trip,
+            Trip::Walking { .. } | Trip::Circling { .. } | Trip::Settled | Trip::Waking | Trip::Stretching
+        ) {
+            self.trip = Trip::None;
+        }
+        if self.mood() == Some(Mood::Nap) {
+            self.begin(Mood::Wake);
+        }
+    }
+
     pub fn hold_for_play(&mut self, on: bool) {
         self.play_hold = on;
         if !on {

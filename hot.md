@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2027-01-01 (log.md to 2027-01-01). v1.2.20-test3 is in progress. During a Playtime session the pet stays with the toy, commits to the next hit within 5 to 7 seconds, and does not go home or carry the toy home. After the session it naps for 3 to 7 minutes, then a new session starts. A double click ends the session. A single click does not.
+As of 2027-01-01 (log.md to 2027-01-01). v1.2.20-test4 is in progress. During Playtime the pet stays with the toy, keeps moving between hits, and commits to the next hit after 3 to 7 seconds. A stuck toy is scooped inward. The session ends on time even mid-chase. Borders bounce toys about twice as hard, without gaining speed.
 
 ## In progress
 
