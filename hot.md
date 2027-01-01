@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2027-01-01 (log.md to 2027-01-01). v1.2.20-test1 is in progress. In Stay home, Playtime may use a toy on the bed, but the first action hits it off the bed, and the same toy waits a few seconds before it can be picked again. A Stay home click starts the 30 second watch. A nap keeps the chosen pet size. A carried toy stays where it is dropped.
+As of 2027-01-01 (log.md to 2027-01-01). v1.2.20-test2 is in progress. Playtime is a session of 30 seconds to 5 minutes with the toy, then a nap of 3 to 7 minutes, then another session. A double click ends the session. A single click does not. Stay home still calls the pet over with one click while it naps.
 
 ## In progress
 

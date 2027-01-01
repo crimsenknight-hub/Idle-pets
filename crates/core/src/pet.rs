@@ -821,6 +821,10 @@ impl Pet {
         bed::bed_spot(self.house.home, self.house.home_style)
     }
 
+    pub fn nap_at_home(&mut self) {
+        self.nap_now();
+    }
+
     fn nap_now(&mut self) {
         if matches!(
             self.trip,

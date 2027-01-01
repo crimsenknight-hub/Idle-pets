@@ -24,19 +24,25 @@ pub struct Fetch {
     play: Option<usize>,
     play_left: f32,
     still: f32,
-    rest: f32,
     seed: u32,
     playing: Option<usize>,
     act: ToyPlay,
     bats_left: u8,
     carried: Option<usize>,
     session: bool,
-    acts_left: u8,
     pause: f32,
     last_toy: Option<usize>,
     heard_click: bool,
     toy_screen: Option<usize>,
     toy_cool: [f32; pitterpat_core::toys::COUNT],
+    session_left: f32,
+    session_span: f32,
+    nap_left: f32,
+    nap_span: f32,
+    click_gap: f32,
+    armed_click: bool,
+    doubled: bool,
+    nap_after_watch: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,24 +77,44 @@ impl Fetch {
             play: None,
             play_left: 0.0,
             still: 0.0,
-            rest: 0.0,
             seed: 1,
             playing: None,
             act: ToyPlay::Idle,
             bats_left: 0,
             carried: None,
             session: false,
-            acts_left: 0,
             pause: 0.0,
             last_toy: None,
             heard_click: false,
             toy_screen: None,
             toy_cool: [0.0; pitterpat_core::toys::COUNT],
+            session_left: 0.0,
+            session_span: 0.0,
+            nap_left: 0.0,
+            nap_span: 0.0,
+            click_gap: 2.0,
+            armed_click: false,
+            doubled: false,
+            nap_after_watch: false,
         }
     }
 
-    pub fn hear_click(&mut self, clicked: bool) {
+    pub fn hear_click(&mut self, clicked: bool, elapsed: f32) {
         self.heard_click = clicked;
+        self.click_gap += elapsed.max(0.0);
+        if clicked {
+            self.doubled = self.armed_click && self.click_gap <= 1.0;
+            self.armed_click = true;
+            self.click_gap = 0.0;
+        }
+    }
+
+    pub fn doubled_click(&self) -> bool {
+        self.doubled
+    }
+
+    pub fn play_session(&self) -> bool {
+        self.session
     }
 
     pub fn set_dpi(&mut self, dpi: f32) {
@@ -213,7 +239,6 @@ impl Fetch {
             self.holding = None;
             self.carrying = false;
             self.session = false;
-            self.acts_left = 0;
             self.pause = 0.0;
             if !self.stored {
                 self.store(settings);
@@ -250,9 +275,6 @@ impl Fetch {
         self.settle_toys(settings, pet_at, desk, dt as f32);
         self.bat_toys(settings, pet, pet_at, pointer, reach, elapsed);
         self.playtime(settings, pet, pet_at, pointer, clicked, reach, elapsed);
-        if clicked && settings.roam == crate::settings::MoveMode::Stay {
-            self.leave_toys(pet, pet_at);
-        }
         if held && let Some(p) = pointer {
             let grab_at = p;
             let dragged = true;
@@ -337,6 +359,13 @@ impl Fetch {
             let at = self.toys[0].centre();
             *ball = (f64::from(at.x), f64::from(at.y));
             self.vel = (f64::from(self.toys[0].vel[0].x), f64::from(self.toys[0].vel[0].y));
+        }
+        if self.session && self.live & 1 != 0 {
+            self.hold_toy(settings, 0, pet_at, f64::from(self.pet_px));
+            if self.live & 1 != 0 {
+                let at = self.toys[0].centre();
+                self.ball = Some((f64::from(at.x), f64::from(at.y)));
+            }
         }
         if let (Some(p), Some(prev)) = (pointer, self.last)
             && !held
@@ -468,8 +497,18 @@ impl Fetch {
     }
 
     #[cfg(test)]
-    pub fn acts_left(&self) -> u8 {
-        self.acts_left
+    pub fn session_span(&self) -> f32 {
+        self.session_span
+    }
+
+    #[cfg(test)]
+    pub fn nap_span(&self) -> f32 {
+        self.nap_span
+    }
+
+    #[cfg(test)]
+    pub fn set_session_left(&mut self, secs: f32) {
+        self.session_left = secs;
     }
 
     fn roll(&mut self) -> u32 {
@@ -502,7 +541,6 @@ impl Fetch {
 
     fn begin_play(&mut self, settings: &Settings, index: usize) {
         self.session = false;
-        self.acts_left = 0;
         self.pause = 0.0;
         self.play = Some(index);
         self.play_left = 10.0;
@@ -524,20 +562,6 @@ impl Fetch {
         pet.go_for(None);
     }
 
-    fn leave_toys(&mut self, pet: &mut Pet, pet_at: (f64, f64)) {
-        if self.session {
-            self.end_session(pet, pet_at);
-        }
-        if self.carried.is_some() {
-            self.drop_carried(pet_at);
-        }
-        if self.play.is_some() || self.act != ToyPlay::Idle {
-            self.finish_play(pet);
-        } else {
-            pet.go_for(None);
-        }
-    }
-
     fn close_play(&mut self, settings: &Settings, pet: &mut Pet, pointer: Option<(f64, f64)>) {
         if let Some(i) = self.carried {
             let at = self.toys[i].centre();
@@ -551,11 +575,18 @@ impl Fetch {
         self.finish_play(pet);
     }
 
-    fn choose_play(&mut self, settings: &Settings, index: usize) {
+    fn choose_play(&mut self, settings: &Settings, index: usize, playtime: bool) {
         self.roll();
         let home_toy = self.toy_at_home(settings, index);
         self.act = if home_toy {
             ToyPlay::Hard
+        } else if playtime {
+            match self.seed % 6 {
+                0..=2 => ToyPlay::Bat,
+                3 | 4 => ToyPlay::Hard,
+                5 if settings.shown_home().is_some() => ToyPlay::Home,
+                _ => ToyPlay::Bat,
+            }
         } else {
             match self.seed % 4 {
                 0 => ToyPlay::Bat,
@@ -565,6 +596,11 @@ impl Fetch {
             }
         };
         self.bats_left = if self.act == ToyPlay::Bat { 3 } else { 0 };
+    }
+
+    fn span(&mut self, low: f32, high: f32) -> f32 {
+        self.roll();
+        low + (self.seed % 1000) as f32 / 999.0 * (high - low)
     }
 
     fn toy_at_home(&self, settings: &Settings, index: usize) -> bool {
@@ -644,7 +680,7 @@ impl Fetch {
             ToyPlay::Go => {
                 pet.go_for(Some(ground(spot, pet_at, reach)));
                 if near_toy {
-                    self.choose_play(settings, i);
+                    self.choose_play(settings, i, false);
                     if matches!(self.act, ToyPlay::Home | ToyPlay::Mouse) {
                         self.carried = Some(i);
                     }
@@ -754,13 +790,10 @@ impl Fetch {
             self.drop_carried(pet_at);
         }
         self.session = false;
-        self.acts_left = 0;
         self.pause = 0.0;
         self.playing = None;
         self.act = ToyPlay::Idle;
         self.bats_left = 0;
-        self.roll();
-        self.rest = 1.6 + (self.seed % 3) as f32 * 0.4;
         if !self.carrying {
             pet.go_for(None);
         }
@@ -771,7 +804,7 @@ impl Fetch {
             .filter(|i| {
                 self.live & (1 << i) != 0
                     && self.carried != Some(*i)
-                    && self.toy_cool[*i] <= 0.0
+                    && (self.session || self.toy_cool[*i] <= 0.0)
                     && self.toy_allowed(settings, *i)
             })
             .collect();
@@ -810,7 +843,7 @@ impl Fetch {
             ToyPlay::Go => {
                 pet.go_for(Some(ground(spot, pet_at, reach)));
                 if near_toy {
-                    self.choose_play(settings, i);
+                    self.choose_play(settings, i, true);
                     if matches!(self.act, ToyPlay::Home | ToyPlay::Mouse) {
                         self.carried = Some(i);
                         self.toys[i].wide = true;
@@ -848,7 +881,7 @@ impl Fetch {
             }
             ToyPlay::Home => {
                 let Some(home) = settings.shown_home() else {
-                    self.act = ToyPlay::Mouse;
+                    self.act = ToyPlay::Bat;
                     return false;
                 };
                 pet.go_for(Some(ground(home, pet_at, reach)));
@@ -881,7 +914,7 @@ impl Fetch {
         pet: &mut Pet,
         pet_at: (f64, f64),
         pointer: Option<(f64, f64)>,
-        clicked: bool,
+        _clicked: bool,
         reach: f64,
         elapsed: f32,
     ) {
@@ -895,22 +928,50 @@ impl Fetch {
             self.still += elapsed.max(0.0);
         }
         let watching = settings.roam == crate::settings::MoveMode::Stay && pet.watching_home();
+        let doubled = self.doubled;
+        self.doubled = false;
         if watching {
             if self.session {
                 self.end_session(pet, pet_at);
+                self.nap_after_watch = true;
             }
             return;
         }
+        if self.nap_after_watch {
+            self.nap_after_watch = false;
+            self.begin_nap(pet);
+            return;
+        }
+        if self.nap_left > 0.0 {
+            self.nap_left = (self.nap_left - elapsed.max(0.0)).max(0.0);
+            if self.nap_left > 0.0 {
+                if !pet.walking_to_bed() && !pet.settled_on_bed() && pet.mood() != Some(Mood::Nap) {
+                    pet.nap_at_home();
+                }
+                return;
+            }
+            if pet.mood() == Some(Mood::Nap) {
+                pet.start(Mood::Wake);
+            }
+        }
         if self.session {
-            let stop = if settings.roam.follows() { moved || clicked } else { clicked };
-            if stop
+            self.session_left = (self.session_left - elapsed.max(0.0)).max(0.0);
+            let stop = doubled
+                || (settings.roam.follows() && moved)
                 || !settings.playtime
                 || self.live == 0
                 || self.holding.is_some()
                 || self.held
                 || self.play_left > 0.0
-            {
+                || self.session_left <= 0.0;
+            if stop {
+                let timed_out = self.session_left <= 0.0;
                 self.end_session(pet, pet_at);
+                if timed_out || (doubled && settings.roam == crate::settings::MoveMode::Focus) {
+                    self.begin_nap(pet);
+                } else if doubled && settings.roam == crate::settings::MoveMode::Stay {
+                    self.nap_after_watch = true;
+                }
                 return;
             }
         } else if !settings.playtime
@@ -918,16 +979,14 @@ impl Fetch {
             || self.holding.is_some()
             || self.held
             || self.play_left > 0.0
-            || self.still < 3.0
+            || (settings.roam.follows() && self.still < 3.0)
+            || (!settings.roam.follows() && self.still < 3.0 && self.nap_span <= 0.0)
         {
-            return;
-        } else if self.rest > 0.0 {
-            self.rest = (self.rest - elapsed.max(0.0)).max(0.0);
             return;
         } else {
             self.session = true;
-            self.roll();
-            self.acts_left = 3 + (self.seed % 4) as u8;
+            self.session_span = self.span(30.0, 300.0);
+            self.session_left = self.session_span;
             self.pause = 0.0;
             self.act = ToyPlay::Idle;
             self.playing = None;
@@ -938,16 +997,8 @@ impl Fetch {
         if self.session && pet.mood() == Some(Mood::Nap) {
             pet.start(Mood::Wake);
         }
-        if self.pause > 0.0 {
-            self.pause = (self.pause - elapsed.max(0.0)).max(0.0);
-            if !self.carrying {
-                pet.go_for(None);
-            }
-            return;
-        }
         if self.playing.is_none() || self.act == ToyPlay::Idle {
             let Some(i) = self.pick_toy(settings, pet_at) else {
-                self.end_session(pet, pet_at);
                 return;
             };
             self.playing = Some(i);
@@ -955,28 +1006,21 @@ impl Fetch {
             self.act = ToyPlay::Go;
         }
         if self.play_step(settings, pet, pet_at, pointer, reach) {
-            if let Some(i) = self.playing {
-                self.toy_cool[i] = 4.0;
-            }
             self.playing = None;
             self.act = ToyPlay::Idle;
             self.bats_left = 0;
-            self.acts_left = self.acts_left.saturating_sub(1);
-            if self.acts_left == 0 {
-                self.end_session(pet, pet_at);
-            } else {
-                self.roll();
-                self.pause = 0.32 + (self.seed % 4) as f32 * 0.12;
-                if !self.carrying {
-                    pet.go_for(None);
-                }
-            }
         }
+    }
+
+    fn begin_nap(&mut self, pet: &mut Pet) {
+        self.nap_span = self.span(180.0, 420.0);
+        self.nap_left = self.nap_span;
+        pet.nap_at_home();
     }
 
     fn nearest_toy(&self, settings: &Settings, pet_at: (f64, f64)) -> Option<usize> {
         (0..pitterpat_core::toys::COUNT)
-            .filter(|i| self.live & (1 << i) != 0 && self.toy_cool[*i] <= 0.0)
+            .filter(|i| self.live & (1 << i) != 0 && (self.session || self.toy_cool[*i] <= 0.0))
             .filter(|i| self.toy_allowed(settings, *i))
             .min_by(|a, b| {
                 let da = {
@@ -1050,6 +1094,9 @@ impl Fetch {
             let walls = self.toy_walls(desk, settings, pet_at, &panes);
             self.toys[i].step(dt, &walls, scale);
             self.toys[i].keep_in(&walls);
+            if self.session {
+                self.hold_toy(settings, i, pet_at, f64::from(self.pet_px));
+            }
         }
     }
 
@@ -1959,15 +2006,13 @@ mod tests {
         let mut fetch = Fetch::new();
         let mut pet = pet();
         wait_for_playtime(&mut fetch, &mut settings, &mut pet, &desk, (700.0, 80.0));
-        let planned = fetch.acts_left();
-        assert!((3..=6).contains(&planned), "planned {planned} actions");
+        assert!((30.0..=300.0).contains(&fetch.session_span()), "session {}", fetch.session_span());
+        fetch.set_session_left(1.0);
         let mut seen = Vec::new();
-        let mut done = 0u8;
-        for _ in 0..800 {
+        for _ in 0..80 {
             let toy = fetch.toy_centre(fetch.last_toy.unwrap_or(1));
             let pet_at = match fetch.play_act() {
                 "home" => (160.0, 420.0),
-                "mouse" => (700.0, 80.0),
                 _ => (f64::from(toy.0), f64::from(toy.1)),
             };
             fetch.tick(&mut settings, &mut pet, pet_at, Some((700.0, 80.0)), false, 0.05, 96.0, Some(&desk));
@@ -1976,13 +2021,13 @@ mod tests {
                 seen.push(act);
             }
             if !fetch.in_session() {
-                done = planned - fetch.acts_left();
                 break;
             }
         }
         assert!(!fetch.in_session(), "play session never finished");
-        assert_eq!(done, planned);
         assert!(!seen.is_empty(), "only saw {seen:?}");
+        assert!(!seen.contains(&"mouse"), "Playtime carried the toy to the mouse");
+        assert!((180.0..=420.0).contains(&fetch.nap_span()), "nap {}", fetch.nap_span());
     }
 
     #[test]
@@ -2044,7 +2089,7 @@ mod tests {
     }
 
     #[test]
-    fn stay_and_focus_playtime_stop_on_a_click() {
+    fn stay_and_focus_playtime_ignore_a_single_click() {
         let desk = idle_desk();
         for roam in [crate::settings::MoveMode::Stay, crate::settings::MoveMode::Focus] {
             let mut settings = Settings {
@@ -2059,7 +2104,7 @@ mod tests {
             let mut fetch = Fetch::new();
             let mut pet = pet();
             wait_for_playtime(&mut fetch, &mut settings, &mut pet, &desk, (700.0, 80.0));
-            fetch.hear_click(true);
+            fetch.hear_click(true, 0.05);
             fetch.tick(
                 &mut settings,
                 &mut pet,
@@ -2070,7 +2115,7 @@ mod tests {
                 96.0,
                 Some(&desk),
             );
-            assert!(!fetch.in_session(), "{roam:?} play kept going after a click");
+            assert!(fetch.in_session(), "{roam:?} play stopped after a single click");
         }
     }
 
@@ -2522,7 +2567,7 @@ mod tests {
         throw_ball(&mut fetch, &mut settings, &mut watch_pet, &desk, at, (1180.0, 8.0));
         let cursor = (1400.0, 640.0);
         host_mode(&mut watch_pet, &settings, at, 96.0);
-        fetch.hear_click(true);
+        fetch.hear_click(true, 0.05);
         fetch.tick(&mut settings, &mut watch_pet, at, Some(cursor), false, 0.05, 96.0, Some(&desk));
         watch_pet.note_click(false);
         at = walk_pet(&desk, &mut watch_pet, at, cursor, 96.0, true);
@@ -2675,14 +2720,18 @@ mod tests {
                 sessions += 1;
             }
             was_session = fetch.in_session();
-            if fetch.in_session() {
+            if fetch.in_session() && !played {
                 played = true;
+                fetch.set_session_left(8.0);
             }
             let toy = fetch.toy_centre(0);
             if (f64::from(toy.0) - home.0).hypot(f64::from(toy.1) - home.1) > bed {
                 left_bed = true;
             }
-            if played && !fetch.in_session() && pet.settled_on_bed() {
+            if left_bed && fetch.in_session() {
+                fetch.set_session_left(0.2);
+            }
+            if left_bed && played && !fetch.in_session() && pet.settled_on_bed() {
                 break;
             }
         }
@@ -2731,13 +2780,20 @@ mod tests {
         let mut pet = pet();
         let mut at = home;
         let cursor = (1400.0, 640.0);
-        for _ in 0..80 {
+        for _ in 0..800 {
             host_mode(&mut pet, &settings, at, 96.0);
             fetch.tick(&mut settings, &mut pet, at, Some(cursor), false, 0.05, 96.0, Some(&desk));
             at = walk_pet(&desk, &mut pet, at, cursor, 96.0, false);
+            if fetch.in_session() && fetch.session_left > 0.4 {
+                fetch.set_session_left(0.3);
+            }
+            if pet.settled_on_bed() && !fetch.in_session() {
+                break;
+            }
         }
+        assert!(pet.settled_on_bed(), "pet was not napping before the click");
         host_mode(&mut pet, &settings, at, 96.0);
-        fetch.hear_click(true);
+        fetch.hear_click(true, 0.05);
         fetch.tick(&mut settings, &mut pet, at, Some(cursor), false, 0.05, 96.0, Some(&desk));
         pet.note_click(false);
         at = walk_pet(&desk, &mut pet, at, cursor, 96.0, true);
@@ -2792,5 +2848,230 @@ mod tests {
             (f64::from(end.0) - drop.0).hypot(f64::from(end.1) - drop.1) < 8.0,
             "dropped ball snapped away from {drop:?} to {end:?}"
         );
+    }
+
+    #[test]
+    fn a_double_click_ends_playtime_and_a_single_click_does_not() {
+        let desk = idle_desk();
+        let mut settings = Settings {
+            home: Some((200.0, 300.0)),
+            show_home: true,
+            gacha: false,
+            toys_out: 2,
+            roam: crate::settings::MoveMode::Stay,
+            playtime: true,
+            ..Settings::default()
+        };
+        let mut fetch = Fetch::new();
+        let mut pet = pet();
+        wait_for_playtime(&mut fetch, &mut settings, &mut pet, &desk, (700.0, 80.0));
+        fetch.hear_click(true, 0.05);
+        fetch.tick(
+            &mut settings,
+            &mut pet,
+            (200.0, 300.0),
+            Some((700.0, 80.0)),
+            false,
+            0.05,
+            96.0,
+            Some(&desk),
+        );
+        assert!(fetch.in_session(), "a single click ended Playtime");
+        fetch.hear_click(false, 0.2);
+        fetch.hear_click(true, 0.2);
+        fetch.tick(
+            &mut settings,
+            &mut pet,
+            (200.0, 300.0),
+            Some((700.0, 80.0)),
+            false,
+            0.05,
+            96.0,
+            Some(&desk),
+        );
+        assert!(!fetch.in_session(), "a double click did not end Playtime");
+    }
+
+    #[test]
+    fn playtime_stays_with_the_toy_until_the_session_ends() {
+        let desk = Desk::new(vec![crate::desk::Screen {
+            x: 0.0,
+            y: 0.0,
+            w: 1920.0,
+            h: 1080.0,
+            scale: 1.0,
+            density: 1.0,
+        }]);
+        let home = (960.0, 780.0);
+        let mut settings = Settings {
+            home: Some(home),
+            show_home: true,
+            gacha: false,
+            toys_out: 1,
+            roam: crate::settings::MoveMode::Stay,
+            playtime: true,
+            ..Settings::default()
+        };
+        let mut fetch = Fetch::new();
+        let mut pet = pet();
+        let mut at = home;
+        fetch.tick(&mut settings, &mut pet, at, None, false, 0.05, 96.0, Some(&desk));
+        fetch.toys[0] = pitterpat_core::toys::Body::spawn(1, pitterpat_core::glam::vec2(40.0, 400.0));
+        fetch.toys[0].rest();
+        fetch.ball = Some((40.0, 400.0));
+        for _ in 0..80 {
+            host_mode(&mut pet, &settings, at, 96.0);
+            fetch.tick(&mut settings, &mut pet, at, Some((400.0, 200.0)), false, 0.05, 96.0, Some(&desk));
+            at = walk_pet(&desk, &mut pet, at, (400.0, 200.0), 96.0, false);
+            if fetch.in_session() {
+                break;
+            }
+        }
+        assert!(fetch.in_session(), "Playtime did not start");
+        fetch.set_session_left(4.0);
+        let mut home_trips = 0;
+        let mut was_far = false;
+        for _ in 0..70 {
+            host_mode(&mut pet, &settings, at, 96.0);
+            fetch.tick(&mut settings, &mut pet, at, Some((400.0, 200.0)), false, 0.05, 96.0, Some(&desk));
+            at = walk_pet(&desk, &mut pet, at, (400.0, 200.0), 96.0, false);
+            let toy = fetch.toy_centre(0);
+            let near_toy = (f64::from(toy.0) - at.0).hypot(f64::from(toy.1) - at.1) < 140.0;
+            let near_home = (home.0 - at.0).hypot(home.1 - at.1) < 80.0;
+            if near_toy {
+                was_far = true;
+            }
+            if was_far && near_home && fetch.in_session() {
+                home_trips += 1;
+                was_far = false;
+            }
+            assert_ne!(fetch.play_act(), "mouse");
+        }
+        assert!(home_trips == 0, "pet ping-ponged home during Playtime");
+    }
+
+    #[test]
+    fn focus_playtime_keeps_the_ball_inside_the_box() {
+        let desk = idle_desk();
+        let home = (200.0, 300.0);
+        let mut settings = Settings {
+            home: Some(home),
+            show_home: true,
+            show_bowls: true,
+            food: Some((160.0, 330.0)),
+            water: Some((240.0, 330.0)),
+            gacha: false,
+            toys_out: 1,
+            roam: crate::settings::MoveMode::Focus,
+            playtime: true,
+            ..Settings::default()
+        };
+        let mut fetch = Fetch::new();
+        let mut pet = pet();
+        wait_for_playtime(&mut fetch, &mut settings, &mut pet, &desk, (700.0, 80.0));
+        for _ in 0..40 {
+            let toy = fetch.toy_centre(0);
+            fetch.tick(
+                &mut settings,
+                &mut pet,
+                (f64::from(toy.0), f64::from(toy.1)),
+                Some((700.0, 80.0)),
+                false,
+                0.05,
+                96.0,
+                Some(&desk),
+            );
+        }
+        let toy = fetch.toy_centre(0);
+        let area = focus_box(&settings, 96.0).expect("focus box");
+        assert!(
+            f64::from(toy.0) >= area.0 - 1.0
+                && f64::from(toy.0) <= area.2 + 1.0
+                && f64::from(toy.1) >= area.1 - 1.0
+                && f64::from(toy.1) <= area.3 + 1.0,
+            "Focus ball left the box at {toy:?} box {area:?}"
+        );
+    }
+
+    #[test]
+    fn playtime_and_nap_rolls_stay_inside_their_bounds() {
+        let desk = idle_desk();
+        for seed in 1..24 {
+            let mut settings = Settings {
+                home: Some((200.0, 300.0)),
+                show_home: true,
+                gacha: false,
+                toys_out: 2,
+                roam: crate::settings::MoveMode::Stay,
+                playtime: true,
+                ..Settings::default()
+            };
+            let mut fetch = Fetch::new();
+            fetch.seed = seed;
+            let mut pet = pet();
+            wait_for_playtime(&mut fetch, &mut settings, &mut pet, &desk, (700.0, 80.0));
+            let session = fetch.session_span();
+            assert!((30.0..=300.0).contains(&session), "seed {seed} session {session}");
+            fetch.set_session_left(0.05);
+            fetch.tick(
+                &mut settings,
+                &mut pet,
+                (200.0, 300.0),
+                Some((700.0, 80.0)),
+                false,
+                0.05,
+                96.0,
+                Some(&desk),
+            );
+            let nap = fetch.nap_span();
+            assert!((180.0..=420.0).contains(&nap), "seed {seed} nap {nap}");
+        }
+    }
+
+    #[test]
+    fn playtime_starts_again_when_the_nap_ends() {
+        let desk = idle_desk();
+        let mut settings = Settings {
+            home: Some((200.0, 300.0)),
+            show_home: true,
+            gacha: false,
+            toys_out: 2,
+            roam: crate::settings::MoveMode::Stay,
+            playtime: true,
+            ..Settings::default()
+        };
+        let mut fetch = Fetch::new();
+        let mut pet = pet();
+        wait_for_playtime(&mut fetch, &mut settings, &mut pet, &desk, (700.0, 80.0));
+        fetch.set_session_left(0.05);
+        fetch.tick(
+            &mut settings,
+            &mut pet,
+            (200.0, 300.0),
+            Some((700.0, 80.0)),
+            false,
+            0.05,
+            96.0,
+            Some(&desk),
+        );
+        assert!(!fetch.in_session());
+        fetch.nap_left = 0.05;
+        for _ in 0..8 {
+            fetch.tick(
+                &mut settings,
+                &mut pet,
+                (200.0, 300.0),
+                Some((700.0, 80.0)),
+                false,
+                0.05,
+                96.0,
+                Some(&desk),
+            );
+            if fetch.in_session() {
+                break;
+            }
+        }
+        assert!(fetch.in_session(), "Playtime did not start after the nap");
+        assert!((30.0..=300.0).contains(&fetch.session_span()));
     }
 }
