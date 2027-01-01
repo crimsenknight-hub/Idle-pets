@@ -668,9 +668,6 @@ impl Fetch {
         if !settings.roam.follows() {
             return false;
         }
-        if self.session {
-            return true;
-        }
         if self.holding.is_some() || self.held {
             return true;
         }
@@ -966,6 +963,18 @@ impl Fetch {
             self.still = 0.0;
         } else {
             self.still += elapsed.max(0.0);
+        }
+        if settings.roam.follows() {
+            if self.session {
+                self.end_session(pet, pet_at);
+            }
+            self.nap_left = 0.0;
+            self.commit_in = 0.0;
+            pet.hold_for_play(false);
+            if self.play_left <= 0.0 {
+                pet.go_for(None);
+            }
+            return;
         }
         let watching = settings.roam == crate::settings::MoveMode::Stay && pet.watching_home();
         let doubled = self.doubled;
@@ -2196,31 +2205,28 @@ mod tests {
     }
 
     #[test]
-    fn follow_playtime_stops_when_the_mouse_moves() {
+    fn follow_never_starts_a_playtime_session() {
         let desk = idle_desk();
         let mut settings = Settings {
             home: Some((160.0, 420.0)),
             show_home: true,
             gacha: false,
-            toys_out: 2,
+            toys_out: 4,
             roam: crate::settings::MoveMode::Follow,
             playtime: true,
             ..Settings::default()
         };
         let mut fetch = Fetch::new();
         let mut pet = pet();
-        wait_for_playtime(&mut fetch, &mut settings, &mut pet, &desk, (700.0, 80.0));
-        fetch.tick(
-            &mut settings,
-            &mut pet,
-            (200.0, 300.0),
-            Some((640.0, 120.0)),
-            false,
-            0.05,
-            96.0,
-            Some(&desk),
-        );
-        assert!(!fetch.in_session(), "Follow play kept going after the mouse moved");
+        let mut cursor = (700.0, 80.0);
+        for step in 0..160 {
+            if step > 90 {
+                cursor.0 += 6.0;
+            }
+            fetch.tick(&mut settings, &mut pet, (200.0, 300.0), Some(cursor), false, 0.05, 96.0, Some(&desk));
+            assert!(!fetch.in_session(), "Follow started a Playtime session");
+            assert!(!fetch.committed(), "Follow committed to a Playtime attack");
+        }
     }
 
     #[test]

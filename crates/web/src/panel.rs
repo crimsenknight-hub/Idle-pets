@@ -449,7 +449,7 @@ fn offer_pets(page: &Shared) {
     let _ = ways.append_child(&play);
     let play_hint: HtmlElement = make("p");
     let _ = play_hint.set_attribute("class", "small");
-    play_hint.set_text_content(Some("When your mouse is still, your pet plays with any toys that are out."));
+    play_hint.set_text_content(Some("In Stay home and Focus, your pet plays with any toys that are out."));
     let _ = ways.append_child(&play_hint);
     for (row, label, placing, visible) in [
         ("home-placement", "Place home", "1", "show_home"),

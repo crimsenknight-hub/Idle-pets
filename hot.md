@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2027-01-01 (log.md to 2027-01-01). v1.2.20-test4 is in progress. During Playtime the pet stays with the toy, keeps moving between hits, and commits to the next hit after 3 to 7 seconds. A stuck toy is scooped inward. The session ends on time even mid-chase. Borders bounce toys about twice as hard, without gaining speed.
+As of 2027-01-01 (log.md to 2027-01-01). v1.2.20 is ready to ship. Playtime runs only in Stay home and Focus. In Follow the cursor, an idle pet sits, grooms, or naps, and a thrown toy still gets one reaction within 10 seconds.
 
 ## In progress
 
