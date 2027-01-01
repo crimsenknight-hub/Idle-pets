@@ -117,26 +117,26 @@ fn wing_pair(parts: &mut Vec<Part>, b: &Blueprint, hex: u32, span: f32, lift: f3
         * if bird(b) {
             0.56
         } else if b.swim.is_some() {
-            0.70
+            0.86
         } else {
-            1.0
+            1.12
         };
     let lift = lift * if bird(b) { 0.72 } else { 1.0 };
     for side in [1.0, -1.0] {
-        let shoulder = sit(&bare, back_of(b), vec3(-0.22, side * 0.62, 0.68), s * 0.05);
-        let dir = vec3(-0.62, side * 0.72, 0.32).normalize();
+        let shoulder = sit(&bare, back_of(b), vec3(-0.12, side * 0.96, 0.64), s * 0.06);
+        let dir = vec3(-0.30, side * 0.92, 0.24).normalize();
         let tilt = Quat::from_rotation_arc(Vec3::X, dir);
         parts.push(spun(
             THORAX,
             shoulder + dir * s * span * 0.42,
-            vec3(s * span * 0.58, s * slim.max(0.16), s * 0.40),
+            vec3(s * span * 0.58, s * slim.max(0.18), s * 0.44),
             tilt,
             hex,
         ));
         parts.push(spun(
             THORAX,
             shoulder + dir * s * span * 0.82 + Vec3::Z * s * lift * 0.16,
-            vec3(s * span * 0.36, s * 0.14, s * 0.28),
+            vec3(s * span * 0.36, s * 0.16, s * 0.30),
             tilt,
             hex,
         ));
@@ -255,38 +255,49 @@ pub(super) fn extra(parts: &mut Vec<Part>, b: &Blueprint, design: u8, hex: u32) 
             }
         }
         8 => {
-            let pack = sit(&bare, back_of(b), vec3(-0.90, 0.0, 0.48), s * 0.22);
-            parts.push(ball(THORAX, pack, vec3(s * 0.62, s * 0.88, s * 0.82), hex));
+            let swim = level_swim(b);
+            let pack = sit(&bare, back_of(b), vec3(-0.90, 0.0, 0.48), s * if swim { 0.26 } else { 0.18 });
+            let pack_r =
+                if swim { vec3(s * 0.64, s * 0.88, s * 0.80) } else { vec3(s * 0.56, s * 0.80, s * 0.74) };
+            parts.push(ball(THORAX, pack, pack_r, hex));
             for side in [1.0, -1.0] {
-                let shoulder = sit(&bare, chest_of(b), vec3(0.12, side * 0.92, 0.28), s * 0.18);
-                parts.push(ball(THORAX, shoulder, vec3(s * 0.28, s * 0.22, s * 0.42), hex));
-                let strap = sit(&bare, chest_of(b), vec3(0.72, side * 0.42, -0.08), s * 0.14);
-                parts.push(cone(THORAX, strap, shoulder, s * 0.13, s * 0.13, hex));
-                parts.push(ball(THORAX, strap, vec3(s * 0.18, s * 0.16, s * 0.36), hex));
+                let shoulder = sit(&bare, chest_of(b), vec3(0.08, side * 0.78, 0.42), s * 0.08);
+                let strap = sit(&bare, chest_of(b), vec3(0.62, side * 0.38, -0.18), s * 0.06);
+                parts.push(cone(THORAX, strap, shoulder, s * 0.10, s * 0.10, hex));
+                parts.push(cone(
+                    THORAX,
+                    shoulder,
+                    pack + vec3(0.0, side * s * 0.22, s * 0.08),
+                    s * 0.10,
+                    s * 0.10,
+                    hex,
+                ));
             }
             parts.push(ball(
                 THORAX,
-                pack + vec3(-s * 0.10, 0.0, s * 0.18),
-                vec3(s * 0.24, s * 0.68, s * 0.30),
+                pack + vec3(-s * 0.06, 0.0, s * 0.12),
+                vec3(s * 0.16, s * 0.50, s * 0.22),
                 0xF7F1EA,
             ));
-            parts.push(ball(THORAX, pack + vec3(-s * 0.02, 0.0, -s * 0.10), Vec3::splat(s * 0.14), 0xF0D36A));
+            parts.push(ball(THORAX, pack + vec3(-s * 0.02, 0.0, -s * 0.08), Vec3::splat(s * 0.10), 0xF0D36A));
         }
         9 => {
-            let bag = sit(&bare, chest_of(b), vec3(-0.12, -1.0, 0.12), s * 0.95);
-            parts.push(ball(LUMBAR, bag, vec3(s * 0.92, s * 0.78, s * 1.02), hex));
+            let swim = level_swim(b);
+            let bag = sit(&bare, chest_of(b), vec3(-0.10, -1.0, 0.04), s * if swim { 0.62 } else { 0.52 });
+            let bag_r =
+                if swim { vec3(s * 0.70, s * 0.54, s * 0.66) } else { vec3(s * 0.62, s * 0.50, s * 0.68) };
+            parts.push(ball(LUMBAR, bag, bag_r, hex));
             parts.push(ball(
                 LUMBAR,
-                bag + vec3(s * 0.06, -s * 0.16, s * 0.22),
-                vec3(s * 0.52, s * 0.36, s * 0.24),
+                bag + vec3(s * 0.04, -s * 0.08, s * 0.12),
+                vec3(s * 0.28, s * 0.18, s * 0.14),
                 0xC4A574,
             ));
-            let shoulder = sit(&bare, chest_of(b), vec3(0.28, -0.72, 0.48), s * 0.14);
-            let chest = sit(&bare, chest_of(b), vec3(0.78, 0.08, -0.12), s * 0.12);
-            parts.push(cone(THORAX, shoulder, chest, s * 0.12, s * 0.12, 0xC4A574));
-            parts.push(cone(THORAX, chest, bag, s * 0.12, s * 0.12, 0xC4A574));
-            parts.push(ball(THORAX, shoulder, vec3(s * 0.16, s * 0.14, s * 0.26), 0xC4A574));
-            parts.push(ball(THORAX, chest, Vec3::splat(s * 0.12), 0xF0D36A));
+            let shoulder = sit(&bare, chest_of(b), vec3(0.18, -0.62, 0.42), s * 0.08);
+            let chest = sit(&bare, chest_of(b), vec3(0.58, -0.12, -0.18), s * 0.06);
+            parts.push(cone(THORAX, shoulder, chest, s * 0.07, s * 0.07, 0xC4A574));
+            parts.push(cone(THORAX, chest, bag, s * 0.07, s * 0.07, 0xC4A574));
+            parts.push(ball(THORAX, chest, Vec3::splat(s * 0.08), 0xF0D36A));
         }
         11 => {
             let at = sit(&bare, b.head_centre, vec3(0.10, -1.0, -0.16), hr.y * 0.26);
