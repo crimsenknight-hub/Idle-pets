@@ -450,7 +450,7 @@ fn offer_pets(page: &Shared) {
     let play_hint: HtmlElement = make("p");
     let _ = play_hint.set_attribute("class", "small");
     play_hint.set_text_content(Some(
-        "In Stay home, your pet plays with any toys that are out. Toys and Playtime stay off in Focus.",
+        "A thrown toy starts Playtime in Follow and Stay home. In Stay home, your pet also plays on its own with any toys that are out. Toys and Playtime stay off in Focus.",
     ));
     let _ = ways.append_child(&play_hint);
     for (row, label, placing, visible) in [

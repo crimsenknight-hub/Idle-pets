@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2027-01-01 (log.md to 2027-01-01). v1.2.22 is ready to ship. In Stay home, a hungry or thirsty pet finishes the walk to the bed before it eats or drinks, and a press on a toy does not start the watch. A thrown toy wins over the watch, including during the nap after Playtime. Focus stays a calm stay-put mode. Playtime still runs in Stay home. In Follow the cursor, an idle pet sits, grooms, or naps, and a thrown toy still gets one reaction within 10 seconds.
+As of 2027-01-01 (log.md to 2027-01-01). v1.2.23 is in progress. A thrown toy starts Playtime for 10 seconds to 1 minute in Follow and Stay home. The pet bats, hits, and chases, and never carries the toy home or to the mouse. A double click ends that Playtime. A single click does not. In Stay home a throw during a scheduled session keeps that session, and when throw Playtime ends the pet walks home before food or water. Focus stays a calm stay-put mode with no toys.
 
 ## In progress
 
