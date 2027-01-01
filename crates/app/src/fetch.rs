@@ -1,13 +1,8 @@
 use crate::desk::Desk;
 use crate::settings::Settings;
-use pitterpat_core::loot;
 use pitterpat_core::moves::Mood;
 use pitterpat_core::pet::Pet;
 use pitterpat_core::yard::Layer;
-
-const REACH: f64 = 42.0;
-const FETCH_LIMIT: f32 = 22.0;
-const SLOW: f64 = 18.0;
 
 #[derive(Clone, Debug)]
 pub struct Fetch {
@@ -17,8 +12,6 @@ pub struct Fetch {
     live: u16,
     held: bool,
     last: Option<(f64, f64)>,
-    from: Option<(f64, f64)>,
-    age: f32,
     carrying: bool,
     stored: bool,
     dpi: f32,
@@ -53,7 +46,6 @@ enum ToyPlay {
     Hard,
     Home,
     Mouse,
-    Return,
 }
 
 impl Fetch {
@@ -66,8 +58,6 @@ impl Fetch {
             live: 0,
             held: false,
             last: None,
-            from: None,
-            age: 0.0,
             carrying: false,
             stored: true,
             dpi: 1.0,
@@ -255,6 +245,9 @@ impl Fetch {
         self.settle_toys(settings, pet_at, desk, dt as f32);
         self.bat_toys(settings, pet, pet_at, pointer, reach, elapsed);
         self.playtime(settings, pet, pet_at, pointer, clicked, reach, elapsed);
+        if clicked && settings.roam == crate::settings::MoveMode::Stay {
+            self.leave_toys(pet, pet_at);
+        }
         if held && let Some(p) = pointer {
             let grab_at = p;
             let dragged = true;
@@ -264,8 +257,6 @@ impl Fetch {
                 self.carrying = false;
                 self.ball = Some(p);
                 self.vel = (0.0, 0.0);
-                self.from = Some(p);
-                self.age = 0.0;
             }
             if self.held {
                 if let Some(prev) = self.last {
@@ -281,7 +272,6 @@ impl Fetch {
         }
         if !held && self.held {
             self.held = false;
-            self.age = 0.0;
             if let Some(p) = pointer {
                 self.ball = Some(p);
                 self.toys[0] =
@@ -359,63 +349,6 @@ impl Fetch {
                     }
                 }
             }
-        }
-        if self.held || self.stored || self.play_left > 0.0 {
-            return;
-        }
-        let Some(ball) = self.ball else {
-            return;
-        };
-        let still = self.vel.0.hypot(self.vel.1) < SLOW;
-        if !still && !self.carrying {
-            return;
-        }
-        self.age += elapsed.max(0.0);
-        if self.age > FETCH_LIMIT {
-            self.store(settings);
-            pet.go_for(None);
-            return;
-        }
-        if pet.occupied() {
-            return;
-        }
-        if pet.mood() == Some(Mood::Nap) {
-            pet.start(Mood::Wake);
-        }
-        if !self.carrying {
-            if loot::near(pet_at, ball, REACH as f32 * self.dpi) {
-                self.carrying = true;
-            } else {
-                pet.go_for(Some(ground(ball, pet_at, reach)));
-                return;
-            }
-        }
-        self.place_ball((pet_at.0 + 10.0 * f64::from(self.dpi), pet_at.1 + 8.0 * f64::from(self.dpi)));
-        let drop = self.drop_spot(settings);
-        if loot::near(pet_at, drop, REACH as f32 * self.dpi) {
-            self.carrying = false;
-            self.place_ball(drop);
-            self.vel = (0.0, 0.0);
-            pet.go_for(None);
-        } else {
-            pet.go_for(Some(ground(drop, pet_at, reach)));
-        }
-    }
-
-    fn place_ball(&mut self, at: (f64, f64)) {
-        self.ball = Some(at);
-        self.live |= 1;
-        self.toys[0] =
-            pitterpat_core::toys::Body::spawn(1, pitterpat_core::glam::vec2(at.0 as f32, at.1 as f32));
-    }
-
-    fn drop_spot(&self, _settings: &Settings) -> (f64, f64) {
-        if let Some(from) = self.from {
-            from
-        } else if let Some(at) = self.ball {
-            at
-        } else {
-            self.ball.unwrap_or((0.0, 0.0))
         }
     }
 
@@ -521,7 +454,6 @@ impl Fetch {
             ToyPlay::Hard => "hard",
             ToyPlay::Home => "home",
             ToyPlay::Mouse => "mouse",
-            ToyPlay::Return => "return",
         }
     }
 
@@ -575,12 +507,43 @@ impl Fetch {
     }
 
     fn finish_play(&mut self, pet: &mut Pet) {
+        if self.carried.is_some() {
+            let at = self.carried.map(|i| self.toys[i].centre()).unwrap_or(pitterpat_core::glam::Vec2::ZERO);
+            self.drop_carried((f64::from(at.x), f64::from(at.y)));
+        }
         self.play = None;
         self.play_left = 0.0;
         self.act = ToyPlay::Idle;
         self.bats_left = 0;
         self.carried = None;
         pet.go_for(None);
+    }
+
+    fn leave_toys(&mut self, pet: &mut Pet, pet_at: (f64, f64)) {
+        if self.session {
+            self.end_session(pet, pet_at);
+        }
+        if self.carried.is_some() {
+            self.drop_carried(pet_at);
+        }
+        if self.play.is_some() || self.act != ToyPlay::Idle {
+            self.finish_play(pet);
+        } else {
+            pet.go_for(None);
+        }
+    }
+
+    fn close_play(&mut self, settings: &Settings, pet: &mut Pet, pointer: Option<(f64, f64)>) {
+        if let Some(i) = self.carried {
+            let at = self.toys[i].centre();
+            let drop = if settings.roam.follows() {
+                pointer.unwrap_or((f64::from(at.x), f64::from(at.y)))
+            } else {
+                (f64::from(at.x), f64::from(at.y))
+            };
+            self.drop_carried(drop);
+        }
+        self.finish_play(pet);
     }
 
     fn choose_play(&mut self, settings: &Settings) {
@@ -651,18 +614,9 @@ impl Fetch {
             return true;
         };
         self.play_left = (self.play_left - dt.max(0.0)).max(0.0);
-        if self.play_left <= 0.0
-            && matches!(self.act, ToyPlay::Home | ToyPlay::Mouse)
-            && self.carried.is_some()
-        {
-            self.act = ToyPlay::Return;
-        } else if self.play_left <= 0.0 && self.act != ToyPlay::Return {
-            if self.carried.is_some() {
-                self.act = ToyPlay::Return;
-            } else {
-                self.finish_play(pet);
-                return true;
-            }
+        if self.play_left <= 0.0 {
+            self.close_play(settings, pet, pointer);
+            return true;
         }
         if self.carried.is_some() {
             self.hold_carried(pet, pet_at);
@@ -717,7 +671,7 @@ impl Fetch {
                     self.finish_play(pet);
                 }
             }
-            ToyPlay::Mouse | ToyPlay::Return => {
+            ToyPlay::Mouse => {
                 let goal = pointer.unwrap_or(pet_at);
                 pet.go_for(Some(ground(goal, pet_at, reach)));
                 if (goal.0 - pet_at.0).hypot(goal.1 - pet_at.1) < 48.0 * f64::from(self.dpi.max(1.0)) {
@@ -748,11 +702,8 @@ impl Fetch {
         }
         self.play_left = (self.play_left - dt.max(0.0)).max(0.0);
         let Some(i) = self.play.filter(|i| self.live & (1 << i) != 0 && self.play_left > 0.0) else {
-            if self.play.is_some() {
-                self.play = None;
-                if !self.carrying {
-                    pet.go_for(None);
-                }
+            if self.play.is_some() || self.carried.is_some() {
+                self.close_play(settings, pet, pointer);
             }
             return;
         };
@@ -888,7 +839,7 @@ impl Fetch {
                     false
                 }
             }
-            ToyPlay::Mouse | ToyPlay::Return => {
+            ToyPlay::Mouse => {
                 let goal = self.mouse_goal(settings, pointer, pet_at);
                 pet.go_for(Some(ground(goal, pet_at, reach)));
                 if (goal.0 - pet_at.0).hypot(goal.1 - pet_at.1) < 48.0 * f64::from(self.dpi.max(1.0)) {
@@ -1231,7 +1182,6 @@ impl Fetch {
         self.held = false;
         self.carrying = false;
         self.vel = (0.0, 0.0);
-        self.age = 0.0;
         self.ball = None;
     }
 }
@@ -1286,10 +1236,11 @@ mod tests {
     }
 
     #[test]
-    fn a_thrown_ball_is_fetched_and_brought_back() {
+    fn a_thrown_ball_stays_out_after_the_toy_episode() {
         let mut settings = Settings {
             home: Some((200.0, 200.0)),
             roam: crate::settings::MoveMode::Stay,
+            playtime: false,
             ..Settings::default()
         };
         let mut fetch = Fetch::new();
@@ -1300,20 +1251,13 @@ mod tests {
         fetch.tick(&mut settings, &mut pet, (200.0, 200.0), Some((180.0, 160.0)), true, 0.05, 96.0, None);
         fetch.tick(&mut settings, &mut pet, (200.0, 200.0), Some((260.0, 140.0)), false, 0.05, 96.0, None);
         assert!(fetch.busy());
-        for _ in 0..240 {
-            let ball = fetch.ball.unwrap_or((260.0, 140.0));
-            fetch.tick(&mut settings, &mut pet, ball, None, false, 0.05, 96.0, None);
-            if fetch.carrying {
-                break;
-            }
+        for _ in 0..220 {
+            fetch.tick(&mut settings, &mut pet, (200.0, 200.0), Some((40.0, 40.0)), false, 0.05, 96.0, None);
         }
-        assert!(fetch.carrying || fetch.stored);
-        for _ in 0..40 {
-            let drop = fetch.from.unwrap_or((120.0, 220.0));
-            fetch.tick(&mut settings, &mut pet, drop, None, false, 0.05, 96.0, None);
-        }
+        assert!(fetch.play_left <= 0.0);
         assert!(!fetch.carrying);
         assert!(fetch.ball.is_some());
+        assert_eq!(fetch.play_act(), "idle");
     }
 
     #[test]
@@ -1934,10 +1878,8 @@ mod tests {
                     Some(&desk),
                 );
             }
-            assert_eq!(fetch.play_act(), "return");
-            assert!(fetch.carried_toy().is_some(), "dropped the toy in place at the cap");
-            fetch.tick(&mut settings, &mut pet, cursor, Some(cursor), false, 0.05, 96.0, Some(&desk));
-            assert!(fetch.carried_toy().is_none());
+            assert_eq!(fetch.play_act(), "idle");
+            assert!(fetch.carried_toy().is_none(), "still carrying after the cap");
             let dropped = fetch.toy_centre(1);
             assert!(
                 (f64::from(dropped.0) - cursor.0).hypot(f64::from(dropped.1) - cursor.1) < 40.0,
@@ -2369,5 +2311,285 @@ mod tests {
         let (held_painted, _, _) = painted_box(&fetch, &settings);
         assert!(held_painted * 4 < grown_painted, "a held toy stayed big after shrinking");
         fetch.tick(&mut settings, &mut pet, (800.0, 700.0), Some(hold), false, 0.05, 48.0, Some(&desk));
+    }
+
+    fn host_mode(pet: &mut Pet, settings: &Settings, pet_at: (f64, f64), reach: f64) {
+        let local = |spot: Option<(f64, f64)>| {
+            spot.map(|p| {
+                pitterpat_core::raster::screen_to_ground(pitterpat_core::glam::vec2(
+                    ((p.0 - pet_at.0) / reach) as f32,
+                    ((p.1 - pet_at.1) / reach) as f32,
+                ))
+            })
+        };
+        pet.host(pitterpat_core::pet::House {
+            live: settings.shown_home().is_some() && !settings.roam.follows(),
+            focus: settings.roam == crate::settings::MoveMode::Focus,
+            home: local(settings.shown_home()),
+            home_style: settings.home_style,
+            food: local(settings.shown_food()),
+            water: local(settings.shown_water()),
+            food_fill: settings.food_fill,
+            water_fill: settings.water_fill,
+            bowls: settings.show_bowls,
+            hour: 12.0,
+            tool: settings.tool,
+            toy: pitterpat_core::yard::Toy::None,
+            toy_size: settings.toy_size,
+        });
+    }
+
+    fn walk_pet(
+        desk: &Desk,
+        pet: &mut Pet,
+        at: (f64, f64),
+        cursor: (f64, f64),
+        reach: f64,
+        clicked: bool,
+    ) -> (f64, f64) {
+        let toward = pitterpat_core::raster::screen_to_ground(pitterpat_core::glam::vec2(
+            ((cursor.0 - at.0) / reach) as f32,
+            ((cursor.1 - at.1) / reach) as f32,
+        ));
+        let travel = pet.update(
+            0.05,
+            pitterpat_core::pet::Input { pointer: Some(toward), clicked, ..Default::default() },
+        );
+        let step = pitterpat_core::raster::ground_to_screen(travel.extend(0.0));
+        desk.walk(at, (step.x as f64 * reach, step.y as f64 * reach), Some(cursor))
+    }
+
+    fn throw_ball(
+        fetch: &mut Fetch,
+        settings: &mut Settings,
+        pet: &mut Pet,
+        desk: &Desk,
+        at: (f64, f64),
+        land: (f64, f64),
+    ) {
+        fetch.tick(settings, pet, at, None, false, 0.05, 96.0, Some(desk));
+        let toy = fetch.toy_centre(0);
+        let grab = (f64::from(toy.0), f64::from(toy.1));
+        fetch.tick(settings, pet, at, Some(grab), true, 0.05, 96.0, Some(desk));
+        fetch.tick(
+            settings,
+            pet,
+            at,
+            Some((grab.0 + (land.0 - grab.0) * 0.4, grab.1 + (land.1 - grab.1) * 0.4)),
+            true,
+            0.05,
+            96.0,
+            Some(desk),
+        );
+        fetch.tick(settings, pet, at, Some(land), false, 0.05, 96.0, Some(desk));
+    }
+
+    #[test]
+    fn follow_returns_to_the_cursor_by_ten_seconds_after_a_throw() {
+        let desk = Desk::new(vec![crate::desk::Screen {
+            x: 0.0,
+            y: 0.0,
+            w: 1920.0,
+            h: 1080.0,
+            scale: 1.0,
+            density: 1.0,
+        }]);
+        let mut settings = Settings {
+            home: Some((960.0, 780.0)),
+            show_home: true,
+            gacha: false,
+            toys_out: 1,
+            roam: crate::settings::MoveMode::Follow,
+            playtime: true,
+            ..Settings::default()
+        };
+        let mut fetch = Fetch::new();
+        let mut pet = pet();
+        let mut at = (1100.0, 800.0);
+        throw_ball(&mut fetch, &mut settings, &mut pet, &desk, at, (1180.0, 8.0));
+        let parked = pitterpat_core::glam::vec2(1180.0, 18.0);
+        fetch.toys[0] = pitterpat_core::toys::Body::spawn(1, parked);
+        fetch.toys[0].rest();
+        fetch.ball = Some((f64::from(parked.x), f64::from(parked.y)));
+        let mut cursor = (1280.0, 720.0);
+        let mut left_before = fetch.play_left;
+        for step in 0..210 {
+            if step == 40 {
+                settings.look.size = 128;
+            }
+            cursor.0 = 1180.0 + ((step % 40) as f64) * 6.0;
+            let reach = if step >= 40 { 128.0 } else { 96.0 };
+            host_mode(&mut pet, &settings, at, reach);
+            fetch.tick(&mut settings, &mut pet, at, Some(cursor), false, 0.05, reach, Some(&desk));
+            if step == 41 {
+                assert!(fetch.play_left < left_before, "size change reset the toy timer");
+            }
+            left_before = fetch.play_left;
+            at = walk_pet(&desk, &mut pet, at, cursor, reach, false);
+            if step < 8 {
+                let ball = fetch.toy_centre(0);
+                assert!(ball.1 < 80.0, "toy left the top border at {ball:?}");
+            }
+        }
+        assert!(fetch.play_left <= 0.0);
+        assert_eq!(fetch.play_act(), "idle");
+        assert!(!fetch.in_session());
+        assert!(!fetch.carrying);
+        let start = at;
+        cursor = (1680.0, 640.0);
+        let start_gap = (cursor.0 - at.0).hypot(cursor.1 - at.1);
+        for step in 0..50 {
+            cursor.0 = 1680.0 + ((step % 20) as f64) * 4.0;
+            host_mode(&mut pet, &settings, at, 128.0);
+            fetch.tick(&mut settings, &mut pet, at, Some(cursor), false, 0.05, 128.0, Some(&desk));
+            at = walk_pet(&desk, &mut pet, at, cursor, 128.0, false);
+        }
+        let end_gap = (cursor.0 - at.0).hypot(cursor.1 - at.1);
+        let ball = fetch.toy_centre(0);
+        let ball_gap = (f64::from(ball.0) - at.0).hypot(f64::from(ball.1) - at.1);
+        assert!(
+            end_gap < 140.0 || end_gap + 40.0 < start_gap,
+            "pet stayed at {at:?} instead of following {cursor:?} from {start:?}"
+        );
+        assert!(
+            end_gap < ball_gap || end_gap < 140.0,
+            "pet stayed with the toy at {ball:?} rather than the cursor {cursor:?}"
+        );
+        assert!(at.1 > 40.0, "pet stayed pinned at the top edge at {at:?}");
+        assert!(!fetch.in_session(), "Follow playtime kept going while the mouse moved");
+    }
+
+    #[test]
+    fn stay_home_returns_home_after_a_toy_episode_and_a_click_starts_the_watch() {
+        let desk = Desk::new(vec![crate::desk::Screen {
+            x: 0.0,
+            y: 0.0,
+            w: 1920.0,
+            h: 1080.0,
+            scale: 1.0,
+            density: 1.0,
+        }]);
+        let home = (960.0, 780.0);
+        let mut settings = Settings {
+            home: Some(home),
+            show_home: true,
+            gacha: false,
+            toys_out: 1,
+            roam: crate::settings::MoveMode::Stay,
+            playtime: false,
+            ..Settings::default()
+        };
+        let mut fetch = Fetch::new();
+        let mut watch_pet = pet();
+        watch_pet.temper.nap_after = 1.2;
+        let mut at = home;
+        throw_ball(&mut fetch, &mut settings, &mut watch_pet, &desk, at, (1180.0, 8.0));
+        let cursor = (1400.0, 640.0);
+        host_mode(&mut watch_pet, &settings, at, 96.0);
+        fetch.hear_click(true);
+        fetch.tick(&mut settings, &mut watch_pet, at, Some(cursor), false, 0.05, 96.0, Some(&desk));
+        watch_pet.note_click(false);
+        at = walk_pet(&desk, &mut watch_pet, at, cursor, 96.0, true);
+        assert!(watch_pet.following(), "Stay home click did not start the watch");
+        assert_eq!(fetch.play_act(), "idle");
+        let watch_start = at;
+        for _ in 0..30 {
+            host_mode(&mut watch_pet, &settings, at, 96.0);
+            fetch.tick(&mut settings, &mut watch_pet, at, Some(cursor), false, 0.05, 96.0, Some(&desk));
+            at = walk_pet(&desk, &mut watch_pet, at, cursor, 96.0, false);
+        }
+        let watch_gap = (cursor.0 - at.0).hypot(cursor.1 - at.1);
+        let watch_was = (cursor.0 - watch_start.0).hypot(cursor.1 - watch_start.1);
+        assert!(watch_gap + 20.0 < watch_was, "Stay home click did not bring the pet over");
+
+        let mut fetch = Fetch::new();
+        let mut home_pet = pet();
+        home_pet.temper.nap_after = 1.2;
+        let mut at = home;
+        throw_ball(&mut fetch, &mut settings, &mut home_pet, &desk, at, (1180.0, 8.0));
+        for _ in 0..210 {
+            host_mode(&mut home_pet, &settings, at, 96.0);
+            fetch.tick(
+                &mut settings,
+                &mut home_pet,
+                at,
+                Some((400.0, 200.0)),
+                false,
+                0.05,
+                96.0,
+                Some(&desk),
+            );
+            at = walk_pet(&desk, &mut home_pet, at, (400.0, 200.0), 96.0, false);
+        }
+        assert!(fetch.play_left <= 0.0);
+        assert!(!home_pet.following(), "plain mouse movement started a Stay home watch");
+        let mut home_gap = (home.0 - at.0).hypot(home.1 - at.1);
+        for _ in 0..240 {
+            host_mode(&mut home_pet, &settings, at, 96.0);
+            fetch.tick(
+                &mut settings,
+                &mut home_pet,
+                at,
+                Some((400.0, 200.0)),
+                false,
+                0.05,
+                96.0,
+                Some(&desk),
+            );
+            at = walk_pet(&desk, &mut home_pet, at, (400.0, 200.0), 96.0, false);
+            home_gap = (home.0 - at.0).hypot(home.1 - at.1);
+            if home_pet.settled_on_bed() {
+                break;
+            }
+        }
+        assert!(home_gap < 80.0, "Stay home pet stayed away from home at {at:?}");
+        assert!(home_pet.settled_on_bed(), "Stay home pet did not nap on the bed at {at:?}");
+    }
+
+    #[test]
+    fn focus_returns_to_its_box_after_a_toy_episode() {
+        let desk = Desk::new(vec![crate::desk::Screen {
+            x: 0.0,
+            y: 0.0,
+            w: 1920.0,
+            h: 1080.0,
+            scale: 1.0,
+            density: 1.0,
+        }]);
+        let home = (960.0, 780.0);
+        let mut settings = Settings {
+            home: Some(home),
+            show_home: true,
+            show_bowls: true,
+            food: Some((860.0, 820.0)),
+            water: Some((1060.0, 820.0)),
+            gacha: false,
+            toys_out: 1,
+            roam: crate::settings::MoveMode::Focus,
+            playtime: false,
+            ..Settings::default()
+        };
+        let mut fetch = Fetch::new();
+        let mut pet = pet();
+        let mut at = home;
+        throw_ball(&mut fetch, &mut settings, &mut pet, &desk, at, (1180.0, 8.0));
+        for _ in 0..210 {
+            host_mode(&mut pet, &settings, at, 96.0);
+            fetch.tick(&mut settings, &mut pet, at, Some((200.0, 120.0)), false, 0.05, 96.0, Some(&desk));
+            at = walk_pet(&desk, &mut pet, at, (200.0, 120.0), 96.0, false);
+        }
+        assert!(fetch.play_left <= 0.0);
+        assert_eq!(fetch.play_act(), "idle");
+        for _ in 0..80 {
+            host_mode(&mut pet, &settings, at, 96.0);
+            fetch.tick(&mut settings, &mut pet, at, Some((200.0, 120.0)), false, 0.05, 96.0, Some(&desk));
+            at = walk_pet(&desk, &mut pet, at, (200.0, 120.0), 96.0, false);
+        }
+        let pad = 96.0 * 3.4;
+        assert!(
+            at.0 >= home.0 - pad - 8.0 && at.0 <= home.0 + pad + 8.0 && at.1 >= home.1 - pad * 0.55 - 8.0,
+            "Focus pet left its box at {at:?}"
+        );
+        assert!(!pet.following(), "Focus started following after the toy episode");
     }
 }

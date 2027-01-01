@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2027-01-01 (log.md to 2027-01-01). v1.2.18 is the approved test7 build. A toy is grabbed only on its own shape, including at Microscopic and Very Tiny. Changing the pet size redraws resting, flying and held toys at once. Toys rest on the bed, and the bed, each bowl and the coins each have their own small window under one toy layer and the pet. Mood bubbles are gone. Sleep still shows zzz and petting still shows hearts, on the pet window only. A nap at home settles on the bed.
+As of 2027-01-01 (log.md to 2027-01-01). v1.2.19 is the approved test1 build. After a throw or place, the toy episode ends within 10 seconds and the pet returns to Follow, Stay home, or Focus. A Stay home click interrupts the episode or Playtime and starts the 30 second watch. The old ball fetch no longer holds the pet beside a resting toy.
 
 ## In progress
 
