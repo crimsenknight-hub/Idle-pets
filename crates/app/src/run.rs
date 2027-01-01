@@ -499,14 +499,13 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             pet.sounds();
         }
 
-        let mut scale = (reach * screen.density) as f32;
+        let scale = pet_picture_scale(reach, screen.density);
         let mut draw_at = at;
         let home_scale = pitterpat_core::homes::bed_scale_for(scale / screen.density as f32);
         let near_bed = settings
             .shown_home()
             .is_some_and(|home| (home.0 - at.0).hypot(home.1 - at.1) < 56.0 * home_scale as f64);
         if pet.settled_on_bed() && near_bed {
-            scale *= pitterpat_core::homes::sleep_fit(settings.home_style);
             draw_at.1 -= (pitterpat_core::homes::rest_lift(settings.home_style) * home_scale) as f64;
         }
         canvas.fit(scale);
@@ -721,6 +720,10 @@ impl Picture {
             || (self.left - from.left).abs() + (self.top - from.top).abs() > 0.1
             || self.pose.apart(&from.pose) * self.scale > VISIBLE_PIXELS
     }
+}
+
+fn pet_picture_scale(reach: f64, density: f64) -> f32 {
+    (reach * density) as f32
 }
 
 fn hatch(s: &Settings, seed: u32) -> Pet {
@@ -1232,6 +1235,12 @@ mod tests {
         assert!(!yard.contains("yard::emote"), "{yard}");
         let frame = src.split("pet.draw").nth(1).unwrap().split("show_yard").next().unwrap();
         assert!(!frame.contains("track_turned"), "{frame}");
+    }
+
+    #[test]
+    fn a_nap_keeps_the_chosen_pet_scale() {
+        assert_eq!(super::pet_picture_scale(320.0, 1.0), 320.0);
+        assert_eq!(super::pet_picture_scale(96.0, 1.25), 120.0);
     }
 
     #[test]

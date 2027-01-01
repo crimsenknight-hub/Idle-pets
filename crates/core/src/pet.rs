@@ -450,6 +450,10 @@ impl Pet {
         !self.house.live || self.company > 0.0
     }
 
+    pub fn watching_home(&self) -> bool {
+        self.house.live && !self.house.focus && self.company > 0.0
+    }
+
     pub fn wear(&mut self, model: Arc<Model>) {
         self.model = model;
     }

@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2027-01-01 (log.md to 2027-01-01). v1.2.19 is the approved test1 build. After a throw or place, the toy episode ends within 10 seconds and the pet returns to Follow, Stay home, or Focus. A Stay home click interrupts the episode or Playtime and starts the 30 second watch. The old ball fetch no longer holds the pet beside a resting toy.
+As of 2027-01-01 (log.md to 2027-01-01). v1.2.20-test1 is in progress. In Stay home, Playtime may use a toy on the bed, but the first action hits it off the bed, and the same toy waits a few seconds before it can be picked again. A Stay home click starts the 30 second watch. A nap keeps the chosen pet size. A carried toy stays where it is dropped.
 
 ## In progress
 
