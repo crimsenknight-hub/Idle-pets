@@ -1383,7 +1383,8 @@ mod tests {
         assert_eq!(page_for(small, &screen, false, &[screen]), small);
         let filmed = page_for(pet, &screen, true, &[screen]);
         assert_eq!(filmed, page_for(pet, &screen, false, &[screen]));
-        assert!(filmed.size().0 < 1280 && filmed.size().1 < 720, "{filmed:?}");
+        assert!(filmed.size().0 <= 1280 && filmed.size().1 < 720, "{filmed:?}");
+        assert!(filmed.size().0 <= wide && filmed.size().1 <= tall, "{filmed:?}");
         let tiny = Area::at(40, 50, 240, 226);
         let page = page_for(tiny, &screen, false, &[screen]);
         assert_eq!(page, tiny);
