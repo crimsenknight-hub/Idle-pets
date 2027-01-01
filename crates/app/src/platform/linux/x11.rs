@@ -254,9 +254,6 @@ impl Stage for X11 {
             change = change.width(u32::from(w)).height(u32::from(h));
             self.size = (w, h);
         }
-        if self.frames.is_multiple_of(30) {
-            change = change.stack_mode(StackMode::ABOVE);
-        }
         self.frames = self.frames.wrapping_add(1);
         self.conn.configure_window(self.window, &change)?;
         if !self.shown {
@@ -264,6 +261,7 @@ impl Stage for X11 {
             self.listen_to_wheel(true);
             self.shown = true;
         }
+        self.order_pet_over_yard()?;
         let rows = (self.conn.maximum_request_bytes() - 64) / (usize::from(w) * 4);
         for (i, part) in self.bytes.chunks(rows.max(1) * usize::from(w) * 4).enumerate() {
             let lines = (part.len() / (usize::from(w) * 4)) as u16;
@@ -327,6 +325,7 @@ impl Stage for X11 {
             && self.yard_at == (left, top)
             && self.yard_pixels == pixels
         {
+            self.order_pet_over_yard()?;
             return Ok(());
         }
         let mut change = ConfigureWindowAux::new().x(left).y(top);
@@ -339,6 +338,7 @@ impl Stage for X11 {
             self.conn.map_window(self.yard)?;
             self.yard_shown = true;
         }
+        self.order_pet_over_yard()?;
         let bytes: Vec<u8> = pixels
             .iter()
             .flat_map(|p| {
@@ -371,6 +371,7 @@ impl Stage for X11 {
             &rects,
         );
         let _ = self.conn.flush();
+        let _ = self.order_pet_over_yard();
     }
 
     fn hide_yard(&mut self) {
@@ -383,6 +384,26 @@ impl Stage for X11 {
     }
 }
 
+impl X11 {
+    fn order_pet_over_yard(&mut self) -> Result<(), Failure> {
+        if !self.shown {
+            return Ok(());
+        }
+        if self.yard_shown {
+            let under = ConfigureWindowAux::new().sibling(self.window).stack_mode(StackMode::BELOW);
+            self.conn.configure_window(self.yard, &under)?;
+        }
+        let change = if self.yard_shown {
+            ConfigureWindowAux::new().sibling(self.yard).stack_mode(StackMode::ABOVE)
+        } else {
+            ConfigureWindowAux::new().stack_mode(StackMode::ABOVE)
+        };
+        self.conn.configure_window(self.window, &change)?;
+        self.conn.flush()?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -390,5 +411,15 @@ mod tests {
     #[test]
     fn only_the_upright_wheel_scrolls() {
         assert_eq!([1, 2, 3, 4, 5, 6, 7].map(notches), [0.0, 0.0, 0.0, -1.0, 1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn the_pet_is_stacked_above_the_yard() {
+        let src = include_str!("x11.rs");
+        let order = src.split("fn order_pet_over_yard").nth(1).unwrap().split("#[cfg(test)]").next().unwrap();
+        assert!(order.contains("sibling(self.yard)") && order.contains("StackMode::ABOVE"), "{order}");
+        assert!(order.contains("sibling(self.window)") && order.contains("StackMode::BELOW"), "{order}");
+        let show = src.split("fn show_yard").nth(1).unwrap().split("fn catch_yard").next().unwrap();
+        assert!(show.contains("order_pet_over_yard"), "{show}");
     }
 }

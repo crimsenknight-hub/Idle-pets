@@ -61,6 +61,7 @@ pub struct Body {
     pub spin_vel: f32,
     pub squash: f32,
     pub thrown: bool,
+    pub wide: bool,
 }
 
 impl Body {
@@ -77,6 +78,7 @@ impl Body {
             spin_vel: 0.0,
             squash: 0.0,
             thrown: false,
+            wide: false,
         };
         for (i, blob) in body.blobs.iter_mut().enumerate().take(n as usize) {
             *blob = at + Vec2::new((i as f32 - (n as f32 - 1.0) * 0.5) * 10.0, 0.0);
@@ -102,23 +104,34 @@ impl Body {
         }
         self.age += dt;
         self.squash = (self.squash - dt * 3.2).max(0.0);
-        let (gravity, bounce, friction, drag) = feel(self.kind);
+        let (bounce, friction, sway) = feel(self.kind);
         let r = self.radius(scale);
         let n = self.n as usize;
         for i in 0..n {
+            let speed = self.vel[i].length();
             let flutter = if self.kind == 4 {
-                Vec2::new((self.age * 7.0 + i as f32).sin() * 46.0, (self.age * 5.0).cos() * 10.0)
+                let side =
+                    if speed > 1.0 { Vec2::new(-self.vel[i].y, self.vel[i].x) / speed } else { Vec2::X };
+                side * (self.age * 6.0 + i as f32).sin() * sway
+            } else if self.kind == 2 {
+                Vec2::new((self.age * 9.0).sin(), (self.age * 7.0).cos()) * sway
             } else if self.kind == 9 {
-                Vec2::new((self.age * 22.0).sin() * 8.0, 0.0)
+                Vec2::new((self.age * 22.0).sin(), (self.age * 18.0).cos()) * sway
             } else {
                 Vec2::ZERO
             };
-            self.vel[i].y += gravity * dt;
             self.vel[i] += flutter * dt;
-            self.vel[i] *= (1.0 - drag * dt).clamp(0.0, 1.0);
+            self.vel[i] *= (1.0 - friction * dt).clamp(0.0, 1.0);
             let prev = self.blobs[i];
             self.blobs[i] += self.vel[i] * dt;
-            self.bounce_blob(i, prev, panes, r, bounce, friction);
+            self.bounce_blob(i, prev, panes, bounce);
+        }
+        let travel = self.vel[0];
+        if travel.length() > 2.0 {
+            self.spin += travel.length() * dt / r.max(1.0);
+            if matches!(self.kind, 3 | 5 | 6 | 7 | 8) {
+                self.spin_vel = travel.x * 0.01;
+            }
         }
         let rest = rest_gap(self.kind) * scale;
         for _ in 0..3 {
@@ -131,22 +144,15 @@ impl Body {
                 self.blobs[i] -= dir * pull * 0.5;
             }
         }
-        if self.kind == 7 {
-            self.spin_vel += self.vel[0].x * 0.015;
-            self.spin_vel *= (1.0 - 1.4 * dt).clamp(0.0, 1.0);
-            self.spin += self.spin_vel * dt;
-        }
         let mut moving = 0.0;
-        let mut grounded = true;
         for i in 0..n {
             moving += self.vel[i].length();
-            let pane = panes.iter().find(|pane| pane.contains(self.blobs[i].x, self.blobs[i].y));
-            grounded &= pane.is_some_and(|pane| self.blobs[i].y + r >= pane.bottom - 3.0);
             if !covered(panes, self.blobs[i].x, self.blobs[i].y) {
                 self.blobs[i] = snap(panes, self.blobs[i]);
             }
         }
-        if moving < 10.0 * n as f32 && grounded {
+        let stop = if self.kind == 4 { 6.0 } else { 8.0 };
+        if moving < stop * n as f32 {
             self.vel = [Vec2::ZERO; BLOBS];
             self.spin_vel = 0.0;
             self.thrown = false;
@@ -154,13 +160,12 @@ impl Body {
         }
     }
 
-    fn bounce_blob(&mut self, i: usize, prev: Vec2, panes: &[Pane], r: f32, bounce: f32, friction: f32) {
+    fn bounce_blob(&mut self, i: usize, prev: Vec2, panes: &[Pane], bounce: f32) {
         if panes.is_empty() {
             return;
         }
         let mut at = self.blobs[i];
-        let probe = Vec2::new(at.x, at.y + r);
-        if covered(panes, probe.x, probe.y) && covered(panes, at.x, at.y) {
+        if covered(panes, at.x, at.y) {
             return;
         }
         let mut hit_x = false;
@@ -183,15 +188,11 @@ impl Body {
             }
         }
         if hit_y {
-            let falling = self.vel[i].y > 0.0;
             self.vel[i].y = -self.vel[i].y * bounce;
-            if falling {
-                self.vel[i].x *= friction;
-                if matches!(self.kind, 3 | 5 | 6 | 8) {
-                    self.squash = 1.0;
-                }
-            }
             at.y = prev.y;
+        }
+        if hit_x || hit_y {
+            self.squash = if matches!(self.kind, 3 | 5 | 6 | 8) { 1.0 } else { 0.45 };
         }
         if !covered(panes, at.x, at.y) {
             at = snap(panes, at);
@@ -222,18 +223,13 @@ impl Body {
             self.spin_vel = flung.x * 0.02;
         }
         self.thrown = true;
+        self.wide = true;
         self.asleep = false;
     }
 
     pub fn covers(&self, at: Vec2, scale: f32) -> bool {
         let scale = scale.max(0.35);
-        let facing = if matches!(self.kind, 3 | 6) {
-            self.facing()
-        } else if self.kind == 7 {
-            Vec2::from_angle(self.spin)
-        } else {
-            Vec2::X
-        };
+        let facing = self.drawn_facing();
         let local = turn(at - self.centre(), facing) / scale;
         let halo = 4.1 / scale.max(0.45);
         surface(self.kind, local, self.age).0 < halo
@@ -264,13 +260,7 @@ impl Body {
     pub fn paint(&self, layer: &mut Layer, scale: f32) {
         let scale = scale.max(0.35);
         let centre = self.centre();
-        let facing = if matches!(self.kind, 3 | 6) {
-            self.facing()
-        } else if self.kind == 7 {
-            Vec2::from_angle(self.spin)
-        } else {
-            Vec2::X
-        };
+        let facing = self.drawn_facing();
         let reach = span(self.kind) * scale + 6.0 * scale;
         let x0 = (centre.x - reach).floor().max(0.0) as usize;
         let y0 = (centre.y - reach).floor().max(0.0) as usize;
@@ -288,7 +278,7 @@ impl Body {
                             y as f32 + (sy as f32 + 0.5) / samples as f32,
                         );
                         let mut local = turn(at - centre, facing) / scale;
-                        if self.squash > 0.0 && matches!(self.kind, 3 | 5 | 6 | 8) {
+                        if self.squash > 0.0 {
                             local.y /= 1.0 - self.squash * 0.22;
                             local.x *= 1.0 - self.squash * 0.08;
                         }
@@ -307,6 +297,24 @@ impl Body {
                 layer.pixels[i] = over(layer.pixels[i], colour, alpha);
             }
         }
+    }
+
+    fn drawn_facing(&self) -> Vec2 {
+        if self.spin != 0.0 {
+            Vec2::from_angle(self.spin)
+        } else if matches!(self.kind, 3 | 6) {
+            self.facing()
+        } else {
+            Vec2::X
+        }
+    }
+
+    pub fn rest(&mut self) {
+        self.vel = [Vec2::ZERO; BLOBS];
+        self.spin_vel = 0.0;
+        self.thrown = false;
+        self.wide = false;
+        self.asleep = true;
     }
 
     fn facing(&self) -> Vec2 {
@@ -624,16 +632,14 @@ fn spring(kind: u8) -> f32 {
     }
 }
 
-fn feel(kind: u8) -> (f32, f32, f32, f32) {
+fn feel(kind: u8) -> (f32, f32, f32) {
     match kind {
-        1 => (980.0, 0.55, 0.94, 0.12),
-        2 => (980.0, 0.28, 0.78, 0.8),
-        3 => (980.0, 0.18, 0.70, 0.5),
-        4 => (220.0, 0.05, 0.92, 1.6),
-        5 | 6 => (900.0, 0.22, 0.80, 1.1),
-        7 => (980.0, 0.32, 0.82, 0.7),
-        8 => (940.0, 0.34, 0.84, 0.9),
-        _ => (980.0, 0.55, 0.85, 0.5),
+        1 => (0.82, 0.55, 0.0),
+        2 => (0.42, 1.7, 18.0),
+        3 | 5 | 6 | 8 => (0.28, 2.4, 0.0),
+        4 => (0.18, 1.1, 36.0),
+        7 => (0.36, 1.3, 0.0),
+        _ => (0.80, 0.62, 10.0),
     }
 }
 
@@ -643,18 +649,19 @@ mod tests {
 
     #[test]
     fn a_settled_toy_sleeps_and_a_flick_wakes_it() {
-        let mut body = Body::spawn(BALL, Vec2::new(40.0, 10.0));
+        let mut body = Body::spawn(BALL, Vec2::new(40.0, 40.0));
+        body.rest();
         let room = [Pane { left: 0.0, top: 0.0, right: 200.0, bottom: 80.0 }];
-        for _ in 0..180 {
-            body.step(1.0 / 60.0, &room, 1.0);
-        }
+        let still = body.centre();
+        body.step(1.0 / 60.0, &room, 1.0);
         assert!(body.asleep, "{:?}", body.vel);
-        assert!(body.centre().y < 80.0);
+        assert_eq!(body.centre(), still);
         body.shove(body.centre(), Vec2::new(400.0, -80.0), 1.0);
         assert!(!body.asleep);
         let before = body.centre();
         body.step(1.0 / 60.0, &room, 1.0);
         assert!(body.centre().x > before.x);
+        assert!((body.centre().y - before.y).abs() < 8.0);
     }
 
     #[test]
@@ -751,5 +758,43 @@ mod tests {
             assert!(ceiling.centre().y >= 0.0, "toy left through the ceiling");
         }
         assert!(hit, "the ceiling did not bounce");
+    }
+
+    #[test]
+    fn a_yarn_ball_stops_sooner_than_a_rubber_ball() {
+        let room = [Pane { left: 0.0, top: 0.0, right: 800.0, bottom: 400.0 }];
+        let mut rubber = Body::spawn(1, Vec2::new(40.0, 80.0));
+        let mut yarn = Body::spawn(2, Vec2::new(40.0, 160.0));
+        rubber.throw(Vec2::new(500.0, 0.0));
+        yarn.throw(Vec2::new(500.0, 0.0));
+        for _ in 0..90 {
+            rubber.step(1.0 / 60.0, &room, 1.0);
+            yarn.step(1.0 / 60.0, &room, 1.0);
+        }
+        assert!(yarn.centre().x < rubber.centre().x, "{} {}", yarn.centre(), rubber.centre());
+        assert!(rubber.centre().y > 70.0 && rubber.centre().y < 90.0);
+    }
+
+    #[test]
+    fn a_pet_push_bounces_on_one_monitor_while_a_throw_can_cross() {
+        let desk = [
+            Pane { left: 0.0, top: 0.0, right: 400.0, bottom: 300.0 },
+            Pane { left: 400.0, top: 0.0, right: 800.0, bottom: 300.0 },
+        ];
+        let first = [desk[0]];
+        let mut thrown = Body::spawn(BALL, Vec2::new(360.0, 140.0));
+        thrown.throw(Vec2::new(420.0, 0.0));
+        for _ in 0..20 {
+            thrown.step(1.0 / 60.0, &desk, 1.0);
+        }
+        assert!(thrown.wide);
+        assert!(thrown.centre().x > 400.0, "thrown toy stayed at {}", thrown.centre());
+        let mut pushed = Body::spawn(BALL, Vec2::new(360.0, 140.0));
+        pushed.shove(pushed.centre(), Vec2::new(420.0, 0.0), 1.0);
+        assert!(!pushed.wide);
+        for _ in 0..40 {
+            pushed.step(1.0 / 60.0, &first, 1.0);
+            assert!(pushed.centre().x < 400.0, "pet push left the chest screen at {}", pushed.centre());
+        }
     }
 }

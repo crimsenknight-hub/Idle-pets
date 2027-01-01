@@ -37,10 +37,6 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::BOOL;
 
-fn topmost(window: HWND) -> bool {
-    unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 }
-}
-
 const TRAY: u32 = WM_APP + 1;
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APP: &str = "Pitterpat";
@@ -507,18 +503,25 @@ impl Windows {
     }
 
     fn stack(&mut self) {
-        if self.frames.is_multiple_of(60) {
-            let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-            unsafe {
-                if self.yard_shown && !topmost(self.yard) {
+        self.order_pet_over_yard();
+        self.frames = self.frames.wrapping_add(1);
+    }
+
+    fn order_pet_over_yard(&self) {
+        let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        unsafe {
+            if !self.filmed {
+                if self.yard_shown {
                     SetWindowPos(self.yard, HWND_TOPMOST, 0, 0, 0, 0, keep);
                 }
-                if !topmost(self.window) {
+                if self.shown {
                     SetWindowPos(self.window, HWND_TOPMOST, 0, 0, 0, 0, keep);
                 }
             }
+            if self.yard_shown && self.shown {
+                SetWindowPos(self.yard, self.window, 0, 0, 0, 0, keep);
+            }
         }
-        self.frames = self.frames.wrapping_add(1);
     }
 }
 
@@ -969,6 +972,7 @@ impl Stage for Windows {
         self.hide();
         self.filmed = on;
         unsafe { SetWindowLongPtrW(self.window, GWL_EXSTYLE, manners(on) as isize) };
+        self.order_pet_over_yard();
     }
 
     fn tray(&mut self, items: Vec<Item>, icon: Vec<u32>, side: usize) {
@@ -1041,6 +1045,7 @@ impl Stage for Windows {
             && self.yard_at == (left, top)
             && self.yard_pixels == pixels
         {
+            self.order_pet_over_yard();
             return Ok(());
         }
         let moved = self.yard_size != size || self.yard_at != (left, top) || !self.yard_shown;
@@ -1078,6 +1083,7 @@ impl Stage for Windows {
             if dirty.right <= dirty.left || dirty.bottom <= dirty.top {
                 self.yard_pixels.clear();
                 self.yard_pixels.extend_from_slice(pixels);
+                self.order_pet_over_yard();
                 return Ok(());
             }
         }
@@ -1118,10 +1124,8 @@ impl Stage for Windows {
             if !self.yard_shown {
                 ShowWindow(self.yard, SW_SHOWNOACTIVATE);
                 self.yard_shown = true;
-                let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-                SetWindowPos(self.yard, HWND_TOPMOST, 0, 0, 0, 0, keep);
-                SetWindowPos(self.window, HWND_TOPMOST, 0, 0, 0, 0, keep);
             }
+            self.order_pet_over_yard();
         }
         self.yard_at = (left, top);
         self.yard_pixels.clear();
@@ -1135,6 +1139,7 @@ impl Stage for Windows {
             let next = if catch { style & !WS_EX_TRANSPARENT } else { style | WS_EX_TRANSPARENT };
             if next != style {
                 SetWindowLongPtrW(self.yard, GWL_EXSTYLE, next as isize);
+                self.order_pet_over_yard();
             }
         }
     }
@@ -1230,11 +1235,14 @@ mod tests {
     #[test]
     fn the_yard_stays_above_other_windows_and_under_the_pet() {
         let src = include_str!("windows.rs");
-        let stack = src.split("fn stack").nth(1).unwrap().split("impl Drop").next().unwrap();
-        assert!(stack.contains("self.yard") && stack.contains("!topmost"), "{stack}");
+        let order = src.split("fn order_pet_over_yard").nth(1).unwrap().split("impl Drop").next().unwrap();
+        assert!(order.contains("HWND_TOPMOST") && order.contains("SWP_NOACTIVATE"), "{order}");
+        assert!(order.contains("self.yard") && order.contains("self.window"), "{order}");
+        assert!(order.contains("SetWindowPos(self.yard, self.window"), "{order}");
         let show = src.split("fn show_yard").nth(1).unwrap().split("fn hide_yard").next().unwrap();
-        assert!(show.contains("self.yard") && show.contains("HWND_TOPMOST"), "{show}");
-        assert!(show.contains("self.window"), "{show}");
+        assert!(show.contains("order_pet_over_yard"), "{show}");
+        let film = src.split("fn film").nth(1).unwrap().split("fn tray").next().unwrap();
+        assert!(film.contains("order_pet_over_yard"), "{film}");
     }
 
     #[test]

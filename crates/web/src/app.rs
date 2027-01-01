@@ -92,7 +92,9 @@ pub fn status(reach: Reach) -> &'static str {
         Reach::OneWay => {
             "Your changes reach the desktop, but this browser won’t let the page hear back. If it asked about your local network, allow that and try again. If it says it can’t connect, go back and choose Settings… from the tray again."
         }
-        Reach::Lost => "Settings closed to save resources, reopen from the tray",
+        Reach::Lost => {
+            "Closed after 5 minutes of inactivity to save resources. Reopen settings from the tray icon."
+        }
     }
 }
 

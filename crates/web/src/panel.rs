@@ -137,6 +137,8 @@ pub fn open(page: &Shared) {
     }
     let p = page.clone();
     on(&find::<HtmlElement>("retry"), "click", move |_: web_sys::Event| connect(&p));
+    let again = page.clone();
+    on(&find::<HtmlElement>("retry-again"), "click", move |_: web_sys::Event| connect(&again));
     on(&find::<HtmlElement>("leave"), "click", move |_: web_sys::Event| {
         if let Some(s) = storage() {
             let _ = s.remove_item(KEPT);
@@ -194,9 +196,7 @@ fn arrange_pages() {
     {
         fold(id, label);
     }
-    for id in ["care-block", "toys-row"] {
-        move_into(id, "general-care");
-    }
+    move_into("care-block", "general-care");
     move_into("animals", "pet-list");
     move_into("ask", "behavior-ask");
     for id in ["home-ways", "speed-row", "nap-row"] {
@@ -310,27 +310,6 @@ fn offer_pets(page: &Shared) {
     let page_bath = page.clone();
     on(&bath, "click", move |_: web_sys::Event| ask_for(&page_bath, "bath", "now"));
     let _ = care.append_child(&bath);
-    let toys: Element = find("toys");
-    for toy in pitterpat_core::yard::Toy::ALL {
-        let button: HtmlElement = make("button");
-        let _ = button.set_attribute("type", "button");
-        let _ = button.set_attribute("data-toy", toy.id());
-        button.set_text_content(Some(if toy == pitterpat_core::yard::Toy::None {
-            "None"
-        } else {
-            match toy.id() {
-                "ball" => "Ball",
-                "bell" => "Bell",
-                "feather" => "Feather",
-                "laser" => "Laser",
-                "mouse" => "Mouse",
-                other => other,
-            }
-        }));
-        let page = page.clone();
-        on(&button, "click", move |_: web_sys::Event| change(&page, "toy", toy.id().into()));
-        let _ = toys.append_child(&button);
-    }
     let sizes: Element = find("toy-size");
     for (label, value) in [("Small", "0.7"), ("Medium", "1"), ("Large", "1.5")] {
         let button: HtmlElement = make("button");
@@ -456,15 +435,53 @@ fn offer_pets(page: &Shared) {
         refresh(&page_bowl_reset);
     });
     let ways: Element = find("home-ways");
-    for (label, roam) in [("Stay home", "false"), ("Follow the cursor", "true")] {
+    for (label, roam, hint) in [
+        (
+            "Follow the cursor",
+            "follow",
+            "Trots after your mouse everywhere, then sits, grooms and naps when you stop.",
+        ),
+        (
+            "Stay home",
+            "stay",
+            "Hangs around its bed and bowls. Click anywhere and it runs over to watch your mouse for 30 seconds.",
+        ),
+        (
+            "Focus",
+            "focus",
+            "Stays in its home area and ignores clicks, so it won't chase your mouse while you game or work. It still reacts when you pet it.",
+        ),
+    ] {
+        let block: HtmlElement = make("div");
+        let _ = block.set_attribute("class", "home-way");
         let button: HtmlElement = make("button");
         let _ = button.set_attribute("type", "button");
         let _ = button.set_attribute("data-roam", roam);
         button.set_text_content(Some(label));
         let page = page.clone();
         on(&button, "click", move |_: web_sys::Event| change(&page, "roam", roam.into()));
-        let _ = ways.append_child(&button);
+        let note: HtmlElement = make("p");
+        let _ = note.set_attribute("class", "small");
+        note.set_text_content(Some(hint));
+        let _ = block.append_child(&button);
+        let _ = block.append_child(&note);
+        let _ = ways.append_child(&block);
     }
+    let play: HtmlElement = make("button");
+    let _ = play.set_attribute("type", "button");
+    let _ = play.set_attribute("role", "switch");
+    let _ = play.set_attribute("data-key", "playtime");
+    play.set_text_content(Some("Playtime"));
+    let page_play = page.clone();
+    on(&play, "click", move |_: web_sys::Event| {
+        let on = !with(&page_play, |p| pet_switch(&p.app, "playtime")).unwrap_or(true);
+        change(&page_play, "playtime", on.to_string());
+    });
+    let _ = ways.append_child(&play);
+    let play_hint: HtmlElement = make("p");
+    let _ = play_hint.set_attribute("class", "small");
+    play_hint.set_text_content(Some("When your mouse is still, your pet plays with any toys that are out."));
+    let _ = ways.append_child(&play_hint);
     for (row, label, placing, visible) in [
         ("home-placement", "Place home", "1", "show_home"),
         ("places", "Place bed", "1", "show_home"),
@@ -561,9 +578,6 @@ fn offer_toys(page: &Shared) {
             }
             let mut mask = with(&page, |p| p.app.get("toys_out").parse::<u16>().unwrap_or(1)).unwrap_or(1);
             mask ^= 1 << (kind - 1);
-            if mask == 0 {
-                mask = 1;
-            }
             change(&page, "toys_out", mask.to_string());
         });
         let _ = row.append_child(&card);
@@ -682,7 +696,7 @@ fn say(id: &str, text: &str) {
 }
 
 fn pet_switch(app: &App, key: &str) -> bool {
-    if app.knows(key) { app.is_on(key) } else { matches!(key, "bell" | "prints") }
+    if app.knows(key) { app.is_on(key) } else { matches!(key, "bell" | "prints" | "playtime") }
 }
 
 fn preview(panel: &mut Panel) {
@@ -865,13 +879,20 @@ fn draw(page: &Shared) {
     p.keep();
     let lost = p.reach == Reach::Lost;
     say("reach", status(p.reach));
-    show("retry", matches!(p.reach, Reach::OneWay | Reach::Lost));
+    show("retry-again", p.reach == Reach::OneWay);
+    show("closed", lost);
     show("news", false);
     say("news-text", &news(&p.app, p.refused, Version::running()));
     show("step", false);
     if let Some(body) = document().body() {
         let _ = body.class_list().toggle_with_force("lost", lost);
     }
+    each("body > *", |part| {
+        let id = part.id();
+        if id != "closed" && id != "pet" {
+            let _ = part.toggle_attribute_with_force("inert", lost);
+        }
+    });
     each(".settings-page", |part| {
         let _ = part.toggle_attribute_with_force("inert", lost);
     });
@@ -883,9 +904,6 @@ fn draw(page: &Shared) {
         let tool = p.app.get("tool");
         let wanted = if tool.is_empty() { "none" } else { tool };
         press(&b, b.get_attribute("data-tool").as_deref() == Some(wanted));
-    });
-    each("#toys [data-toy]", |b| {
-        press(&b, b.get_attribute("data-toy").as_deref() == Some(p.app.get("toy")));
     });
     each("#homes [data-home]", |b| {
         press(&b, b.get_attribute("data-home").as_deref() == Some(p.app.get("home_style")));
@@ -902,8 +920,17 @@ fn draw(page: &Shared) {
     });
     each("#home-ways [data-roam]", |b| {
         let roam = p.app.get("roam");
-        let wanted = if roam.is_empty() { "false" } else { roam };
+        let wanted = match roam {
+            "true" | "follow" | "" => "follow",
+            "false" | "stay" => "stay",
+            "focus" | "gaming" => "focus",
+            other => other,
+        };
         press(&b, b.get_attribute("data-roam").as_deref() == Some(wanted));
+    });
+    each("#home-ways [data-key=playtime]", |b| {
+        let on = pet_switch(&p.app, "playtime");
+        let _ = b.set_attribute("aria-checked", if on { "true" } else { "false" });
     });
     each("[data-placing]", |b| {
         press(&b, b.get_attribute("data-placing").as_deref() == Some(p.app.get("placing")));

@@ -153,9 +153,43 @@ input[type="color"] { width: 2.4rem; height: 2rem; padding: 0; border: 2px solid
 .news button { background: color-mix(in oklab, white 72%, transparent); }
 .news [data-step="update"] { background: var(--ink); color: var(--white); }
 .lost :is(#controls, .choose, .ask) { opacity: .45; }
+.lost > :not(#closed):not(#pet) { filter: blur(10px); pointer-events: none; user-select: none; }
+#closed {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: clamp(1rem, 4vw, 2.5rem);
+  background: color-mix(in oklab, #2a2140 46%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.closed-card {
+  width: min(92vw, max(40vw, 20rem));
+  min-height: max(25vh, 16rem);
+  max-height: 88vh;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: .9rem;
+  padding: clamp(1.3rem, 3vw, 2.4rem);
+  text-align: center;
+  background: var(--paper);
+  color: var(--ink);
+  border: var(--line) solid var(--ink);
+  border-radius: 1.6rem;
+  box-shadow: 0 18px 50px #41335a33;
+}
+.closed-card h2 { font-size: clamp(2rem, 4.6vw, 3.2rem); }
+.closed-card p { max-width: 28ch; font-size: clamp(1.05rem, 2.1vw, 1.3rem); }
+.closed-card .button { font-size: clamp(1.2rem, 2.2vw, 1.55rem); min-height: 3.3rem; padding: .85rem 2.1rem .75rem; }
+.closed-pet { width: clamp(6rem, 14vw, 8.5rem); height: auto; }
 .wardrobe, .name-row, #toys, #toy-size, #pet-switches, #random-outfit, #remove-all, #homes, #home-ways, #places, #placing-hint, #care, #needs, #care-block, #bowl-look, #bowl-skins { display: none; }
 .connected #random-outfit, .connected #remove-all { display: inline-flex; }
-.connected #homes, .connected #home-ways, .connected #places, .connected #bowl-skins { display: flex; }
+.connected #homes, .connected #places, .connected #bowl-skins { display: flex; }
+.connected #home-ways, .settings-card #home-ways { display: grid; gap: .7rem; }
+.home-way { display: grid; gap: .2rem; justify-items: start; }
 .connected #bowl-look { display: grid; }
 .connected .wardrobe, .connected .name-row { display: grid; gap: 1rem; }
 .connected .options > .wardrobe, .panel .options > .wardrobe { grid-template-columns: minmax(0, 1fr); }
@@ -286,7 +320,7 @@ footer { border-radius: 50% 50% 0 0 / clamp(1.5rem, 5vw, 5rem) clamp(1.5rem, 5vw
 .settings-card .options { gap: .75rem; }
 .settings-card.options > div { grid-template-columns: minmax(0, 1fr); gap: .3rem; }
 .settings-card.options > #pet-switches, .settings-card.options .switches { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
-.settings-card #home-ways, .settings-card #places, .settings-card #home-placement { display: flex; }
+.settings-card #places, .settings-card #home-placement { display: flex; }
 .settings-card .row { gap: .4rem; }
 .connected .settings-card button { min-height: 2.35rem; padding: .4rem .75rem; font-size: .92rem; }
 .connected .settings-card .row button { background: var(--chip); }
@@ -335,7 +369,7 @@ footer { border-radius: 50% 50% 0 0 / clamp(1.5rem, 5vw, 5rem) clamp(1.5rem, 5vw
 .connected #preview-prints { width: auto; max-width: 22%; height: auto; flex: none; }
 .connected #preview-home { width: 100%; max-width: 100%; height: auto; }
 .connected #preview-label { text-align: center; font-weight: 700; font-size: clamp(.7rem, 1.2vw, .95rem); }
-.connected.lost .settings-page { opacity: .45; }
+.connected.lost .settings-page, .connected.lost #preview, .connected.lost .settings-nav { opacity: .45; }
 .connected .settings-card #wardrobe button[disabled] { opacity: .55; }
 .connected .settings-card #wardrobe button[disabled]::after { content: " · Locked"; font-size: .75rem; }
 @media (max-width: 46rem) {

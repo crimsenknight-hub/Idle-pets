@@ -30,6 +30,28 @@ pub fn rest_lift(style: u8) -> f32 {
     }
 }
 
+pub fn sleep_fit(style: u8) -> f32 {
+    match style {
+        7 => 0.62,
+        8 => 0.70,
+        2 | 3 | 6 | 9 => 0.74,
+        4 | 5 | 10 => 0.78,
+        1 => 0.80,
+        _ => 0.84,
+    }
+}
+
+pub fn cushion_wide(style: u8) -> f32 {
+    match style {
+        7 => 46.0,
+        8 => 52.0,
+        2 | 6 | 9 => 50.0,
+        3 => 48.0,
+        1 => 52.0,
+        _ => 62.0,
+    }
+}
+
 pub fn reach(style: u8, scale: f32) -> f32 {
     let tall = if style == 7 { 230.0 } else { 96.0 };
     tall * scale
@@ -561,6 +583,8 @@ mod tests {
             assert!(layer.pixels.iter().any(|p| *p >> 24 > 20), "home {style}");
             let _ = sleep_ground(style);
             let _ = rest_lift(style);
+            assert!(sleep_fit(style) > 0.5 && sleep_fit(style) <= 1.0);
+            assert!(cushion_wide(style) > 40.0);
             assert!(reach(style, 1.0) > 80.0);
         }
         assert!(rest_lift(7) > 150.0);

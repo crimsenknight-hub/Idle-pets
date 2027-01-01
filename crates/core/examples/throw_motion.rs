@@ -15,9 +15,14 @@ fn main() {
         ("fish", 6, Vec2::new(240.0, -360.0)),
         ("bone", 7, Vec2::new(260.0, -380.0)),
         ("wall", 1, Vec2::new(520.0, -460.0)),
+        ("rest", 2, Vec2::ZERO),
     ] {
-        let mut body = Body::spawn(kind, Vec2::new(70.0, 250.0));
-        body.throw(vel);
+        let mut body = Body::spawn(kind, Vec2::new(150.0, 200.0));
+        if name == "rest" {
+            body.rest();
+        } else {
+            body.throw(vel);
+        }
         for frame in 0..28 {
             body.step(1.0 / 30.0, &room, scale);
             body.keep_in(&room);
