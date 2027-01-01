@@ -414,6 +414,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             reach,
         });
         fetch.tick(&mut kept, &mut pet, at, pointer, held, elapsed, reach, Some(&desk));
+        stage.catch_yard(fetch.catches_pointer(&kept, pointer));
         let felt = Input {
             pointer: toward,
             clicked: clicked && !loot_click,

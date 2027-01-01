@@ -17,8 +17,9 @@ fn main() {
         let mut body = Body::spawn(kind, Vec2::new(90.0, 70.0));
         body.shove(body.centre(), Vec2::new(280.0, -220.0), scale);
         for frame in 0..18 {
-            body.step(1.0 / 30.0, 230.0, scale);
-            body.keep_in(24.0, 24.0, 336.0, 330.0, scale);
+            let room = [pitterpat_core::toys::Pane { left: 24.0, top: 24.0, right: 336.0, bottom: 330.0 }];
+            body.step(1.0 / 30.0, &room, scale);
+            body.keep_in(&room);
             let mut frame_layer = Layer::new(side, side);
             body.paint(&mut frame_layer, scale);
             write_pam(&format!("{dir}/toy-{kind}-{frame:02}.pam"), &frame_layer);
