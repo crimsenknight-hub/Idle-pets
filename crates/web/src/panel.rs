@@ -773,7 +773,7 @@ fn preview(panel: &mut Panel) {
 
     let mut home = Layer::new(300, 200);
     let home_style = style("home_style");
-    let home_scale = if home_style == 7 { 0.46 } else { 0.78 };
+    let home_scale = 0.78;
     let mut slots = Vec::new();
     if pet_switch(app, "show_home") {
         slots.push(pitterpat_core::homes::half_wide(home_scale) * 2.0);

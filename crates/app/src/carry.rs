@@ -140,7 +140,7 @@ fn hit(settings: &Settings, p: (f64, f64), dpi: f32, pet_px: f32) -> Option<Piec
         |at: Option<(f64, f64)>, radius: f64| at.is_some_and(|s| (s.0 - p.0).hypot(s.1 - p.1) <= radius);
     let scale = f64::from(dpi);
     let home = settings.shown_home();
-    let home_scale = pitterpat_core::homes::scale_for(pet_px) * dpi;
+    let home_scale = pitterpat_core::homes::bed_scale_for(pet_px) * dpi;
     let home_radius = f64::from(pitterpat_core::homes::half_wide(home_scale).max(72.0 * dpi));
     let choices = [
         (Piece::Box, settings.toy_box.then(|| crate::fetch::box_at(settings, dpi)).flatten(), 64.0 * scale),

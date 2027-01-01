@@ -2936,7 +2936,7 @@ mod tests {
                 food: Some(vec2(0.6, 0.2)),
                 water: Some(vec2(-0.6, 0.2)),
                 bowls: i % 3 != 0,
-                home_style: (i % 11) as u8,
+                home_style: (i % crate::wardrobe::HOME_STYLES) as u8,
                 ..House::default()
             });
             pet.temper.nap_after = 4.0;
