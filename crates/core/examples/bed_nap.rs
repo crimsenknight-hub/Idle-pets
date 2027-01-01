@@ -22,12 +22,24 @@ fn main() {
                     ..House::default()
                 });
                 pet.temper.nap_after = 1.5;
+                let mut settled = false;
                 for _ in 0..900 {
                     pet.update(1.0 / 20.0, Input { pointer: Some(vec2(3.2, 0.0)), ..Input::default() });
                     if pet.settled_on_bed() {
+                        settled = true;
                         break;
                     }
                 }
+                assert!(settled);
+                let mut shown = false;
+                for held in 0..90 {
+                    pet.update(1.0 / 20.0, Input { pointer: Some(vec2(3.2, 0.0)), ..Input::default() });
+                    if held >= 40 && pet.settled_on_bed() && pet.has_puffs() {
+                        shown = true;
+                        break;
+                    }
+                }
+                assert!(shown);
                 let home_scale = homes::bed_scale_for(px);
                 let pet_scale = px * homes::sleep_fit(style);
                 let side = (px * 3.2) as usize;

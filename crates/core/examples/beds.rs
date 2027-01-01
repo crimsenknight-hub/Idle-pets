@@ -20,19 +20,13 @@ fn main() {
     save_png(&out.join("beds-sheet-light.png"), &light);
     save_png(&out.join("beds-sheet-dark.png"), &dark);
     let _ = (&mut light, &mut dark);
-    for style in [1u8, 2, 4, 10] {
+    for style in [0u8, 1, 2, 4, 10, 16] {
         save_png(
             &out.join(format!("nap-{}-medium.png", slug(HOMES[style as usize]))),
             &nap(style, 96.0, LIGHT),
         );
     }
     save_png(&out.join("nap-eats-the-taskbar-capped.png"), &fit(&nap(1, 680.0, LIGHT), 720));
-    for style in [16u8, 17, 18] {
-        save_png(
-            &out.join(format!("nap-{}-medium.png", slug(HOMES[style as usize]))),
-            &nap(style, 96.0, LIGHT),
-        );
-    }
     save_png(&out.join("beds-side-light.png"), &side_sheet(LIGHT));
     save_png(&out.join("beds-side-dark.png"), &side_sheet(DARK));
 }
@@ -71,12 +65,24 @@ fn nap(style: u8, px: f32, bg: u32) -> Picture {
         ..House::default()
     });
     pet.temper.nap_after = 1.5;
+    let mut settled = false;
     for _ in 0..900 {
         pet.update(1.0 / 20.0, Input { pointer: Some(vec2(3.2, 0.0)), ..Input::default() });
         if pet.settled_on_bed() {
+            settled = true;
             break;
         }
     }
+    assert!(settled && pet.mood() == Some(pitterpat_core::moves::Mood::Nap));
+    let mut shown = false;
+    for held in 0..90 {
+        pet.update(1.0 / 20.0, Input { pointer: Some(vec2(3.2, 0.0)), ..Input::default() });
+        if held >= 40 && pet.settled_on_bed() && pet.has_puffs() {
+            shown = true;
+            break;
+        }
+    }
+    assert!(shown);
     let home_scale = homes::bed_scale_for(px);
     let pet_scale = px * homes::sleep_fit(style);
     let side = ((px * 3.4).max(280.0)) as usize;

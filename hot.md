@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2027-01-01 (log.md to 2027-01-01). The twenty concept beds are in the app as v1.2.16, waiting for Dylin to approve the in-app previews before any tag. Paw prints, the bed, bowls and the toy chest stay in the yard under the pet. A nap at home settles on the bed.
+As of 2027-01-01 (log.md to 2027-01-01). The twenty concept beds are in the app as v1.2.16, waiting for Dylin to approve the in-app previews before any tag. Nap previews hold the real Mood::Nap curl with sleep puffs. Paw prints, the bed, bowls and the toy chest stay in the yard under the pet. A nap at home settles on the bed.
 
 ## In progress
 

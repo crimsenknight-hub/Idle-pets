@@ -104,7 +104,7 @@ fn occludes(kind: u8, p: Vec3) -> bool {
         3 => p.y < -0.18 && p.z > 0.10 && p.z < 0.44,
         4 => {
             let q = p - vec3(-0.06, 0.02, 0.28);
-            p.y < -0.04 && q.xy().length() > 0.22 && p.z > 0.12 && p.z < 0.50
+            p.y < -0.04 && q.xy().length() > 0.22 && p.z > 0.12 && p.z < 0.34
         }
         16 => {
             let q = rot_z(p, 0.42);
