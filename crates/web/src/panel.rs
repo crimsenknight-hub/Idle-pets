@@ -196,9 +196,7 @@ fn arrange_pages() {
     {
         fold(id, label);
     }
-    for id in ["care-block", "toys-row"] {
-        move_into(id, "general-care");
-    }
+    move_into("care-block", "general-care");
     move_into("animals", "pet-list");
     move_into("ask", "behavior-ask");
     for id in ["home-ways", "speed-row", "nap-row"] {
@@ -312,27 +310,6 @@ fn offer_pets(page: &Shared) {
     let page_bath = page.clone();
     on(&bath, "click", move |_: web_sys::Event| ask_for(&page_bath, "bath", "now"));
     let _ = care.append_child(&bath);
-    let toys: Element = find("toys");
-    for toy in pitterpat_core::yard::Toy::ALL {
-        let button: HtmlElement = make("button");
-        let _ = button.set_attribute("type", "button");
-        let _ = button.set_attribute("data-toy", toy.id());
-        button.set_text_content(Some(if toy == pitterpat_core::yard::Toy::None {
-            "None"
-        } else {
-            match toy.id() {
-                "ball" => "Ball",
-                "bell" => "Bell",
-                "feather" => "Feather",
-                "laser" => "Laser",
-                "mouse" => "Mouse",
-                other => other,
-            }
-        }));
-        let page = page.clone();
-        on(&button, "click", move |_: web_sys::Event| change(&page, "toy", toy.id().into()));
-        let _ = toys.append_child(&button);
-    }
     let sizes: Element = find("toy-size");
     for (label, value) in [("Small", "0.7"), ("Medium", "1"), ("Large", "1.5")] {
         let button: HtmlElement = make("button");
@@ -927,9 +904,6 @@ fn draw(page: &Shared) {
         let tool = p.app.get("tool");
         let wanted = if tool.is_empty() { "none" } else { tool };
         press(&b, b.get_attribute("data-tool").as_deref() == Some(wanted));
-    });
-    each("#toys [data-toy]", |b| {
-        press(&b, b.get_attribute("data-toy").as_deref() == Some(p.app.get("toy")));
     });
     each("#homes [data-home]", |b| {
         press(&b, b.get_attribute("data-home").as_deref() == Some(p.app.get("home_style")));

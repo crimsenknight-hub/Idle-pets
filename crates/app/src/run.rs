@@ -15,7 +15,7 @@ use pitterpat_core::raster::{Canvas, ground_to_screen, screen_to_ground};
 use pitterpat_core::rig::Pose;
 use pitterpat_core::voice;
 use pitterpat_core::wardrobe::Outfit;
-use pitterpat_core::yard::{self, Layer, Toy};
+use pitterpat_core::yard::{self, Layer};
 use std::time::{Duration, Instant, SystemTime};
 
 const ICON: usize = 32;
@@ -181,7 +181,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                     pet.bathe();
                     fresh.needs = pet.needs;
                 }
-                Order::Plaything(toy) => fresh.toy = toy,
+                Order::Plaything(_) => fresh.toy = pitterpat_core::yard::Toy::None,
                 Order::ToySize(size) => fresh.toy_size = size,
                 Order::Bell(on) => fresh.bell = on,
                 Order::WearSlot(slot, design) => {
@@ -289,6 +289,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 shown = None;
             }
             settings = fresh;
+            settings.toy = pitterpat_core::yard::Toy::None;
             changed = true;
         }
         if changed {
@@ -397,7 +398,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             bowls: kept.show_bowls,
             hour: hour_now(),
             tool: kept.tool,
-            toy: kept.toy,
+            toy: pitterpat_core::yard::Toy::None,
             toy_size: kept.toy_size,
         });
         pet.outfit = kept.outfit;
@@ -448,6 +449,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             || kept.hoard != settings.hoard
             || play.dirty();
         settings = kept;
+        settings.toy = pitterpat_core::yard::Toy::None;
         settings.session_open = true;
         if settings.session_started == 0 {
             settings.session_started = crate::settings::unix_now();
@@ -481,8 +483,6 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             let heard = pet.sounds().next();
             if let Some(s) = heard {
                 stage.sound(voice::wav(&voice::speak(pet.species, s)));
-            } else if settings.bell && settings.toy == Toy::Bell && clicked {
-                stage.sound(voice::wav(&voice::chime()));
             }
         } else {
             pet.sounds();
@@ -597,7 +597,6 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 stage,
                 &settings,
                 &pet,
-                pointer,
                 at,
                 draw_at,
                 &canvas,
@@ -685,7 +684,6 @@ fn show_yard(
     stage: &mut dyn Stage,
     settings: &Settings,
     pet: &Pet,
-    pointer: Option<(f64, f64)>,
     pet_at: (f64, f64),
     draw_at: (f64, f64),
     canvas: &Canvas,
@@ -712,9 +710,6 @@ fn show_yard(
     spots.extend(prints.iter().map(|p| (p.0, p.1)));
     spots.extend(play.spots(settings, pet_at));
     spots.extend(fetch.spots(settings, pet_at));
-    if settings.toy != Toy::None {
-        spots.extend(pointer);
-    }
     let bubble = (settings.mood_bubbles)
         .then(|| pet.emote())
         .flatten()
@@ -730,7 +725,7 @@ fn show_yard(
         yard_key.clear();
         return Ok(());
     }
-    let key = yard_mark(settings, pet, pet_at, pointer, prints, &spots, dpi, pet_px);
+    let key = yard_mark(settings, pet, pet_at, prints, &spots, dpi, pet_px);
     if key == *yard_key {
         return Ok(());
     }
@@ -782,11 +777,6 @@ fn show_yard(
             settings.print_ink,
             print.3,
         );
-    }
-    if let Some(cursor) = pointer
-        && settings.toy != Toy::None
-    {
-        yard::toy(layer, at(cursor) + vec2(18.0 * dpi, 16.0 * dpi), dpi, settings.toy, settings.toy_size);
     }
     if !settings.name.is_empty() {
         yard::plate(
@@ -938,16 +928,14 @@ fn yard_mark(
     settings: &Settings,
     pet: &Pet,
     pet_at: (f64, f64),
-    pointer: Option<(f64, f64)>,
     prints: &[(f64, f64, u8, f32, f32)],
     spots: &[(f64, f64)],
     dpi: f32,
     pet_px: f32,
 ) -> String {
     let fade = prints.iter().map(|p| (p.4 * 4.0) as i32).sum::<i32>();
-    let pointer = if settings.toy != Toy::None { pointer } else { None };
     format!(
-        "{pet_at:?}|{pointer:?}|{spots:?}|{fade}|{}|{}|{}|{}|{:?}|{dpi}|{pet_px}|{}|{}|{}|{}",
+        "{pet_at:?}|{spots:?}|{fade}|{}|{}|{}|{}|{:?}|{dpi}|{pet_px}|{}|{}|{}|{}",
         settings.name,
         settings.home_style,
         settings.see_through,

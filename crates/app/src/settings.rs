@@ -199,11 +199,19 @@ pub fn claim() -> std::io::Result<Option<std::fs::File>> {
 
 impl Settings {
     pub fn load() -> Settings {
-        let mut settings = std::fs::read(file())
-            .map(|bytes| Settings::parse(&String::from_utf8_lossy(&bytes)))
-            .unwrap_or_default();
+        let raw = std::fs::read(file()).ok();
+        let text = raw.as_ref().map(|bytes| String::from_utf8_lossy(bytes).into_owned()).unwrap_or_default();
+        let mut settings = if raw.is_some() { Settings::parse(&text) } else { Settings::default() };
         settings.keep_name();
         settings.settle_wardrobe();
+        if raw.is_some()
+            && text.lines().any(|line| {
+                let line = line.split('#').next().unwrap_or("").trim();
+                line.split_once('=').is_some_and(|(key, value)| key.trim() == "toy" && value.trim() != "none")
+            })
+        {
+            let _ = settings.save();
+        }
         settings
     }
 
@@ -353,7 +361,7 @@ impl Settings {
                         _ => Tool::None,
                     }
                 }
-                "toy" => s.toy = Toy::from_id(value).unwrap_or(s.toy),
+                "toy" => s.toy = Toy::None,
                 "toy_size" => s.toy_size = number(0.5, 2.0, s.toy_size),
                 "toy_box" => s.toy_box = switch,
                 "toy_box_at" => s.toy_box_at = spot(value).or(s.toy_box_at),
@@ -423,6 +431,7 @@ impl Settings {
             }
         }
         s.wardrobe = 2;
+        s.toy = Toy::None;
         if s.roam != MoveMode::Follow {
             s.show_home = true;
         }
@@ -1199,6 +1208,9 @@ mod tests {
     #[test]
     fn roam_keeps_old_saves_and_fresh_installs_follow() {
         assert_eq!(Settings::default().roam, MoveMode::Follow);
+        assert_eq!(Settings::default().toy, Toy::None);
+        assert_eq!(Settings::parse("toy = ball\n").toy, Toy::None);
+        assert_eq!(Settings::parse("toy = laser\n").toy, Toy::None);
         assert!(Settings::default().playtime);
         assert_eq!(Settings::parse("roam = false\n").roam, MoveMode::Stay);
         assert_eq!(Settings::parse("roam = true\n").roam, MoveMode::Follow);

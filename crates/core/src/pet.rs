@@ -408,8 +408,18 @@ impl Pet {
         self.wear(Arc::new(Model::dressed(self.species, coat, accessory, self.outfit, crate::model::CELL)));
     }
 
-    pub fn host(&mut self, house: House) {
+    pub fn host(&mut self, mut house: House) {
+        let origin = self.reported;
+        for spot in [&mut house.home, &mut house.food, &mut house.water] {
+            if let Some(at) = spot.as_mut() {
+                *at += origin;
+            }
+        }
         self.house = house;
+    }
+
+    pub fn seen(&self) -> Vec2 {
+        self.reported
     }
 
     pub fn here(&self) -> Vec2 {
@@ -425,7 +435,7 @@ impl Pet {
     }
 
     pub fn go_for(&mut self, spot: Option<Vec2>) {
-        self.seek = spot;
+        self.seek = spot.map(|at| self.reported + at);
     }
 
     pub fn place(&self) -> Vec2 {
@@ -970,6 +980,16 @@ impl Pet {
             }
             return;
         }
+        if self.house.live {
+            self.away_nap = 0.0;
+            if let State::Act(mood) = self.state {
+                self.finish(mood);
+            }
+            self.trip = Trip::Walking { age: 0.0 };
+            self.state = State::Travel;
+            self.clock = 0.0;
+            return;
+        }
         self.away_nap += TICK;
         if self.away_nap >= bed::AWAY_NAP {
             self.away_nap = 0.0;
@@ -1425,7 +1445,11 @@ impl Pet {
                         self.until_trick -= TICK;
                         if self.until_trick < 0.0 {
                             let mood = self.pastime();
-                            self.begin(mood);
+                            if mood == Mood::Nap {
+                                self.nap_now();
+                            } else {
+                                self.begin(mood);
+                            }
                         }
                     }
                     _ => {}
@@ -2582,6 +2606,46 @@ mod tests {
         assert!(pet.here().distance(bed) > 0.4, "stayed on the bed after the click");
     }
 
+    fn host_window(pet: &mut Pet, at: Vec2, bed: Vec2, focus: bool) {
+        pet.host(House {
+            live: true,
+            focus,
+            home: Some(bed - at),
+            home_style: 1,
+            food: Some(bed + vec2(-1.6, 0.7) - at),
+            water: Some(bed + vec2(1.6, 0.7) - at),
+            bowls: true,
+            hour: 2.0,
+            ..House::default()
+        });
+    }
+
+    #[test]
+    fn a_night_nap_at_home_walks_onto_the_bed() {
+        let bed = vec2(4.2, 0.6);
+        for (focus, seed) in [(false, 11u32), (true, 12)] {
+            let mut pet = Pet::new(Species::MaineCoon, 0, Accessory::None, seed);
+            pet.temper.nap_after = 25.0;
+            let mut at = Vec2::ZERO;
+            host_window(&mut pet, at, bed, focus);
+            let mut settled = false;
+            for _ in 0..2400 {
+                at += pet.update(
+                    1.0 / 60.0,
+                    Input { pointer: Some(vec2(3.2, 0.8) - at), clicked: false, ..Input::default() },
+                );
+                host_window(&mut pet, at, bed, focus);
+                if pet.mood() == Some(Mood::Nap) {
+                    assert!(pet.settled_on_bed(), "napped off the bed at window {at}");
+                    assert!(at.distance(bed) < 0.8, "window napped at {at}, bed {bed}");
+                    settled = true;
+                    break;
+                }
+            }
+            assert!(settled, "focus {focus} never settled, mood {:?} window {at}", pet.mood());
+        }
+    }
+
     #[test]
     fn hunger_wakes_a_pet_napping_on_the_bed() {
         let mut pet = Pet::new(Species::Cat, 0, Accessory::None, 8);
@@ -2741,6 +2805,7 @@ mod tests {
             }
         }
         assert!(arrived, "instant pet still at {at}");
+        assert!(at.distance(bed) < 1.2, "window stopped at {at}, bed {bed}");
         assert!(!pet.walking_to_bed());
     }
 
@@ -2757,7 +2822,7 @@ mod tests {
             }
         }
         let moved = vec2(4.2, 1.4);
-        pet.host(House { live: false, home: Some(moved), home_style: 1, ..House::default() });
+        pet.host(House { live: false, home: Some(moved - pet.seen()), home_style: 1, ..House::default() });
         let mut arrived = false;
         for _ in 0..240 {
             wait_with(&mut pet, 0.25, vec2(0.3, 0.0));
@@ -2812,11 +2877,11 @@ mod tests {
         wait_with(&mut pet, 6.0, vec2(5.5, 0.0));
         nap_in_place(&mut pet, vec2(5.5, 0.0));
         wait_with(&mut pet, crate::bed::AWAY_NAP + 1.0, vec2(5.5, 0.0));
-        pet.go_for(Some(vec2(8.0, 0.0)));
+        pet.go_for(Some(vec2(8.0, 0.0) - pet.seen()));
         let mut arrived = false;
         for _ in 0..400 {
             wait_with(&mut pet, 0.25, vec2(5.5, 0.0));
-            pet.go_for(Some(vec2(8.0, 0.0)));
+            pet.go_for(Some(vec2(8.0, 0.0) - pet.seen()));
             if pet.mood() == Some(Mood::Nap) && pet.sim.position.truncate().distance(bed) < 1.6 {
                 arrived = true;
                 break;
@@ -2880,7 +2945,7 @@ mod tests {
                 dice = dice.wrapping_mul(1664525).wrapping_add(1013904223);
                 let pointer = vec2(((dice % 17) as f32) * 0.4 - 3.0, ((dice % 9) as f32) * 0.3 - 1.2);
                 if step == 40 {
-                    pet.go_for(Some(vec2(2.4, 0.3)));
+                    pet.go_for(Some(vec2(2.4, 0.3) - pet.seen()));
                 }
                 if step == 90 {
                     pet.go_for(None);

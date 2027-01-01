@@ -101,6 +101,16 @@ setTimeout(() => {
     byId('settings-general').contains(byId('pet-switches')) &&
     byId('settings-pets').contains(byId('animals')) &&
     byId('settings-unlocks').contains(byId('chest-card')) &&
+    byId('settings-general').contains(byId('care')) &&
+    byId('settings-general').contains(byId('needs')) &&
+    !byId('toys') &&
+    !byId('toys-row') &&
+    byId('settings-unlocks').contains(byId('toy-size')) &&
+    byId('unlocks-toys').textContent.includes('Toy size') &&
+    byId('toy-size').textContent.includes('Small') &&
+    byId('toy-size').textContent.includes('Medium') &&
+    byId('toy-size').textContent.includes('Large') &&
+    byId('toy-cards').childElementCount === 9 &&
     byId('sizes').textContent.includes('Microscopic') &&
     byId('sizes').textContent.includes('Landlord, may lag') &&
     byId('sizes').textContent.includes('Eats The Taskbar, may lag') &&
