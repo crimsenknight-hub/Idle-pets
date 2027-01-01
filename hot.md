@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2027-01-01 (log.md to 2027-01-01). v1.2.20-test2 is in progress. Playtime is a session of 30 seconds to 5 minutes with the toy, then a nap of 3 to 7 minutes, then another session. A double click ends the session. A single click does not. Stay home still calls the pet over with one click while it naps.
+As of 2027-01-01 (log.md to 2027-01-01). v1.2.20-test3 is in progress. During a Playtime session the pet stays with the toy, commits to the next hit within 5 to 7 seconds, and does not go home or carry the toy home. After the session it naps for 3 to 7 minutes, then a new session starts. A double click ends the session. A single click does not.
 
 ## In progress
 

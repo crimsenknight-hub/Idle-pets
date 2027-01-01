@@ -200,6 +200,7 @@ pub struct Pet {
     wander: f32,
     away_nap: f32,
     trip: Trip,
+    play_hold: bool,
     stare: f32,
     mouse_move: f32,
     charm: Spring,
@@ -313,6 +314,7 @@ impl Pet {
             wander: 2.0,
             away_nap: 0.0,
             trip: Trip::None,
+            play_hold: false,
             stare: 0.0,
             mouse_move: 0.0,
             charm: Spring::default(),
@@ -436,6 +438,17 @@ impl Pet {
 
     pub fn go_for(&mut self, spot: Option<Vec2>) {
         self.seek = spot.map(|at| self.reported + at);
+    }
+
+    pub fn hold_for_play(&mut self, on: bool) {
+        self.play_hold = on;
+        if !on {
+            return;
+        }
+        self.trip = Trip::None;
+        if self.mood() == Some(Mood::Nap) {
+            self.begin(Mood::Wake);
+        }
     }
 
     pub fn place(&self) -> Vec2 {
@@ -786,7 +799,9 @@ impl Pet {
     }
 
     fn aim(&self) -> Option<Vec2> {
-        let spot = if matches!(self.trip, Trip::Walking { .. }) {
+        let spot = if self.play_hold {
+            self.seek.or(self.pointer)
+        } else if matches!(self.trip, Trip::Walking { .. }) {
             self.bed_spot().or(self.pointer)
         } else if let Trip::Circling { age } = self.trip {
             self.bed_spot().map(|bed| if age >= bed::CIRCLE { bed } else { bed + circle_at(age) })
@@ -826,6 +841,9 @@ impl Pet {
     }
 
     fn nap_now(&mut self) {
+        if self.play_hold {
+            return;
+        }
         if matches!(
             self.trip,
             Trip::Walking { .. } | Trip::Circling { .. } | Trip::Settled | Trip::Waking | Trip::Stretching
@@ -890,6 +908,10 @@ impl Pet {
     }
 
     fn tend_bed_nap(&mut self) {
+        if self.play_hold {
+            self.trip = Trip::None;
+            return;
+        }
         if self.away {
             self.cancel_trip();
             self.trip = Trip::None;
@@ -1445,7 +1467,7 @@ impl Pet {
                         self.state = State::Travel;
                         self.clock = 0.0;
                     }
-                    Mood::Idle if self.still > self.nap_delay() => self.nap_now(),
+                    Mood::Idle if !self.play_hold && self.still > self.nap_delay() => self.nap_now(),
                     Mood::Idle => {
                         self.until_trick -= TICK;
                         if self.until_trick < 0.0 {

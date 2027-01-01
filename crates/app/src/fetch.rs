@@ -43,6 +43,7 @@ pub struct Fetch {
     armed_click: bool,
     doubled: bool,
     nap_after_watch: bool,
+    commit_in: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +52,7 @@ enum ToyPlay {
     Go,
     Bat,
     Hard,
+    Pounce,
     Home,
     Mouse,
 }
@@ -96,6 +98,7 @@ impl Fetch {
             armed_click: false,
             doubled: false,
             nap_after_watch: false,
+            commit_in: 0.0,
         }
     }
 
@@ -486,6 +489,7 @@ impl Fetch {
             ToyPlay::Go => "go",
             ToyPlay::Bat => "bat",
             ToyPlay::Hard => "hard",
+            ToyPlay::Pounce => "pounce",
             ToyPlay::Home => "home",
             ToyPlay::Mouse => "mouse",
         }
@@ -494,6 +498,11 @@ impl Fetch {
     #[cfg(test)]
     pub fn in_session(&self) -> bool {
         self.session
+    }
+
+    #[cfg(test)]
+    pub fn committed(&self) -> bool {
+        matches!(self.act, ToyPlay::Go | ToyPlay::Bat | ToyPlay::Hard | ToyPlay::Pounce)
     }
 
     #[cfg(test)]
@@ -581,11 +590,10 @@ impl Fetch {
         self.act = if home_toy {
             ToyPlay::Hard
         } else if playtime {
-            match self.seed % 6 {
-                0..=2 => ToyPlay::Bat,
-                3 | 4 => ToyPlay::Hard,
-                5 if settings.shown_home().is_some() => ToyPlay::Home,
-                _ => ToyPlay::Bat,
+            match self.seed % 3 {
+                0 => ToyPlay::Bat,
+                1 => ToyPlay::Hard,
+                _ => ToyPlay::Pounce,
             }
         } else {
             match self.seed % 4 {
@@ -701,7 +709,7 @@ impl Fetch {
                     }
                 }
             }
-            ToyPlay::Hard => {
+            ToyPlay::Hard | ToyPlay::Pounce => {
                 pet.go_for(Some(ground(spot, pet_at, reach)));
                 if near_toy {
                     pet.swat_at(ground(spot, pet_at, reach));
@@ -794,6 +802,8 @@ impl Fetch {
         self.playing = None;
         self.act = ToyPlay::Idle;
         self.bats_left = 0;
+        self.commit_in = 0.0;
+        pet.hold_for_play(false);
         if !self.carrying {
             pet.go_for(None);
         }
@@ -838,7 +848,8 @@ impl Fetch {
         let scale = self.toy_scale(settings);
         let at = self.toys[i].centre();
         let spot = (f64::from(at.x), f64::from(at.y));
-        let near_toy = (spot.0 - pet_at.0).hypot(spot.1 - pet_at.1) < 42.0 * f64::from(scale.max(1.0));
+        let near_toy = (spot.0 - pet_at.0).hypot(spot.1 - pet_at.1)
+            < (42.0 * f64::from(scale.max(1.0))).max(0.85 * f64::from(self.pet_px.max(1.0)));
         match self.act {
             ToyPlay::Go => {
                 pet.go_for(Some(ground(spot, pet_at, reach)));
@@ -873,6 +884,20 @@ impl Fetch {
                     let away =
                         if away.length() < 1.0 { pitterpat_core::glam::Vec2::X } else { away.normalize() };
                     self.toys[i].throw(away * 980.0);
+                    self.hold_toy(settings, i, pet_at, reach);
+                    true
+                } else {
+                    false
+                }
+            }
+            ToyPlay::Pounce => {
+                pet.go_for(Some(ground(spot, pet_at, reach)));
+                if near_toy {
+                    pet.swat_at(ground(spot, pet_at, reach));
+                    let away = pitterpat_core::glam::vec2(at.x - pet_at.0 as f32, at.y - pet_at.1 as f32);
+                    let away =
+                        if away.length() < 1.0 { pitterpat_core::glam::Vec2::X } else { away.normalize() };
+                    self.toys[i].shove(at, away * 320.0, scale);
                     self.hold_toy(settings, i, pet_at, reach);
                     true
                 } else {
@@ -931,6 +956,7 @@ impl Fetch {
         let doubled = self.doubled;
         self.doubled = false;
         if watching {
+            pet.hold_for_play(false);
             if self.session {
                 self.end_session(pet, pet_at);
                 self.nap_after_watch = true;
@@ -938,11 +964,13 @@ impl Fetch {
             return;
         }
         if self.nap_after_watch {
+            pet.hold_for_play(false);
             self.nap_after_watch = false;
             self.begin_nap(pet);
             return;
         }
         if self.nap_left > 0.0 {
+            pet.hold_for_play(false);
             self.nap_left = (self.nap_left - elapsed.max(0.0)).max(0.0);
             if self.nap_left > 0.0 {
                 if !pet.walking_to_bed() && !pet.settled_on_bed() && pet.mood() != Some(Mood::Nap) {
@@ -965,6 +993,7 @@ impl Fetch {
                 || self.play_left > 0.0
                 || self.session_left <= 0.0;
             if stop {
+                pet.hold_for_play(false);
                 let timed_out = self.session_left <= 0.0;
                 self.end_session(pet, pet_at);
                 if timed_out || (doubled && settings.roam == crate::settings::MoveMode::Focus) {
@@ -982,6 +1011,7 @@ impl Fetch {
             || (settings.roam.follows() && self.still < 3.0)
             || (!settings.roam.follows() && self.still < 3.0 && self.nap_span <= 0.0)
         {
+            pet.hold_for_play(false);
             return;
         } else {
             self.session = true;
@@ -994,8 +1024,19 @@ impl Fetch {
                 pet.start(Mood::Wake);
             }
         }
-        if self.session && pet.mood() == Some(Mood::Nap) {
-            pet.start(Mood::Wake);
+        if self.session {
+            pet.hold_for_play(true);
+        }
+        if self.commit_in > 0.0 {
+            self.commit_in = (self.commit_in - elapsed.max(0.0)).max(0.0);
+            if let Some(i) = self.last_toy.filter(|i| self.live & (1 << i) != 0) {
+                let at = self.toys[i].centre();
+                let spot = (f64::from(at.x), f64::from(at.y));
+                pet.go_for(Some(ground(spot, pet_at, reach)));
+            }
+            if self.commit_in > 0.0 {
+                return;
+            }
         }
         if self.playing.is_none() || self.act == ToyPlay::Idle {
             let Some(i) = self.pick_toy(settings, pet_at) else {
@@ -1009,6 +1050,7 @@ impl Fetch {
             self.playing = None;
             self.act = ToyPlay::Idle;
             self.bats_left = 0;
+            self.commit_in = self.span(5.0, 7.0);
         }
     }
 
@@ -2893,6 +2935,104 @@ mod tests {
     }
 
     #[test]
+    fn playtime_keeps_the_pet_with_a_corner_toy() {
+        let desk = Desk::new(vec![crate::desk::Screen {
+            x: 0.0,
+            y: 0.0,
+            w: 1920.0,
+            h: 1080.0,
+            scale: 1.0,
+            density: 1.0,
+        }]);
+        let home = (1715.0, 789.0);
+        let mut settings = Settings {
+            home: Some(home),
+            show_home: true,
+            gacha: false,
+            toys_out: 2,
+            roam: crate::settings::MoveMode::Stay,
+            playtime: true,
+            ..Settings::default()
+        };
+        let mut fetch = Fetch::new();
+        let mut pet = pet();
+        let mut at = home;
+        let cursor = (900.0, 500.0);
+        fetch.tick(&mut settings, &mut pet, at, Some(cursor), false, 0.05, 96.0, Some(&desk));
+        fetch.toys[1] = pitterpat_core::toys::Body::spawn(2, pitterpat_core::glam::vec2(1860.0, 100.0));
+        fetch.toys[1].rest();
+        for _ in 0..80 {
+            host_mode(&mut pet, &settings, at, 96.0);
+            fetch.tick(&mut settings, &mut pet, at, Some(cursor), false, 0.05, 96.0, Some(&desk));
+            at = walk_pet(&desk, &mut pet, at, cursor, 96.0, false);
+            if fetch.in_session() {
+                break;
+            }
+        }
+        assert!(fetch.in_session(), "Playtime did not start");
+        fetch.set_session_left(28.0);
+        let mut reached = false;
+        let mut last_toy = fetch.toy_centre(1);
+        let mut last_gap = f64::MAX;
+        let mut leaving = 0;
+        let mut waiting = 0.0;
+        let mut hits = 0;
+        let mut was_hit = false;
+        for _ in 0..560 {
+            host_mode(&mut pet, &settings, at, 96.0);
+            fetch.tick(&mut settings, &mut pet, at, Some(cursor), false, 0.05, 96.0, Some(&desk));
+            let before = at;
+            at = walk_pet(&desk, &mut pet, at, cursor, 96.0, false);
+            if !fetch.in_session() {
+                break;
+            }
+            assert_ne!(fetch.play_act(), "home", "Playtime carried the toy home");
+            assert!(!pet.walking_to_bed(), "Playtime sent the pet back to the bed");
+            let toy = fetch.toy_centre(1);
+            let toy_moved =
+                (f64::from(toy.0) - f64::from(last_toy.0)).hypot(f64::from(toy.1) - f64::from(last_toy.1));
+            let toy_gap = (f64::from(toy.0) - at.0).hypot(f64::from(toy.1) - at.1);
+            let home_gap = (home.0 - at.0).hypot(home.1 - at.1);
+            let home_before = (home.0 - before.0).hypot(home.1 - before.1);
+            if toy_gap < 120.0 {
+                reached = true;
+            }
+            let closing = toy_gap + 1.5 < last_gap;
+            let near = toy_gap < 120.0;
+            if toy_moved < 2.0 && !near && !closing && reached {
+                leaving += 1;
+            } else {
+                leaving = 0;
+            }
+            assert!(leaving < 12, "pet wandered away from the toy at {at:?} toy {toy:?}");
+            let toy_near_home = (f64::from(toy.0) - home.0).hypot(f64::from(toy.1) - home.1) < 160.0;
+            if reached && !toy_near_home && home_gap + 8.0 < home_before && toy_gap > last_gap + 4.0 {
+                panic!("pet headed home during Playtime from {before:?} to {at:?}");
+            }
+            let hit = matches!(fetch.play_act(), "bat" | "hard" | "pounce");
+            if hit {
+                was_hit = true;
+            } else if was_hit && !fetch.committed() {
+                hits += 1;
+                was_hit = false;
+                waiting = 0.0;
+            }
+            if hits > 0 && !fetch.committed() {
+                waiting += 0.05;
+                assert!(waiting <= 7.05, "next attack was not committed within 7 s");
+            }
+            if fetch.committed() && toy_gap > 120.0 && toy_moved < 2.0 {
+                assert!(toy_gap <= last_gap + 2.0, "committed pet did not close on the toy");
+            }
+            last_toy = toy;
+            last_gap = toy_gap;
+        }
+        assert!(reached, "pet never got near the corner toy");
+        assert!(hits >= 1, "Playtime never finished a toy action");
+        assert!(fetch.in_session() || fetch.nap_span() > 0.0);
+    }
+
+    #[test]
     fn playtime_stays_with_the_toy_until_the_session_ends() {
         let desk = Desk::new(vec![crate::desk::Screen {
             x: 0.0,
@@ -2946,6 +3086,7 @@ mod tests {
                 was_far = false;
             }
             assert_ne!(fetch.play_act(), "mouse");
+            assert_ne!(fetch.play_act(), "home");
         }
         assert!(home_trips == 0, "pet ping-ponged home during Playtime");
     }
