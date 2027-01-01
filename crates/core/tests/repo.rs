@@ -285,6 +285,8 @@ fn a_release_publishes_the_windows_zip_install_ps1_downloads() {
     assert!(release.contains(".msix"));
     assert!(release.contains("SHA256SUMS"));
     assert!(release.contains("gh release create"));
+    assert!(release.contains("--prerelease"), "a test tag publishes a prerelease, not latest");
+    assert!(release.contains("--latest=false"), "a test tag must not become the latest release");
     let page = read("crates/app/build.rs");
     assert!(
         page.contains("env_remove(\"CARGO_ENCODED_RUSTFLAGS\")"),
