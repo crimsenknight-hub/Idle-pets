@@ -5,7 +5,6 @@ use pitterpat_core::moves::Mood;
 use pitterpat_core::pet::Pet;
 use pitterpat_core::yard::Layer;
 
-const GRAB: f32 = 28.0;
 const REACH: f64 = 42.0;
 const FETCH_LIMIT: f32 = 22.0;
 const SLOW: f64 = 18.0;
@@ -24,6 +23,7 @@ pub struct Fetch {
     stored: bool,
     dpi: f32,
     pet_px: f32,
+    scale_seen: f32,
     press_from: Option<(f64, f64)>,
     holding: Option<usize>,
     trail: [(f64, f64, f32); 8],
@@ -72,6 +72,7 @@ impl Fetch {
             stored: true,
             dpi: 1.0,
             pet_px: 96.0,
+            scale_seen: 0.0,
             press_from: None,
             holding: None,
             trail: [(0.0, 0.0, 0.0); 8],
@@ -102,6 +103,10 @@ impl Fetch {
         self.dpi = if dpi.is_finite() && dpi > 0.0 { dpi.clamp(0.5, 8.0) } else { 1.0 };
     }
 
+    pub fn set_pet_px(&mut self, reach: f64) {
+        self.pet_px = if reach.is_finite() && reach > 1.0 { reach as f32 } else { 96.0 };
+    }
+
     #[cfg(test)]
     pub fn busy(&self) -> bool {
         !self.stored || self.held || self.carrying
@@ -130,9 +135,7 @@ impl Fetch {
         let Some(p) = pointer else {
             return false;
         };
-        self.holding.is_some()
-            || self.hits_toy(settings, p)
-            || self.ball_at(settings).is_some_and(|ball| loot::near(ball, p, GRAB * self.dpi))
+        self.holding.is_some() || self.held || self.hits_toy(settings, p)
     }
 
     pub fn catches_pointer(&self, settings: &Settings, pointer: Option<(f64, f64)>) -> bool {
@@ -145,6 +148,14 @@ impl Fetch {
         let scale = self.toy_scale(settings);
         let at = pitterpat_core::glam::vec2(pointer.0 as f32, pointer.1 as f32);
         (0..pitterpat_core::toys::COUNT).any(|i| self.live & (1 << i) != 0 && self.toys[i].covers(at, scale))
+    }
+
+    fn hits_ball(&self, settings: &Settings, pointer: (f64, f64)) -> bool {
+        self.live & 1 != 0
+            && self.toys[0].covers(
+                pitterpat_core::glam::vec2(pointer.0 as f32, pointer.1 as f32),
+                self.toy_scale(settings),
+            )
     }
 
     pub fn draw_toys(&self, layer: &mut Layer, settings: &Settings, origin: (f64, f64)) {
@@ -171,7 +182,7 @@ impl Fetch {
     }
 
     pub fn toy_mark(&self) -> String {
-        let mut mark = format!("{:x}", self.live);
+        let mut mark = format!("{:x}:{:.3}", self.live, self.scale_seen);
         for i in 0..pitterpat_core::toys::COUNT {
             if self.live & (1 << i) != 0 {
                 let at = self.toys[i].centre();
@@ -220,7 +231,12 @@ impl Fetch {
             return;
         }
         let dt = elapsed.max(0.0) as f64;
-        self.pet_px = if reach.is_finite() && reach > 1.0 { reach as f32 } else { 96.0 };
+        self.set_pet_px(reach);
+        let scale = self.toy_scale(settings);
+        if self.scale_seen > 0.0 && (self.scale_seen - scale).abs() > 0.0001 {
+            self.fit_scale(self.scale_seen, scale, desk);
+        }
+        self.scale_seen = scale;
         self.sync_toys(settings, pet_at, desk);
         if settings.toys_out & 1 != 0 && self.stored && self.live & 1 != 0 {
             let at = self.toys[0].centre();
@@ -242,10 +258,7 @@ impl Fetch {
         if held && let Some(p) = pointer {
             let grab_at = p;
             let dragged = true;
-            if !self.held
-                && dragged
-                && self.ball_at(settings).is_some_and(|ball| loot::near(ball, grab_at, GRAB * self.dpi))
-            {
+            if !self.held && dragged && self.hits_ball(settings, grab_at) {
                 self.held = true;
                 self.stored = false;
                 self.carrying = false;
@@ -377,11 +390,11 @@ impl Fetch {
                 return;
             }
         }
-        self.ball = Some((pet_at.0 + 10.0 * f64::from(self.dpi), pet_at.1 + 8.0 * f64::from(self.dpi)));
+        self.place_ball((pet_at.0 + 10.0 * f64::from(self.dpi), pet_at.1 + 8.0 * f64::from(self.dpi)));
         let drop = self.drop_spot(settings);
         if loot::near(pet_at, drop, REACH as f32 * self.dpi) {
             self.carrying = false;
-            self.ball = Some(drop);
+            self.place_ball(drop);
             self.vel = (0.0, 0.0);
             pet.go_for(None);
         } else {
@@ -389,8 +402,11 @@ impl Fetch {
         }
     }
 
-    fn ball_at(&self, _settings: &Settings) -> Option<(f64, f64)> {
-        self.ball
+    fn place_ball(&mut self, at: (f64, f64)) {
+        self.ball = Some(at);
+        self.live |= 1;
+        self.toys[0] =
+            pitterpat_core::toys::Body::spawn(1, pitterpat_core::glam::vec2(at.0 as f32, at.1 as f32));
     }
 
     fn drop_spot(&self, _settings: &Settings) -> (f64, f64) {
@@ -1154,7 +1170,7 @@ impl Fetch {
                 continue;
             }
             if keep == Some(i) {
-                self.clamp_toy(i, new);
+                self.clamp_toy(i, new, self.scale_seen.max(0.35));
                 continue;
             }
             let at = self.toys[i].centre();
@@ -1167,13 +1183,39 @@ impl Fetch {
                 *blob += shift;
             }
             self.toys[i].rest();
-            self.clamp_toy(i, new);
+            self.clamp_toy(i, new, self.scale_seen.max(0.35));
         }
         self.toy_screen = Some(to);
     }
 
-    fn clamp_toy(&mut self, index: usize, screen: crate::desk::Screen) {
-        let reach = self.toys[index].radius(self.dpi.max(0.5)) + 4.0;
+    fn fit_scale(&mut self, old: f32, new: f32, desk: Option<&Desk>) {
+        let ratio = if old > 0.001 { new / old } else { 1.0 };
+        for i in 0..pitterpat_core::toys::COUNT {
+            if self.live & (1 << i) == 0 {
+                continue;
+            }
+            let asleep = self.toys[i].asleep;
+            let centre = self.toys[i].centre();
+            for blob in &mut self.toys[i].blobs {
+                *blob = centre + (*blob - centre) * ratio;
+            }
+            if let Some(desk) = desk
+                && let Some(index) = desk.at(f64::from(centre.x), f64::from(centre.y))
+            {
+                self.clamp_toy(i, desk.screens[index], new);
+            }
+            if asleep {
+                self.toys[i].rest();
+            }
+        }
+        if self.live & 1 != 0 {
+            let at = self.toys[0].centre();
+            self.ball = Some((f64::from(at.x), f64::from(at.y)));
+        }
+    }
+
+    fn clamp_toy(&mut self, index: usize, screen: crate::desk::Screen, scale: f32) {
+        let reach = self.toys[index].radius(scale.max(0.35)) + 4.0;
         let left = screen.x as f32 + reach;
         let right = (screen.x + screen.w) as f32 - reach;
         let top = screen.y as f32 + reach;
@@ -2154,5 +2196,178 @@ mod tests {
             fetch.tick(&mut settings, &mut pet, (40.0, 40.0), None, false, 0.05, 96.0, Some(&desk));
         }
         assert_eq!(fetch.toy_centre(3), rested, "the other toy did not rest after the screen change");
+    }
+
+    fn centres(fetch: &Fetch) -> Vec<(usize, (f32, f32))> {
+        (0..pitterpat_core::toys::COUNT)
+            .filter(|i| fetch.toy_live(*i))
+            .map(|i| (i, fetch.toy_centre(i)))
+            .collect()
+    }
+
+    #[test]
+    fn a_click_away_from_toys_leaves_them_still_and_a_click_on_a_toy_starts_a_drag() {
+        for reach in [36.0, 48.0, 680.0] {
+            let mut settings = Settings {
+                home: Some((400.0, 500.0)),
+                show_home: true,
+                gacha: false,
+                toys_out: 5,
+                playtime: false,
+                roam: crate::settings::MoveMode::Stay,
+                look: Look { size: reach as u32, ..Look::default() },
+                ..Settings::default()
+            };
+            let mut fetch = Fetch::new();
+            let mut pet = pet();
+            fetch.tick(&mut settings, &mut pet, (400.0, 500.0), None, false, 0.05, reach, None);
+            let before = centres(&fetch);
+            assert!(before.len() >= 2, "reach {reach} spawned {before:?}");
+            let away = (40.0, 40.0);
+            for (_, at) in &before {
+                let gap = (f64::from(at.0) - away.0).hypot(f64::from(at.1) - away.1);
+                assert!(gap > 80.0, "reach {reach} toy {at:?} is too close to the far click");
+            }
+            assert!(!fetch.hits_toy(&settings, away), "reach {reach} a far click hit a toy");
+            fetch.tick(&mut settings, &mut pet, (400.0, 500.0), Some(away), true, 0.05, reach, None);
+            assert_eq!(centres(&fetch), before, "reach {reach} a far click moved a toy");
+            assert!(!fetch.held && fetch.holding.is_none(), "reach {reach} a far click started a drag");
+            fetch.tick(&mut settings, &mut pet, (400.0, 500.0), Some(away), false, 0.05, reach, None);
+            assert_eq!(centres(&fetch), before, "reach {reach} releasing a far click moved a toy");
+
+            let ball = fetch.toy_centre(0);
+            let pad = 16.0 * fetch.toy_scale(&settings) + 14.0;
+            let beside = (f64::from(ball.0) + f64::from(pad), f64::from(ball.1));
+            assert!(
+                !fetch.hits_toy(&settings, beside),
+                "reach {reach} the beside point {beside:?} landed on a toy at {ball:?}"
+            );
+            fetch.tick(&mut settings, &mut pet, (400.0, 500.0), Some(beside), true, 0.05, reach, None);
+            assert_eq!(centres(&fetch), before, "reach {reach} a click beside the ball moved a toy");
+            assert!(
+                !fetch.held && fetch.holding.is_none(),
+                "reach {reach} a click beside the ball started a drag"
+            );
+            fetch.tick(&mut settings, &mut pet, (400.0, 500.0), Some(beside), false, 0.05, reach, None);
+
+            let on = (f64::from(ball.0), f64::from(ball.1));
+            fetch.tick(&mut settings, &mut pet, (400.0, 500.0), Some(on), true, 0.05, reach, None);
+            assert!(
+                fetch.held || fetch.holding == Some(0),
+                "reach {reach} a click on the ball did not start a drag"
+            );
+            let dragged = (on.0 + 30.0, on.1 - 18.0);
+            fetch.tick(&mut settings, &mut pet, (400.0, 500.0), Some(dragged), true, 0.05, reach, None);
+            let moved = fetch.toy_centre(0);
+            assert!(
+                (f64::from(moved.0) - dragged.0).hypot(f64::from(moved.1) - dragged.1) < 8.0,
+                "reach {reach} the held ball stayed at {moved:?} instead of {dragged:?}"
+            );
+        }
+    }
+
+    fn painted_box(fetch: &Fetch, settings: &Settings) -> (usize, usize, usize) {
+        let mut layer = pitterpat_core::yard::Layer::new(8, 8);
+        layer.fit(1600, 1200);
+        fetch.draw_toys(&mut layer, settings, (0.0, 0.0));
+        let mut min_x = layer.width;
+        let mut max_x = 0;
+        let mut painted = 0;
+        for y in 0..layer.height {
+            for x in 0..layer.width {
+                if layer.pixels[y * layer.width + x] >> 24 != 0 {
+                    painted += 1;
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                }
+            }
+        }
+        (painted, min_x, max_x)
+    }
+
+    #[test]
+    fn toys_resize_as_soon_as_the_pet_size_changes() {
+        let desk = Desk::new(vec![crate::desk::Screen {
+            x: 0.0,
+            y: 0.0,
+            w: 1600.0,
+            h: 1200.0,
+            scale: 1.0,
+            density: 1.0,
+        }]);
+        let mut settings = Settings {
+            home: Some((800.0, 700.0)),
+            show_home: true,
+            gacha: false,
+            toys_out: 5,
+            playtime: false,
+            roam: crate::settings::MoveMode::Stay,
+            look: Look { size: 680, ..Look::default() },
+            ..Settings::default()
+        };
+        let mut fetch = Fetch::new();
+        let mut pet = pet();
+        fetch.tick(&mut settings, &mut pet, (800.0, 700.0), None, false, 0.05, 680.0, Some(&desk));
+        let (big_painted, big_left, big_right) = painted_box(&fetch, &settings);
+        let big_mark = fetch.toy_mark();
+        let edge = fetch.toy_centre(0);
+        let old_rim = (f64::from(edge.0) + 40.0, f64::from(edge.1));
+        assert!(fetch.hits_toy(&settings, old_rim), "the big ball missed its own rim");
+
+        settings.look.size = 36;
+        fetch.tick(&mut settings, &mut pet, (800.0, 700.0), None, false, 0.05, 36.0, Some(&desk));
+        let (small_painted, small_left, small_right) = painted_box(&fetch, &settings);
+        assert_ne!(fetch.toy_mark(), big_mark, "the toy layer kept the old size mark");
+        assert!(
+            small_painted * 4 < big_painted,
+            "shrunk toys still painted {small_painted} of {big_painted}"
+        );
+        assert!(
+            small_right - small_left + 8 < big_right - big_left,
+            "shrunk toys stayed {small_left}..{small_right} instead of {big_left}..{big_right}"
+        );
+        assert!(!fetch.hits_toy(&settings, old_rim), "the shrunk ball still caught the old rim");
+        let ball = fetch.toy_centre(0);
+        assert!(fetch.hits_toy(&settings, (f64::from(ball.0), f64::from(ball.1))));
+
+        let on = (f64::from(ball.0), f64::from(ball.1));
+        fetch.tick(&mut settings, &mut pet, (800.0, 700.0), Some(on), true, 0.05, 36.0, Some(&desk));
+        fetch.tick(
+            &mut settings,
+            &mut pet,
+            (800.0, 700.0),
+            Some((on.0 + 40.0, on.1 - 80.0)),
+            true,
+            0.05,
+            36.0,
+            Some(&desk),
+        );
+        fetch.tick(
+            &mut settings,
+            &mut pet,
+            (800.0, 700.0),
+            Some((on.0 + 90.0, on.1 - 140.0)),
+            false,
+            0.05,
+            36.0,
+            Some(&desk),
+        );
+        settings.look.size = 680;
+        fetch.tick(&mut settings, &mut pet, (800.0, 700.0), None, false, 0.05, 680.0, Some(&desk));
+        let (grown_painted, _, _) = painted_box(&fetch, &settings);
+        assert!(grown_painted > small_painted * 4, "a flying toy stayed small after growing");
+        let grown = fetch.toy_centre(0);
+        assert!(
+            grown.0 > 20.0 && grown.0 < 1580.0 && grown.1 > 20.0 && grown.1 < 1180.0,
+            "grown toy left the screen at {grown:?}"
+        );
+
+        let hold = (f64::from(grown.0), f64::from(grown.1));
+        fetch.tick(&mut settings, &mut pet, (800.0, 700.0), Some(hold), true, 0.05, 680.0, Some(&desk));
+        settings.look.size = 48;
+        fetch.tick(&mut settings, &mut pet, (800.0, 700.0), Some(hold), true, 0.05, 48.0, Some(&desk));
+        let (held_painted, _, _) = painted_box(&fetch, &settings);
+        assert!(held_painted * 4 < grown_painted, "a held toy stayed big after shrinking");
+        fetch.tick(&mut settings, &mut pet, (800.0, 700.0), Some(hold), false, 0.05, 48.0, Some(&desk));
     }
 }

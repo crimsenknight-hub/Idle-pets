@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2027-01-01 (log.md to 2027-01-01). v1.2.17 is released. v1.2.18-test6 removes the toy chest. Toys rest on the bed, and the bed, each bowl and the coins each have their own small window under one toy layer and the pet. Follow throws and Playtime use bat, hard hit, carry home and carry to the cursor. Waiting for Dylin to test. Mood bubbles are gone. Sleep still shows zzz and petting still shows hearts, on the pet window only. A nap at home settles on the bed.
+As of 2027-01-01 (log.md to 2027-01-01). v1.2.17 is released. v1.2.18-test7 keeps the test6 windows. A toy is grabbed only on its own shape, including at Microscopic and Very Tiny. Changing the pet size redraws resting, flying and held toys at once. Waiting for Dylin to test. Mood bubbles are gone. Sleep still shows zzz and petting still shows hearts, on the pet window only. A nap at home settles on the bed.
 
 ## In progress
 

@@ -326,6 +326,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
         play.set_dpi(dpi);
         play.set_pet_px(pet_px);
         fetch.set_dpi(dpi);
+        fetch.set_pet_px(reach);
         let pressed = stage.clicked();
         let lifted = stage.released();
         let down = stage.held();
@@ -1459,5 +1460,216 @@ mod tests {
             assert_ne!(px, 0, "toy missing from the toy layer at {at:?}");
             assert!((at.0 - 420.0).abs() < 80.0 && (at.1 - 640.0).abs() < 40.0, "toy left the bed at {at:?}");
         }
+    }
+
+    #[test]
+    fn a_size_change_redraws_resting_toys_without_a_click() {
+        let screen = crate::desk::Screen { x: 0.0, y: 0.0, w: 1920.0, h: 1080.0, scale: 1.0, density: 1.0 };
+        let desk = crate::desk::Desk::new(vec![screen]);
+        let mut settings = crate::settings::Settings {
+            home: Some((420.0, 640.0)),
+            show_home: true,
+            gacha: false,
+            toys_out: 2,
+            playtime: false,
+            ..crate::settings::Settings::default()
+        };
+        let mut fetch = crate::fetch::Fetch::new();
+        let mut pet = pitterpat_core::pet::Pet::new(
+            pitterpat_core::look::Look::default().species,
+            0,
+            pitterpat_core::wear::Accessory::None,
+            1,
+        );
+        let play = crate::play::Play::new(1);
+        fetch.tick(&mut settings, &mut pet, (420.0, 640.0), None, false, 0.05, 680.0, Some(&desk));
+        let big =
+            super::yard_surfaces(&settings, (420.0, 640.0), &[], &play, &fetch, &desk, screen, 680.0, 1.0);
+        let before = fetch.toy_centre(1);
+        fetch.tick(&mut settings, &mut pet, (420.0, 640.0), None, false, 0.05, 36.0, Some(&desk));
+        let small =
+            super::yard_surfaces(&settings, (420.0, 640.0), &[], &play, &fetch, &desk, screen, 36.0, 1.0);
+        assert_eq!(fetch.toy_centre(1), before, "a resting toy moved when the size changed");
+        let big_key = &big.iter().find(|surface| surface.role == "toys").unwrap().key;
+        let small_key = &small.iter().find(|surface| surface.role == "toys").unwrap().key;
+        assert_ne!(big_key, small_key);
+    }
+
+    fn resident_kb() -> usize {
+        std::fs::read_to_string("/proc/self/statm")
+            .ok()
+            .and_then(|text| text.split_whitespace().nth(1)?.parse::<usize>().ok())
+            .map(|pages| pages * 4)
+            .unwrap_or(0)
+    }
+
+    fn open_handles() -> usize {
+        std::fs::read_dir("/proc/self/fd").map(|dir| dir.count()).unwrap_or(0)
+    }
+
+    #[test]
+    fn toy_surfaces_stay_flat_across_sizes_throws_modes_and_a_soak() {
+        let screens = [
+            crate::desk::Screen { x: 0.0, y: 0.0, w: 800.0, h: 600.0, scale: 1.0, density: 1.0 },
+            crate::desk::Screen { x: 800.0, y: 0.0, w: 800.0, h: 600.0, scale: 1.0, density: 1.0 },
+        ];
+        let desk = crate::desk::Desk::new(screens.to_vec());
+        let mut settings = crate::settings::Settings {
+            home: Some((240.0, 320.0)),
+            show_home: true,
+            gacha: false,
+            toys_out: 7,
+            playtime: false,
+            roam: crate::settings::MoveMode::Stay,
+            ..crate::settings::Settings::default()
+        };
+        let mut fetch = crate::fetch::Fetch::new();
+        let mut pet = pitterpat_core::pet::Pet::new(
+            pitterpat_core::look::Look::default().species,
+            0,
+            pitterpat_core::wear::Accessory::None,
+            1,
+        );
+        let play = crate::play::Play::new(1);
+        let sizes = [36.0, 48.0, 64.0, 80.0, 96.0, 128.0, 176.0, 320.0, 352.0, 480.0, 680.0];
+        let mut peak_surfaces = 0usize;
+        let mut peak_bytes = 0usize;
+        fetch.tick(&mut settings, &mut pet, (240.0, 320.0), None, false, 0.05, 96.0, Some(&desk));
+        let start_handles = open_handles();
+        let start_kb = resident_kb();
+        for size in sizes {
+            settings.look.size = size as u32;
+            fetch.tick(&mut settings, &mut pet, (240.0, 320.0), None, false, 0.05, size, Some(&desk));
+            let surfaces = super::yard_surfaces(
+                &settings,
+                (240.0, 320.0),
+                &[],
+                &play,
+                &fetch,
+                &desk,
+                screens[0],
+                size as f32,
+                1.0,
+            );
+            peak_surfaces = peak_surfaces.max(surfaces.len());
+            peak_bytes =
+                peak_bytes.max(surfaces.iter().map(|surface| surface.width * surface.height * 4).sum());
+            assert!(surfaces.len() <= 3, "size {size} opened {} surfaces", surfaces.len());
+            assert!(surfaces.iter().any(|surface| surface.role == "toys" && surface.width == 800));
+        }
+        let ball = fetch.toy_centre(0);
+        for n in 0..24 {
+            let on = (f64::from(ball.0), f64::from(ball.1));
+            fetch.tick(&mut settings, &mut pet, (240.0, 320.0), Some(on), true, 0.016, 96.0, Some(&desk));
+            fetch.tick(
+                &mut settings,
+                &mut pet,
+                (240.0, 320.0),
+                Some((on.0 + 20.0 + n as f64, on.1 - 30.0)),
+                true,
+                0.016,
+                96.0,
+                Some(&desk),
+            );
+            fetch.tick(
+                &mut settings,
+                &mut pet,
+                (240.0, 320.0),
+                Some((on.0 + 40.0, on.1 - 50.0)),
+                false,
+                0.016,
+                96.0,
+                Some(&desk),
+            );
+        }
+        let toy = fetch.toy_centre(1);
+        fetch.tick(
+            &mut settings,
+            &mut pet,
+            (240.0, 320.0),
+            Some((f64::from(toy.0), f64::from(toy.1))),
+            true,
+            0.05,
+            96.0,
+            Some(&desk),
+        );
+        fetch.tick(
+            &mut settings,
+            &mut pet,
+            (240.0, 320.0),
+            Some((980.0, 300.0)),
+            true,
+            0.05,
+            96.0,
+            Some(&desk),
+        );
+        fetch.tick(
+            &mut settings,
+            &mut pet,
+            (240.0, 320.0),
+            Some((980.0, 300.0)),
+            false,
+            0.05,
+            96.0,
+            Some(&desk),
+        );
+        for roam in [
+            crate::settings::MoveMode::Follow,
+            crate::settings::MoveMode::Stay,
+            crate::settings::MoveMode::Focus,
+        ] {
+            settings.roam = roam;
+            fetch.tick(&mut settings, &mut pet, (240.0, 320.0), None, false, 0.05, 96.0, Some(&desk));
+        }
+        let flying = fetch.toy_centre(0);
+        fetch.tick(
+            &mut settings,
+            &mut pet,
+            (240.0, 320.0),
+            Some((f64::from(flying.0), f64::from(flying.1))),
+            true,
+            0.016,
+            96.0,
+            Some(&desk),
+        );
+        fetch.tick(
+            &mut settings,
+            &mut pet,
+            (240.0, 320.0),
+            Some((300.0, 200.0)),
+            false,
+            0.016,
+            96.0,
+            Some(&desk),
+        );
+        settings.look.size = 36;
+        fetch.tick(&mut settings, &mut pet, (240.0, 320.0), None, false, 0.016, 36.0, Some(&desk));
+        settings.look.size = 680;
+        fetch.tick(&mut settings, &mut pet, (240.0, 320.0), None, false, 0.016, 680.0, Some(&desk));
+        for _ in 0..1200 {
+            fetch.tick(&mut settings, &mut pet, (240.0, 320.0), None, false, 0.05, 680.0, Some(&desk));
+            let surfaces = super::yard_surfaces(
+                &settings,
+                (240.0, 320.0),
+                &[],
+                &play,
+                &fetch,
+                &desk,
+                screens[0],
+                680.0,
+                1.0,
+            );
+            peak_surfaces = peak_surfaces.max(surfaces.len());
+            peak_bytes =
+                peak_bytes.max(surfaces.iter().map(|surface| surface.width * surface.height * 4).sum());
+            assert!(surfaces.len() <= 3, "soak opened {} surfaces", surfaces.len());
+        }
+        let end_handles = open_handles();
+        let end_kb = resident_kb();
+        eprintln!(
+            "stress surfaces_peak={peak_surfaces} bytes_peak={peak_bytes} handles {start_handles}->{end_handles} rss_kb {start_kb}->{end_kb}"
+        );
+        assert!(end_handles <= start_handles + 2, "handles grew from {start_handles} to {end_handles}");
+        assert!(peak_surfaces <= 3);
     }
 }
