@@ -595,23 +595,11 @@ impl Canvas {
         self.contour = contour;
         self.runs = runs;
         if shot.shadow {
-            let feet = [0, 1].map(|leg| {
-                let bone = crate::anatomy::limb(leg, crate::anatomy::TOES);
-                let tip = bones[bone].transform_point3(glam::Vec3::ZERO);
-                ground_to_screen(tip) * shot.scale + self.anchor + self.nudge
-            });
-            self.shade(&pools, &feet, [x0, y0, x1, y1], shot.scale);
+            self.shade(&pools, [x0, y0, x1, y1]);
         }
     }
 
-    fn shade(
-        &mut self,
-        pools: &[(Vec2, Vec2, f32); 3],
-        feet: &[Vec2],
-        [x0, y0, x1, y1]: [usize; 4],
-        scale: f32,
-    ) {
-        let reach = (scale * 0.09).clamp(4.0, 22.0);
+    fn shade(&mut self, pools: &[(Vec2, Vec2, f32); 3], [x0, y0, x1, y1]: [usize; 4]) {
         for y in y0..y1 {
             let row = y * self.width;
             for (o, x) in self.pixels[row + x0..row + x1].iter_mut().zip(x0..) {
@@ -620,9 +608,6 @@ impl Canvas {
                     continue;
                 }
                 let at = vec2(x as f32, y as f32) + 0.5;
-                if feet.iter().any(|foot| (*foot - at).length() < reach) {
-                    continue;
-                }
                 let mut light = 1.0;
                 for (centre, size, dark) in pools {
                     let ring = 1.0 - ((at - *centre) / *size).length_squared();
@@ -897,6 +882,79 @@ mod tests {
                 assert!((y0..y1).all(|y| !ink(x0, y) && !ink(x1 - 1, y)), "{glyph:?} at {size}");
             }
         }
+    }
+
+    #[test]
+    fn a_walking_shadow_has_no_holes_at_the_front_paws() {
+        use crate::anatomy::{TOES, limb};
+        use crate::pet::{Input, Pet};
+        let scale = 200.0;
+        let mut pet = Pet::new(Species::MaineCoon, 0, Accessory::None, 5);
+        pet.set_off();
+        let far = Input { pointer: Some(Vec2::new(40.0, 0.0)), ..Input::default() };
+        for _ in 0..180 {
+            pet.update(1.0 / 60.0, far);
+        }
+        let reach = 18.0f32;
+        let mut seen = false;
+        for _ in 0..24 {
+            for _ in 0..2 {
+                pet.update(1.0 / 60.0, far);
+            }
+            let pose = pet.pose();
+            let mut shaded = Canvas::default();
+            let mut bare = Canvas::default();
+            shaded.draw(
+                &pet.model,
+                &pose,
+                &Shot { scale, outline: Outline::Sticker, shadow: true, fine: false },
+            );
+            bare.draw(
+                &pet.model,
+                &pose,
+                &Shot { scale, outline: Outline::Sticker, shadow: false, fine: false },
+            );
+            let bones = pose.bones(&pet.model.blueprint);
+            for leg in 0..2 {
+                let tip = bones[limb(leg, TOES)].transform_point3(Vec3::ZERO);
+                let foot = ground_to_screen(tip) * scale + shaded.anchor + shaded.nudge;
+                let r = reach.ceil() as i32;
+                for dy in -r..=r {
+                    for dx in -r..=r {
+                        if (dx * dx + dy * dy) as f32 > reach * reach {
+                            continue;
+                        }
+                        let x = foot.x as i32 + dx;
+                        let y = foot.y as i32 + dy;
+                        if x < 0 || y < 0 || x >= shaded.width as i32 || y >= shaded.height as i32 {
+                            continue;
+                        }
+                        let i = y as usize * shaded.width + x as usize;
+                        if bare.pixels[i] >> 24 < 20 && shaded.pixels[i] >> 24 == 0 {
+                            let shadowed = (-2..=2).any(|oy| {
+                                (-2..=2).any(|ox| {
+                                    let sx = x + ox;
+                                    let sy = y + oy;
+                                    sx >= 0
+                                        && sy >= 0
+                                        && sx < shaded.width as i32
+                                        && sy < shaded.height as i32
+                                        && {
+                                            let p = shaded.pixels[sy as usize * shaded.width + sx as usize];
+                                            let a = p >> 24;
+                                            a > 0 && a < 96
+                                        }
+                                })
+                            });
+                            assert!(!shadowed, "shadow hole at the front paw");
+                        } else if bare.pixels[i] >> 24 < 20 && shaded.pixels[i] >> 24 > 0 {
+                            seen = true;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(seen, "the walk never put a front paw over the body shadow");
     }
 
     #[test]
