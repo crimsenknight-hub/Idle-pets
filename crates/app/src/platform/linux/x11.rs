@@ -256,12 +256,15 @@ impl Stage for X11 {
         }
         self.frames = self.frames.wrapping_add(1);
         self.conn.configure_window(self.window, &change)?;
-        if !self.shown {
+        let fresh = !self.shown;
+        if fresh {
             self.conn.map_window(self.window)?;
             self.listen_to_wheel(true);
             self.shown = true;
         }
-        self.order_pet_over_yard()?;
+        if fresh {
+            self.order_pet_over_yard()?;
+        }
         let rows = (self.conn.maximum_request_bytes() - 64) / (usize::from(w) * 4);
         for (i, part) in self.bytes.chunks(rows.max(1) * usize::from(w) * 4).enumerate() {
             let lines = (part.len() / (usize::from(w) * 4)) as u16;
@@ -325,7 +328,6 @@ impl Stage for X11 {
             && self.yard_at == (left, top)
             && self.yard_pixels == pixels
         {
-            self.order_pet_over_yard()?;
             return Ok(());
         }
         let mut change = ConfigureWindowAux::new().x(left).y(top);
@@ -339,17 +341,27 @@ impl Stage for X11 {
             self.yard_shown = true;
         }
         self.order_pet_over_yard()?;
-        let bytes: Vec<u8> = pixels
-            .iter()
-            .flat_map(|p| {
-                let [r, g, b, a] = p.to_le_bytes();
-                [b, g, r, a]
-            })
-            .collect();
-        self.conn.put_image(ImageFormat::Z_PIXMAP, self.yard, self.yard_gc, w, h, 0, 0, 0, 32, &bytes)?;
+        self.bytes.clear();
+        self.bytes.extend(pixels.iter().flat_map(|p| {
+            let [r, g, b, a] = p.to_le_bytes();
+            [b, g, r, a]
+        }));
+        self.conn.put_image(
+            ImageFormat::Z_PIXMAP,
+            self.yard,
+            self.yard_gc,
+            w,
+            h,
+            0,
+            0,
+            0,
+            32,
+            &self.bytes,
+        )?;
         self.conn.flush()?;
         self.yard_at = (left, top);
-        self.yard_pixels = pixels.to_vec();
+        self.yard_pixels.clear();
+        self.yard_pixels.extend_from_slice(pixels);
         Ok(())
     }
 

@@ -106,6 +106,17 @@ pub fn screen_to_ground(p: Vec2) -> Vec2 {
     Vec2::new(p.x, -p.y / PITCH.sin())
 }
 
+fn reuse<T: Clone>(buf: &mut Vec<T>, len: usize, fill: T) {
+    if buf.capacity() < len {
+        buf.reserve(len - buf.len());
+    }
+    buf.clear();
+    buf.resize(len, fill);
+    if buf.capacity() > len.saturating_mul(2).max(64) {
+        buf.shrink_to(len);
+    }
+}
+
 fn project(p: Vec3, scale: f32, anchor: Vec2) -> Vec3 {
     let (s, c) = PITCH.sin_cos();
     let xy = ground_to_screen(p) * scale + anchor;
@@ -134,9 +145,9 @@ impl Canvas {
             self.margin = ink_reach(scale, ss) + ss;
             self.stride = width * ss + self.margin * 2;
             let area = self.stride * (height * ss + self.margin * 2);
-            self.pixels = vec![0; width * height];
-            self.colour = vec![0; area];
-            self.depth = vec![FAR; area];
+            reuse(&mut self.pixels, width * height, 0);
+            reuse(&mut self.colour, area, 0);
+            reuse(&mut self.depth, area, FAR);
             self.drawn = [0, 0, width, height];
         }
     }

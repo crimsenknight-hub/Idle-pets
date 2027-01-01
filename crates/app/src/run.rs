@@ -16,6 +16,7 @@ use pitterpat_core::rig::Pose;
 use pitterpat_core::voice;
 use pitterpat_core::wardrobe::Outfit;
 use pitterpat_core::yard::{self, Layer};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 const ICON: usize = 32;
@@ -24,6 +25,16 @@ const HIDDEN_POLL: Duration = Duration::from_millis(500);
 const GOOD_MANNERS: Duration = Duration::from_secs(20);
 const PRINT_LIFE: f32 = 8.0;
 const PRINT_CAP: usize = 6;
+static YARD_FULL_REDRAWS: AtomicU64 = AtomicU64::new(0);
+static YARD_REDRAWS: AtomicU64 = AtomicU64::new(0);
+
+pub fn yard_full_redraws() -> u64 {
+    YARD_FULL_REDRAWS.load(Ordering::Relaxed)
+}
+
+pub fn yard_redraws() -> u64 {
+    YARD_REDRAWS.load(Ordering::Relaxed)
+}
 
 pub fn quit_file() -> std::path::PathBuf {
     folder().join("quit")
@@ -84,6 +95,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
     let mut fetch = Fetch::new();
     let mut carry = crate::carry::Carry::default();
     let mut yard = Layer::new(8, 8);
+    let mut yard_back = Layer::new(8, 8);
     let mut yard_key = String::new();
     let mut yard_hold: Option<(f64, f64, usize, usize)> = None;
     let mut yard_still = Layer::new(8, 8);
@@ -106,6 +118,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             let _ = pointer::take_off();
             stage.hide_yard();
             stage.hide();
+            report_stats();
             return Ok(Ending::Quit);
         }
         if crate::platform::save_now() {
@@ -159,6 +172,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                     let _ = pointer::take_off();
                     stage.hide_yard();
                     stage.hide();
+                    report_stats();
                     return Ok(Ending::Quit);
                 }
                 Order::Place(what) => {
@@ -233,6 +247,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 let _ = pointer::take_off();
                 stage.hide_yard();
                 stage.hide();
+                report_stats();
                 return Ok(Ending::Quit);
             }
             if asked_with(settings_file()) {
@@ -609,6 +624,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 elapsed,
                 screen,
                 &mut yard,
+                &mut yard_back,
                 &mut yard_key,
                 &mut yard_hold,
                 &mut yard_still,
@@ -679,6 +695,18 @@ fn outfit_for(settings: &Settings, id: &str) -> pitterpat_core::wardrobe::Outfit
     settings.outfits.iter().find(|(who, _)| who == id).map(|(_, outfit)| *outfit).unwrap_or_default()
 }
 
+fn report_stats() {
+    if std::env::var_os("PITTERPAT_STATS").is_none() {
+        return;
+    }
+    eprintln!(
+        "pitterpat: bed rebuilds {} yard full redraws {} yard redraws {}",
+        pitterpat_core::homes::bed_rebuilds(),
+        yard_full_redraws(),
+        yard_redraws()
+    );
+}
+
 #[allow(clippy::too_many_arguments)]
 fn show_yard(
     stage: &mut dyn Stage,
@@ -696,6 +724,7 @@ fn show_yard(
     seconds: f32,
     screen: crate::desk::Screen,
     layer: &mut Layer,
+    back: &mut Layer,
     yard_key: &mut String,
     yard_hold: &mut Option<(f64, f64, usize, usize)>,
     still: &mut Layer,
@@ -732,7 +761,7 @@ fn show_yard(
     *yard_key = key;
     let pad = yard_pad(settings, pet_px, dpi);
     let (left, top, width, height) = stick_yard(yard_hold, yard_layout(&spots, pad), screen, &spots);
-    layer.fit(width, height);
+    back.fit(width, height);
     let at = |p: (f64, f64)| vec2((p.0 - left) as f32, (p.1 - top) as f32);
     let still_now = still_mark(settings, left, top, width, height, dpi, pet_px);
     if still_now != *still_key || still.width != width || still.height != height {
@@ -764,12 +793,13 @@ fn show_yard(
             );
         }
         *still_key = still_now;
+        YARD_FULL_REDRAWS.fetch_add(1, Ordering::Relaxed);
     }
-    layer.pixels.copy_from_slice(&still.pixels);
+    back.pixels.copy_from_slice(&still.pixels);
     for (i, print) in prints.iter().enumerate() {
         let fade = (1.0 - print.4 / PRINT_LIFE).clamp(0.0, 1.0) * (i + 1) as f32 / prints.len().max(1) as f32;
         yard::track_turned(
-            layer,
+            back,
             at((print.0, print.1)),
             dpi * (pet_px / 96.0).max(0.45),
             fade,
@@ -780,7 +810,7 @@ fn show_yard(
     }
     if !settings.name.is_empty() {
         yard::plate(
-            layer,
+            back,
             at(pet_at) + vec2(0.0, 36.0 * dpi),
             dpi,
             yard::Plate {
@@ -795,15 +825,18 @@ fn show_yard(
     }
     if let (Some(mark), Some(bubble)) = (pet.emote(), bubble) {
         let local = at(bubble);
-        let held = yard::emote_clamp(local, dpi, layer.width, layer.height);
-        yard::emote(layer, held, dpi, mark);
+        let held = yard::emote_clamp(local, dpi, back.width, back.height);
+        yard::emote(back, held, dpi, mark);
     }
-    play.draw(layer, settings, pet_at, (left, top));
-    fetch.draw(layer, settings, (left, top));
+    play.draw(back, settings, pet_at, (left, top));
+    fetch.draw(back, settings, (left, top));
     if settings.see_through > 0.0 {
-        see_through(&mut layer.pixels, settings.see_through);
+        see_through(&mut back.pixels, settings.see_through);
     }
-    stage.show_yard(&layer.pixels, layer.width, layer.height, left as i32, top as i32)
+    YARD_REDRAWS.fetch_add(1, Ordering::Relaxed);
+    stage.show_yard(&back.pixels, back.width, back.height, left as i32, top as i32)?;
+    std::mem::swap(layer, back);
+    Ok(())
 }
 
 fn stick_yard(
@@ -850,7 +883,9 @@ fn still_mark(
     pet_px: f32,
 ) -> String {
     format!(
-        "{left}|{top}|{width}|{height}|{dpi}|{pet_px}|{:?}|{:?}|{:?}|{}|{}|{}|{}|{}|{}",
+        "{left}|{top}|{width}|{height}|{}|{}|{:?}|{:?}|{:?}|{}|{}|{}|{}|{}|{}",
+        pitterpat_core::homes::scale_key(dpi),
+        pitterpat_core::homes::scale_key(pet_px / 96.0),
         settings.shown_home(),
         settings.shown_food(),
         settings.shown_water(),
@@ -934,8 +969,10 @@ fn yard_mark(
     pet_px: f32,
 ) -> String {
     let fade = prints.iter().map(|p| (p.4 * 4.0) as i32).sum::<i32>();
+    let pet_px_at = (pet_at.0.round() as i32, pet_at.1.round() as i32);
+    let spot_px: Vec<(i32, i32)> = spots.iter().map(|p| (p.0.round() as i32, p.1.round() as i32)).collect();
     format!(
-        "{pet_at:?}|{spots:?}|{fade}|{}|{}|{}|{}|{:?}|{dpi}|{pet_px}|{}|{}|{}|{}",
+        "{pet_px_at:?}|{spot_px:?}|{fade}|{}|{}|{}|{}|{:?}|{dpi}|{pet_px}|{}|{}|{}|{}",
         settings.name,
         settings.home_style,
         settings.see_through,

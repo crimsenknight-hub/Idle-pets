@@ -25,7 +25,9 @@ jobs:
           tool: trunk@0.22.3
           fallback: none
       - if: github.ref_type == 'tag'
-        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+        run: |
+          tag=${GITHUB_REF_NAME#v}
+          grep -qx "version = \"$tag\"" Cargo.toml || grep -qx "version = \"${tag%%-*}\"" Cargo.toml
       - run: cargo build --release --locked -p pitterpat
       - run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
@@ -52,7 +54,7 @@ jobs:
             > pack/README.txt
           (cd pack && 7z a -tzip ../out/IdlePets-windows-x64.zip ./*)
           cp out/IdlePets-windows-x64.zip "out/DesktopFreeloaders-$version-windows-x64.zip"
-      - if: github.ref_type == 'tag'
+      - if: github.ref_type == 'tag' && !contains(github.ref_name, '-test')
         run: powershell -NoProfile -File packaging/msix/make.ps1 -Exe target/release/pitterpat.exe -Out "out/DesktopFreeloaders-${GITHUB_REF_NAME#v}.msix" -Version "${GITHUB_REF_NAME#v}.0"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -71,5 +73,19 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-x64
-      - run: sha256sum IdlePets-windows-x64.zip DesktopFreeloaders-*-windows-x64.zip DesktopFreeloaders-*.msix > SHA256SUMS
-      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes --title "Desktop Freeloaders ${GITHUB_REF_NAME#v}" IdlePets-windows-x64.zip DesktopFreeloaders-*-windows-x64.zip DesktopFreeloaders-*.msix SHA256SUMS
+      - run: |
+          if compgen -G 'DesktopFreeloaders-*.msix' > /dev/null; then
+            sha256sum IdlePets-windows-x64.zip DesktopFreeloaders-*-windows-x64.zip DesktopFreeloaders-*.msix > SHA256SUMS
+          else
+            sha256sum IdlePets-windows-x64.zip DesktopFreeloaders-*-windows-x64.zip > SHA256SUMS
+          fi
+      - run: |
+          extra=()
+          if [[ "$GITHUB_REF_NAME" == *-test* ]]; then
+            extra+=(--prerelease --latest=false)
+          fi
+          assets=(IdlePets-windows-x64.zip DesktopFreeloaders-*-windows-x64.zip SHA256SUMS)
+          if compgen -G 'DesktopFreeloaders-*.msix' > /dev/null; then
+            assets+=(DesktopFreeloaders-*.msix)
+          fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes --title "Desktop Freeloaders ${GITHUB_REF_NAME#v}" "${extra[@]}" "${assets[@]}"

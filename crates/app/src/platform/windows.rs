@@ -503,7 +503,9 @@ impl Windows {
     }
 
     fn stack(&mut self) {
-        self.order_pet_over_yard();
+        if self.frames == 0 || !self.shown {
+            self.order_pet_over_yard();
+        }
         self.frames = self.frames.wrapping_add(1);
     }
 
@@ -1045,7 +1047,6 @@ impl Stage for Windows {
             && self.yard_at == (left, top)
             && self.yard_pixels == pixels
         {
-            self.order_pet_over_yard();
             return Ok(());
         }
         let moved = self.yard_size != size || self.yard_at != (left, top) || !self.yard_shown;
@@ -1083,7 +1084,6 @@ impl Stage for Windows {
             if dirty.right <= dirty.left || dirty.bottom <= dirty.top {
                 self.yard_pixels.clear();
                 self.yard_pixels.extend_from_slice(pixels);
-                self.order_pet_over_yard();
                 return Ok(());
             }
         }
