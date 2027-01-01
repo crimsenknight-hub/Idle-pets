@@ -112,22 +112,6 @@ impl Default for House {
     }
 }
 
-impl House {
-    pub fn home_area(&self) -> Option<(Vec2, Vec2)> {
-        let home = self.home?;
-        let pad = 3.4;
-        let mut min = home - vec2(pad, pad * 0.55);
-        let mut max = home + vec2(pad, pad * 0.4);
-        if self.bowls {
-            for bowl in [self.food, self.water].into_iter().flatten() {
-                min = min.min(bowl - vec2(0.7, 0.45));
-                max = max.max(bowl + vec2(0.7, 0.9));
-            }
-        }
-        Some((min, max))
-    }
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct Temper {
     pub speed: f32,
@@ -201,6 +185,8 @@ pub struct Pet {
     away_nap: f32,
     trip: Trip,
     play_hold: bool,
+    focus_wait: f32,
+    focus_act: bool,
     stare: f32,
     mouse_move: f32,
     charm: Spring,
@@ -315,6 +301,8 @@ impl Pet {
             away_nap: 0.0,
             trip: Trip::None,
             play_hold: false,
+            focus_wait: 45.0,
+            focus_act: false,
             stare: 0.0,
             mouse_move: 0.0,
             charm: Spring::default(),
@@ -417,7 +405,14 @@ impl Pet {
                 *at += origin;
             }
         }
+        let entering = house.focus && !self.house.focus;
         self.house = house;
+        if entering {
+            self.focus_wait = self.dice.range(30.0, 60.0);
+            self.focus_act = false;
+            self.seek = None;
+            self.mark = self.bed_spot();
+        }
     }
 
     pub fn seen(&self) -> Vec2 {
@@ -745,6 +740,9 @@ impl Pet {
     }
 
     fn clicked(&mut self) {
+        if self.house.focus {
+            return;
+        }
         let near = self.pointer_gap().is_some_and(|g| g.length() < LEAVE);
         if self.house.live && !self.house.focus {
             self.company = 30.0;
@@ -826,14 +824,7 @@ impl Pet {
         } else {
             self.mark.or(self.house.home).or(self.pointer)
         };
-        spot.map(|spot| self.pen(spot))
-    }
-
-    fn pen(&self, spot: Vec2) -> Vec2 {
-        let Some((min, max)) = self.house.home_area() else {
-            return spot;
-        };
-        if self.house.focus { spot.clamp(min, max) } else { spot }
+        if self.house.focus { None } else { spot }
     }
 
     pub fn walking_to_bed(&self) -> bool {
@@ -854,6 +845,14 @@ impl Pet {
 
     fn nap_now(&mut self) {
         if self.play_hold {
+            return;
+        }
+        if self.house.focus {
+            self.trip = Trip::Settled;
+            self.mark = self.bed_spot();
+            if self.mood() != Some(Mood::Nap) {
+                self.begin(Mood::Nap);
+            }
             return;
         }
         if matches!(
@@ -919,9 +918,95 @@ impl Pet {
         bed::stretch_mood(self.species)
     }
 
+    fn named_mood(&self, words: &[&str]) -> Option<Mood> {
+        self.species.habits().moves.iter().find_map(|step| {
+            let label = step.label.to_ascii_lowercase();
+            words.iter().any(|word| label.contains(word)).then_some(step.mood)
+        })
+    }
+
+    fn focus_calm(&mut self) -> Mood {
+        match (self.dice.unit() * 4.0) as u8 {
+            0 => self.named_mood(&["loaf"]).unwrap_or(Mood::Idle),
+            1 => self.named_mood(&["groom", "wash", "scratch"]).unwrap_or(Mood::Scratch),
+            2 => self.stretch_mood(),
+            _ => Mood::Yawn,
+        }
+    }
+
+    fn keep_focus(&mut self) {
+        if !self.house.focus || self.away {
+            return;
+        }
+        self.seek = None;
+        if let Some(bed) = self.bed_spot() {
+            let by = bed - self.sim.position.truncate();
+            if by != Vec2::ZERO {
+                self.carry(by);
+            }
+            self.mark = Some(bed);
+        }
+        if matches!(self.state, State::Travel | State::Face(_)) {
+            self.focus_act = false;
+            self.trip = Trip::Settled;
+            self.begin(Mood::Nap);
+        }
+    }
+
+    fn tend_focus(&mut self) {
+        if !self.house.focus || self.away {
+            return;
+        }
+        if matches!(
+            self.mood(),
+            Some(
+                Mood::Hide
+                    | Mood::Emerge
+                    | Mood::Held
+                    | Mood::Fall
+                    | Mood::Tumble
+                    | Mood::Dizzy
+                    | Mood::Happy
+            )
+        ) {
+            return;
+        }
+        if self.focus_act {
+            if self.mood().is_some_and(|mood| mood != Mood::Nap && mood != Mood::Idle) {
+                return;
+            }
+            self.focus_act = false;
+            self.focus_wait = self.dice.range(30.0, 60.0);
+            self.trip = Trip::Settled;
+            self.begin(Mood::Nap);
+            return;
+        }
+        if self.mood() != Some(Mood::Nap) {
+            self.trip = Trip::Settled;
+            self.begin(Mood::Nap);
+        }
+        self.focus_wait -= TICK;
+        if self.focus_wait <= 0.0 {
+            self.focus_act = true;
+            self.trip = Trip::None;
+            self.begin(Mood::Wake);
+        }
+    }
+
     fn tend_bed_nap(&mut self) {
         if self.play_hold {
             self.trip = Trip::None;
+            return;
+        }
+        if self.house.focus {
+            if self.mood() == Some(Mood::Nap) {
+                self.trip = Trip::Settled;
+            } else if matches!(
+                self.trip,
+                Trip::Walking { .. } | Trip::Circling { .. } | Trip::Waking | Trip::Stretching
+            ) {
+                self.trip = Trip::None;
+            }
             return;
         }
         if self.away {
@@ -1053,12 +1138,17 @@ impl Pet {
         self.puff_wait = 0.25;
         self.scatter_wait = 0.0;
         let known = self.species.habits().known(mood);
-        let view = known.map_or(FACING, |m| m.view);
-        let across = self.sim.heading().cos();
-        let toward = self.gap().map_or(1.0, |g| g.x);
-        self.left = if across.abs() < 0.2 { toward < 0.0 } else { across < 0.0 };
-        let toward = if self.left { -1.0 } else { 1.0 };
-        self.turn = wrap(toward * view - PI * 0.5 - self.sim.heading());
+        if self.house.focus {
+            self.left = self.sim.heading().cos() < 0.0;
+            self.turn = 0.0;
+        } else {
+            let view = known.map_or(FACING, |m| m.view);
+            let across = self.sim.heading().cos();
+            let toward = self.gap().map_or(1.0, |g| g.x);
+            self.left = if across.abs() < 0.2 { toward < 0.0 } else { across < 0.0 };
+            let toward = if self.left { -1.0 } else { 1.0 };
+            self.turn = wrap(toward * view - PI * 0.5 - self.sim.heading());
+        }
         let heard = known.and_then(|m| m.sound);
         self.sounds.extend(heard);
         match mood {
@@ -1123,14 +1213,10 @@ impl Pet {
         self.feel_motion();
         self.live();
         self.tend_bed_nap();
-        if self.house.focus
-            && let Some((min, max)) = self.house.home_area()
-        {
-            let here = self.sim.position.truncate().clamp(min, max);
-            self.sim.position.x = here.x;
-            self.sim.position.y = here.y;
-        }
+        self.keep_focus();
+        self.tend_focus();
         self.think();
+        self.keep_focus();
         self.hold_leash();
         let act = self.act();
         self.move_body(&act);
@@ -1217,6 +1303,9 @@ impl Pet {
         if (!self.house.live || self.following()) && self.seek.is_none() {
             return;
         }
+        if self.house.focus {
+            return;
+        }
         let here = self.sim.position.truncate();
         if self.seek.is_none()
             && self.house.bowls
@@ -1256,7 +1345,7 @@ impl Pet {
                 let span = 1.3;
                 let wander =
                     home + vec2(self.dice.range(-span, span), self.dice.range(-span * 0.6, span * 0.6));
-                self.mark = Some(self.pen(wander));
+                self.mark = Some(wander);
                 self.wander = self.dice.range(3.0, 7.0);
             }
         }
@@ -1447,6 +1536,18 @@ impl Pet {
                         self.clock = 0.0;
                         return;
                     }
+                    if self.house.focus {
+                        if mood == Mood::Wake && self.focus_act {
+                            let next = self.focus_calm();
+                            self.begin(next);
+                            return;
+                        }
+                        self.focus_act = false;
+                        self.focus_wait = self.dice.range(30.0, 60.0);
+                        self.trip = Trip::Settled;
+                        self.begin(Mood::Nap);
+                        return;
+                    }
                     self.begin(match mood {
                         Mood::Tumble if self.stars > 0.0 => Mood::Dizzy,
                         Mood::Tumble => Mood::Shake,
@@ -1474,10 +1575,14 @@ impl Pet {
                         }
                     }
                     Mood::Nap if far && self.still < 0.5 && self.following() => self.begin(Mood::Wake),
-                    Mood::Idle | Mood::Trick(_) | Mood::Happy if far => {
+                    Mood::Idle | Mood::Trick(_) | Mood::Happy if far && !self.house.focus => {
                         self.finish(mood);
                         self.state = State::Travel;
                         self.clock = 0.0;
+                    }
+                    Mood::Idle if self.house.focus => {
+                        self.trip = Trip::Settled;
+                        self.begin(Mood::Nap);
                     }
                     Mood::Idle if !self.play_hold && self.still > self.nap_delay() => self.nap_now(),
                     Mood::Idle => {
@@ -1996,13 +2101,18 @@ impl Pet {
         }
         if posing {
             let heading = self.sim.heading();
-            let step = Quat::from_rotation_z(heading) * Vec3::X * act.drift * TICK;
-            if self.posing >= 1.0 || act.drift > 0.0 {
-                let at = self.sim.position + step;
+            if self.house.focus {
+                let at = self.bed_spot().map_or(self.sim.position, |bed| bed.extend(self.sim.position.z));
                 self.sim = Sim::new(&self.body, at, heading);
             } else {
-                self.sim.steer(&self.body, Command::default());
-                self.sim.step(&self.body, &self.policy);
+                let step = Quat::from_rotation_z(heading) * Vec3::X * act.drift * TICK;
+                if self.posing >= 1.0 || act.drift > 0.0 {
+                    let at = self.sim.position + step;
+                    self.sim = Sim::new(&self.body, at, heading);
+                } else {
+                    self.sim.steer(&self.body, Command::default());
+                    self.sim.step(&self.body, &self.policy);
+                }
             }
         } else {
             let g = self.body.gait;
@@ -2108,7 +2218,9 @@ impl Pet {
 
         let heading = self.sim.heading();
         let (mut yaw, mut pitch) = (0.0, 0.0);
-        if let Some(g) = self.gap() {
+        let seen =
+            if self.house.focus { self.pointer_gap().filter(|gap| gap.length() < 1.8) } else { self.gap() };
+        if let Some(g) = seen {
             let off = wrap(g.y.atan2(g.x) - heading);
             yaw = off.clamp(-1.0, 1.0) * if off.abs() > 2.4 { 0.3 } else { 1.0 };
             let b = &self.model.blueprint;
@@ -2765,6 +2877,61 @@ mod tests {
                 }
             }
             assert!(settled, "focus {focus} never settled, mood {:?} window {at}", pet.mood());
+            if focus {
+                let held = at;
+                let heading = pet.heading();
+                let mut woke = false;
+                let mut acted = false;
+                let mut napped_again = false;
+                let mut clock = 0.0;
+                for _ in 0..4800 {
+                    at += pet.update(
+                        1.0 / 60.0,
+                        Input { pointer: Some(vec2(3.2, 0.8) - at), clicked: true, ..Input::default() },
+                    );
+                    host_window(&mut pet, at, bed, true);
+                    clock += 1.0 / 60.0;
+                    assert!(at.distance(held) < 0.05, "Focus left the bed at {at}");
+                    assert!(pet.mood().is_some(), "Focus walked or turned");
+                    let delta = (pet.heading() - heading).abs();
+                    let spun = delta.min((delta - std::f32::consts::TAU).abs());
+                    assert!(spun < 0.35, "Focus spun by {spun}");
+                    match pet.mood() {
+                        Some(Mood::Wake) => woke = true,
+                        Some(Mood::Yawn | Mood::Scratch | Mood::Idle | Mood::Trick(_)) if woke => {
+                            acted = true
+                        }
+                        Some(Mood::Nap) if acted => napped_again = true,
+                        _ => {}
+                    }
+                    if napped_again && clock > 70.0 {
+                        break;
+                    }
+                }
+                assert!(
+                    woke && acted && napped_again,
+                    "Focus sequence woke {woke} acted {acted} napped {napped_again}"
+                );
+                let mut zzz = false;
+                for _ in 0..180 {
+                    at += pet.update(
+                        1.0 / 60.0,
+                        Input { pointer: Some(vec2(3.2, 0.8) - at), clicked: false, ..Input::default() },
+                    );
+                    host_window(&mut pet, at, bed, true);
+                    zzz |= pet.mood() == Some(Mood::Nap) && pet.has_puffs();
+                }
+                assert!(zzz, "Focus nap never showed zzz");
+                let mut hearts = false;
+                for step in 0..90 {
+                    let wobble = vec2(0.18 * ((step as f32) * 0.4).sin(), 0.05);
+                    at += pet.update(1.0 / 60.0, Input { pointer: Some(wobble), ..Input::default() });
+                    host_window(&mut pet, at, bed, true);
+                    hearts |= pet.mood() == Some(Mood::Happy);
+                    assert!(at.distance(held) < 0.05, "Focus left the bed while petting at {at}");
+                }
+                assert!(hearts, "Focus petting never showed hearts");
+            }
         }
     }
 

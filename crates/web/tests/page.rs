@@ -83,8 +83,8 @@ setTimeout(() => {
     byId('settings-behavior').contains(byId('home-ways')) &&
     byId('home-ways').textContent.includes('Trots after your mouse everywhere, then sits, grooms and naps when you stop.') &&
     byId('home-ways').textContent.includes('Hangs around its bed and bowls. Click anywhere and it runs over to watch your mouse for 30 seconds.') &&
-    byId('home-ways').textContent.includes('Stays in its home area and ignores clicks') &&
-    byId('home-ways').textContent.includes('In Stay home and Focus, your pet plays with any toys that are out.') &&
+    byId('home-ways').textContent.includes('Stays on its bed, rests and naps, and ignores clicks') &&
+    byId('home-ways').textContent.includes('In Stay home, your pet plays with any toys that are out. Toys and Playtime stay off in Focus.') &&
     byId('settings-behavior').contains(byId('places')) &&
     !byId('settings-general').contains(byId('ask')) &&
     byId('unlocks-gacha').firstElementChild === byId('hoard') &&

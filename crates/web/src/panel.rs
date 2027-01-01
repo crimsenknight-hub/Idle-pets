@@ -418,7 +418,7 @@ fn offer_pets(page: &Shared) {
         (
             "Focus",
             "focus",
-            "Stays in its home area and ignores clicks, so it won't chase your mouse while you game or work. It still reacts when you pet it.",
+            "Stays on its bed, rests and naps, and ignores clicks. It still looks up when the mouse is over it and reacts when you pet it. Toys and Playtime stay off.",
         ),
     ] {
         let block: HtmlElement = make("div");
@@ -449,7 +449,9 @@ fn offer_pets(page: &Shared) {
     let _ = ways.append_child(&play);
     let play_hint: HtmlElement = make("p");
     let _ = play_hint.set_attribute("class", "small");
-    play_hint.set_text_content(Some("In Stay home and Focus, your pet plays with any toys that are out."));
+    play_hint.set_text_content(Some(
+        "In Stay home, your pet plays with any toys that are out. Toys and Playtime stay off in Focus.",
+    ));
     let _ = ways.append_child(&play_hint);
     for (row, label, placing, visible) in [
         ("home-placement", "Place home", "1", "show_home"),
