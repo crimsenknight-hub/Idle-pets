@@ -474,6 +474,22 @@ impl Pet {
         self.house.live && !self.house.focus && self.company > 0.0
     }
 
+    pub fn wants_bowl(&self) -> bool {
+        self.house.live
+            && self.house.bowls
+            && ((self.needs.hunger < 0.45 && self.house.food.is_some() && self.house.food_fill > 0.05)
+                || (self.needs.thirst < 0.45 && self.house.water.is_some() && self.house.water_fill > 0.05))
+    }
+
+    fn finishing_home_walk(&self) -> bool {
+        self.house.live
+            && !self.house.focus
+            && matches!(
+                self.trip,
+                Trip::Waking | Trip::Stretching | Trip::Walking { .. } | Trip::Circling { .. }
+            )
+    }
+
     pub fn wear(&mut self, model: Arc<Model>) {
         self.model = model;
     }
@@ -1021,14 +1037,6 @@ impl Pet {
             }
             return;
         }
-        if self.house.live
-            && ((self.needs.hunger < 0.45 && self.house.food.is_some() && self.house.food_fill > 0.05)
-                || (self.needs.thirst < 0.45 && self.house.water.is_some() && self.house.water_fill > 0.05))
-            && matches!(self.trip, Trip::Waking | Trip::Stretching | Trip::Walking { .. })
-        {
-            self.cancel_trip();
-            return;
-        }
         if self.occupied() {
             if matches!(
                 self.trip,
@@ -1307,28 +1315,30 @@ impl Pet {
             return;
         }
         let here = self.sim.position.truncate();
-        if self.seek.is_none()
+        if !self.finishing_home_walk()
+            && self.seek.is_none()
             && self.house.bowls
             && self.needs.hunger < 0.45
             && let Some(food) = self.house.food
             && self.house.food_fill > 0.05
         {
             self.mark = Some(food);
-            if here.distance(food) < 0.55 && !matches!(self.mood(), Some(Mood::Eat)) {
+            if here.distance(food) <= ARRIVE && !matches!(self.mood(), Some(Mood::Eat)) {
                 self.begin(Mood::Eat);
                 self.needs.feed();
                 self.house.food_fill = care::tend_bowl((self.house.food_fill - care::BOWL_MEAL).max(0.0));
             }
             return;
         }
-        if self.seek.is_none()
+        if !self.finishing_home_walk()
+            && self.seek.is_none()
             && self.house.bowls
             && self.needs.thirst < 0.45
             && let Some(water) = self.house.water
             && self.house.water_fill > 0.05
         {
             self.mark = Some(water);
-            if here.distance(water) < 0.55 && !matches!(self.mood(), Some(Mood::Drink)) {
+            if here.distance(water) <= ARRIVE && !matches!(self.mood(), Some(Mood::Drink)) {
                 self.begin(Mood::Drink);
                 self.needs.drink();
                 self.house.water_fill = care::tend_bowl((self.house.water_fill - care::BOWL_MEAL).max(0.0));
@@ -3269,5 +3279,44 @@ mod tests {
             wait_with(&mut pet, EMERGING + 0.5, vec2(0.3, 0.0));
             assert!(!pet.hidden(), "{} stuck hidden", species.id());
         }
+    }
+
+    #[test]
+    fn a_hungry_pet_finishes_the_bed_walk_before_the_bowl() {
+        let bed = vec2(4.0, 0.0);
+        let food = vec2(4.8, 0.6);
+        let mut pet = Pet::new(Species::MaineCoon, 0, Accessory::None, 9);
+        pet.needs.hunger = 0.3;
+        pet.needs.thirst = 0.84;
+        let mut at = Vec2::ZERO;
+        let host = |pet: &mut Pet, at: Vec2| {
+            pet.host(House {
+                live: true,
+                home: Some(bed - at),
+                home_style: 2,
+                food: Some(food - at),
+                water: Some(vec2(5.4, 0.6) - at),
+                bowls: true,
+                hour: 12.0,
+                ..House::default()
+            });
+        };
+        host(&mut pet, at);
+        pet.nap_at_home();
+        let mut walked = false;
+        for _ in 0..480 {
+            host(&mut pet, at);
+            at += pet.update(1.0 / 60.0, Input { pointer: Some(vec2(2.0, 0.4)), ..Input::default() });
+            if pet.walking_to_bed() {
+                walked = true;
+                assert!(pet.needs.hunger < 0.45, "pet ate before finishing the walk home");
+            }
+            if pet.settled_on_bed() {
+                break;
+            }
+        }
+        assert!(walked, "hungry pet never started the walk home");
+        assert!(pet.settled_on_bed(), "hungry pet did not reach the bed first");
+        assert!(pet.needs.hunger < 0.45, "hungry pet ate during the walk home");
     }
 }
