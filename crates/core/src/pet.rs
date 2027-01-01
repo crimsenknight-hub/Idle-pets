@@ -2606,6 +2606,45 @@ mod tests {
         assert!(pet.here().distance(bed) > 0.4, "stayed on the bed after the click");
     }
 
+    #[test]
+    fn a_home_nap_curls_asleep_on_every_bed() {
+        for style in 0..crate::wardrobe::HOME_STYLES as u8 {
+            let mut pet = Pet::new(Species::MaineCoon, 0, Accessory::None, 6);
+            let bed = vec2(0.0, 0.0);
+            pet.host(House {
+                live: true,
+                home: Some(bed),
+                home_style: style,
+                bowls: false,
+                ..House::default()
+            });
+            pet.temper.nap_after = 1.5;
+            let mut settled = false;
+            for _ in 0..900 {
+                pet.update(1.0 / 20.0, Input { pointer: Some(vec2(3.2, 0.0)), ..Input::default() });
+                if pet.settled_on_bed() {
+                    settled = true;
+                    break;
+                }
+            }
+            assert!(settled, "style {style} mood {:?} at {}", pet.mood(), pet.here());
+            let mut shown = false;
+            for held in 0..90 {
+                pet.update(1.0 / 20.0, Input { pointer: Some(vec2(3.2, 0.0)), ..Input::default() });
+                if held >= 40 && pet.settled_on_bed() && pet.has_puffs() {
+                    shown = true;
+                    break;
+                }
+            }
+            assert!(shown, "style {style} never showed sleep puffs");
+            assert_eq!(pet.mood(), Some(Mood::Nap), "style {style}");
+            assert_eq!(pet.pose().eyes, Eyes::Asleep, "style {style}");
+            assert!(pet.pose().bend.y.abs() > 0.9, "style {style} bend {}", pet.pose().bend);
+            let spot = crate::bed::bed_spot(Some(bed), style).unwrap();
+            assert!(pet.here().distance(spot) < 0.7, "style {style} napped off cushion at {}", pet.here());
+        }
+    }
+
     fn host_window(pet: &mut Pet, at: Vec2, bed: Vec2, focus: bool) {
         pet.host(House {
             live: true,
@@ -2936,7 +2975,7 @@ mod tests {
                 food: Some(vec2(0.6, 0.2)),
                 water: Some(vec2(-0.6, 0.2)),
                 bowls: i % 3 != 0,
-                home_style: (i % 11) as u8,
+                home_style: (i % crate::wardrobe::HOME_STYLES) as u8,
                 ..House::default()
             });
             pet.temper.nap_after = 4.0;

@@ -103,6 +103,7 @@ pub struct Settings {
     pub bowl_skin: u8,
     pub bowl_colour: u32,
     pub wardrobe: u8,
+    pub homes: u8,
     pub session_started: u64,
     pub checkpoint_at: u64,
     pub session_open: bool,
@@ -159,6 +160,7 @@ impl Default for Settings {
             bowl_skin: 0,
             bowl_colour: 0,
             wardrobe: 2,
+            homes: 2,
             session_started: 0,
             checkpoint_at: 0,
             session_open: false,
@@ -305,7 +307,7 @@ impl Settings {
     }
 
     pub fn parse(text: &str) -> Settings {
-        Settings { wardrobe: 0, ..Settings::default() }.with(text)
+        Settings { wardrobe: 0, homes: 0, ..Settings::default() }.with(text)
     }
 
     pub fn with(&self, text: &str) -> Settings {
@@ -314,6 +316,11 @@ impl Settings {
             && !text.lines().any(|line| {
                 let line = line.trim();
                 line.starts_with("wardrobe") && line.split('=').nth(1).is_some_and(|v| v.trim() == "2")
+            });
+        let migrate_homes = self.homes < 2
+            && !text.lines().any(|line| {
+                let line = line.trim();
+                line.starts_with("homes") && line.split('=').nth(1).is_some_and(|v| v.trim() == "2")
             });
         for (key, raw) in pairs(text) {
             let decoded = pitterpat_core::link::plain(text, raw);
@@ -336,9 +343,9 @@ impl Settings {
                 "asked_to_start" => s.asked_to_start = switch,
                 "home" => s.home = spot(value).or(s.home),
                 "home_style" => {
-                    s.home_style =
-                        value.parse().unwrap_or(0).min(pitterpat_core::wardrobe::HOME_STYLES as u8 - 1)
+                    s.home_style = value.parse().unwrap_or(0);
                 }
+                "homes" => s.homes = value.parse().unwrap_or(s.homes),
                 "food" => s.food = spot(value).or(s.food),
                 "water" => s.water = spot(value).or(s.water),
                 "food_fill" => s.food_fill = number(0.0, 1.0, s.food_fill),
@@ -431,6 +438,12 @@ impl Settings {
             }
         }
         s.wardrobe = 2;
+        if migrate_homes {
+            s.home_style = pitterpat_core::homes::from_old(s.home_style);
+        } else {
+            s.home_style = s.home_style.min(pitterpat_core::wardrobe::HOME_STYLES as u8 - 1);
+        }
+        s.homes = 2;
         s.toy = Toy::None;
         if s.roam != MoveMode::Follow {
             s.show_home = true;
@@ -486,6 +499,7 @@ impl Settings {
              bowl_skin = {}\n\
              bowl_colour = {}\n\
              wardrobe = {}\n\
+             homes = {}\n\
              session_started = {}\n\
              checkpoint_at = {}\n\
              session_open = {}\n",
@@ -539,6 +553,7 @@ impl Settings {
             self.bowl_skin,
             show_colour(self.bowl_colour),
             self.wardrobe,
+            self.homes,
             self.session_started,
             self.checkpoint_at,
             self.session_open
@@ -714,7 +729,10 @@ mod tests {
     #[test]
     fn bowl_skin_and_colour_survive_a_save_and_old_files_stay_classic() {
         let old = Settings::parse("home_style = 3\nfood_fill = 0.4\n");
-        assert_eq!(old.home_style, 3);
+        assert_eq!(old.home_style, 0);
+        assert_eq!(old.homes, 2);
+        let kept = Settings::parse("homes = 2\nhome_style = 3\n");
+        assert_eq!(kept.home_style, 3);
         assert_eq!(old.bowl_skin, 0);
         assert_eq!(old.bowl_colour, 0);
         let dressed = old.with("bowl_skin = 5\nbowl_colour = A9D4F5\n");

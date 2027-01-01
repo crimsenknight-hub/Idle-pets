@@ -19,7 +19,7 @@ pub const HAT_DESIGNS: usize = 41;
 pub const CLOTH_DESIGNS: usize = 70;
 pub const EXTRA_DESIGNS: usize = 11;
 pub const BORDER_DESIGNS: usize = 15;
-pub const HOME_STYLES: usize = 11;
+pub const HOME_STYLES: usize = 20;
 pub const CRIMSON: u32 = 0x8E0E1E;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -296,17 +296,26 @@ pub const BORDERS: [&str; BORDER_DESIGNS] = [
     "Gem",
 ];
 pub const HOMES: [&str; HOME_STYLES] = [
-    "Simple Pad",
-    "Round Cushion",
-    "Wicker Basket",
-    "Donut Bed",
-    "Cloud Bed",
-    "Leaf Nest",
-    "Cardboard Box",
-    "Cat Tree",
-    "Little Hammock",
-    "Snow Igloo",
-    "Flower Bed",
+    "Plush Donut",
+    "Cloud",
+    "Cat Cave",
+    "Wicker Basket with Checkered Blanket",
+    "Teacup with Saucer",
+    "Strawberry",
+    "Watermelon Slice",
+    "Bread Loaf",
+    "Lily Pad with Flower",
+    "Clam Shell with Pearl",
+    "Mini Sofa",
+    "Pumpkin",
+    "Mushroom",
+    "Crescent Moon with Stars",
+    "Heart Pillow",
+    "Sushi Roll",
+    "Cardboard Box with Blanket",
+    "Gift Box with Bow",
+    "Tiny Teepee Tent",
+    "Shag Rug with Paw Print",
 ];
 
 const COLLAR_HEX: [u32; COLLAR_DESIGNS] = [

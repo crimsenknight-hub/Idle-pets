@@ -10,7 +10,7 @@ use std::io::Write;
 fn main() {
     let dir = std::env::args().nth(1).unwrap_or_else(|| "bed-nap".into());
     std::fs::create_dir_all(&dir).unwrap();
-    for (style, name) in [(0u8, "pad"), (1, "cushion"), (7, "tree")] {
+    for (style, name) in [(1u8, "cloud"), (2, "cave"), (4, "teacup"), (10, "sofa")] {
         for (size, px) in [("medium", 96.0f32), ("large", 176.0)] {
             for (tone, bg) in [("light", 0xF4EFE8u32), ("dark", 0x1A1A1Au32)] {
                 let mut pet = Pet::new(Species::MaineCoon, 0, Accessory::None, 3);
@@ -22,13 +22,25 @@ fn main() {
                     ..House::default()
                 });
                 pet.temper.nap_after = 1.5;
+                let mut settled = false;
                 for _ in 0..900 {
                     pet.update(1.0 / 20.0, Input { pointer: Some(vec2(3.2, 0.0)), ..Input::default() });
                     if pet.settled_on_bed() {
+                        settled = true;
                         break;
                     }
                 }
-                let home_scale = homes::scale_for(px);
+                assert!(settled);
+                let mut shown = false;
+                for held in 0..90 {
+                    pet.update(1.0 / 20.0, Input { pointer: Some(vec2(3.2, 0.0)), ..Input::default() });
+                    if held >= 40 && pet.settled_on_bed() && pet.has_puffs() {
+                        shown = true;
+                        break;
+                    }
+                }
+                assert!(shown);
+                let home_scale = homes::bed_scale_for(px);
                 let pet_scale = px * homes::sleep_fit(style);
                 let side = (px * 3.2) as usize;
                 let mut layer = Layer::new(side, side);

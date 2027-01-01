@@ -490,7 +490,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
 
         let mut scale = (reach * screen.density) as f32;
         let mut draw_at = at;
-        let home_scale = pitterpat_core::homes::scale_for(scale / screen.density as f32);
+        let home_scale = pitterpat_core::homes::bed_scale_for(scale / screen.density as f32);
         let near_bed = settings
             .shown_home()
             .is_some_and(|home| (home.0 - at.0).hypot(home.1 - at.1) < 56.0 * home_scale as f64);
@@ -738,7 +738,7 @@ fn show_yard(
     if still_now != *still_key || still.width != width || still.height != height {
         still.fit(width, height);
         if let Some(home) = settings.shown_home() {
-            let home_scale = pitterpat_core::homes::scale_for(pet_px) * dpi;
+            let home_scale = pitterpat_core::homes::bed_scale_for(pet_px) * dpi;
             yard::home(still, at(home), home_scale, settings.home_style);
         }
         if let Some(food) = settings.shown_food() {
@@ -914,7 +914,7 @@ fn emote_spot(
 }
 
 fn yard_pad(settings: &Settings, pet_px: f32, dpi: f32) -> f64 {
-    let home = pitterpat_core::homes::scale_for(pet_px) * dpi;
+    let home = pitterpat_core::homes::bed_scale_for(pet_px) * dpi;
     let tall = if settings.shown_home().is_some() {
         pitterpat_core::homes::reach(settings.home_style, home).max(pitterpat_core::homes::half_wide(home))
     } else {
@@ -1122,7 +1122,7 @@ mod tests {
         let mut home = settings.clone();
         home.show_home = true;
         home.home = Some((100.0, 100.0));
-        let wide = f64::from(pitterpat_core::homes::half_wide(pitterpat_core::homes::scale_for(680.0)));
+        let wide = f64::from(pitterpat_core::homes::half_wide(pitterpat_core::homes::bed_scale_for(680.0)));
         assert!(super::yard_pad(&home, 680.0, 1.0) > wide);
         let (_, _, width, height) = super::yard_layout(&[(100.0, 100.0)], pad);
         assert!(width < 500 && height < 500, "{width}x{height}");
