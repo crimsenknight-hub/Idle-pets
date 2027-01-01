@@ -57,7 +57,7 @@ setTimeout(() => {
   const sections = ['general-appearance', 'pet-list', 'behavior-motion', 'unlocks-gacha'];
   const samePreview = () => byId('preview') === preview &&
     preview.getBoundingClientRect().width > 0 && preview.querySelector('#big');
-  const switches = ['show_home', 'show_bowls', 'toy_box'].map(key =>
+  const switches = ['show_home', 'show_bowls'].map(key =>
     byId('pet-switches').querySelector('[data-key=' + key + ']'));
   const initial = !byId('settings-general').hidden &&
     switches.every(button => button.getAttribute('aria-checked') === 'false');
@@ -91,7 +91,6 @@ setTimeout(() => {
     byId('hoard').firstElementChild === byId('chest-card') &&
     byId('settings-unlocks').contains(byId('wardrobe')) &&
     byId('bowl-look').closest('details') &&
-    byId('toy-box-row').closest('details') &&
     byId('settings-behavior').contains(byId('speed-row')) &&
     byId('settings-behavior').contains(byId('nap-row')) &&
     byId('settings-general').contains(byId('print-colour')) &&

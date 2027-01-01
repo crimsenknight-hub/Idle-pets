@@ -78,12 +78,8 @@ pub struct Settings {
     pub tool: Tool,
     pub toy: Toy,
     pub toy_size: f32,
-    pub toy_box: bool,
-    pub toy_box_at: Option<(f64, f64)>,
     pub show_home: bool,
     pub show_bowls: bool,
-    pub toy_box_style: u8,
-    pub toy_box_colour: u32,
     pub toys_out: u16,
     pub bell: bool,
     pub prints: bool,
@@ -134,12 +130,8 @@ impl Default for Settings {
             tool: Tool::None,
             toy: Toy::None,
             toy_size: 1.0,
-            toy_box: false,
-            toy_box_at: None,
             show_home: false,
             show_bowls: false,
-            toy_box_style: 0,
-            toy_box_colour: 0,
             toys_out: 1,
             bell: true,
             prints: true,
@@ -368,14 +360,8 @@ impl Settings {
                 }
                 "toy" => s.toy = Toy::None,
                 "toy_size" => s.toy_size = number(0.5, 2.0, s.toy_size),
-                "toy_box" => s.toy_box = switch,
-                "toy_box_at" => s.toy_box_at = spot(value).or(s.toy_box_at),
                 "show_home" => s.show_home = switch,
                 "show_bowls" => s.show_bowls = switch,
-                "toy_box_style" => {
-                    s.toy_box_style = value.parse().unwrap_or(0).min(pitterpat_core::toybox::STYLES - 1)
-                }
-                "toy_box_colour" => s.toy_box_colour = colour(value),
                 "toys_out" => {
                     s.toys_out = value.parse::<u16>().unwrap_or(0) & 0x01FF;
                 }
@@ -474,12 +460,8 @@ impl Settings {
              tool = {}\n\
              toy = {}\n\
              toy_size = {}\n\
-             toy_box = {}\n\
-             toy_box_at = {}\n\
              show_home = {}\n\
              show_bowls = {}\n\
-             toy_box_style = {}\n\
-             toy_box_colour = {}\n\
              toys_out = {}\n\
              bell = {}\n\
              prints = {}\n\
@@ -527,12 +509,8 @@ impl Settings {
             },
             self.toy.id(),
             self.toy_size,
-            self.toy_box,
-            show(self.toy_box_at),
             self.show_home,
             self.show_bowls,
-            self.toy_box_style,
-            show_colour(self.toy_box_colour),
             self.toys_out,
             self.bell,
             self.prints,
@@ -741,18 +719,10 @@ mod tests {
     }
 
     #[test]
-    fn an_old_settings_file_without_toy_box_looks_still_loads() {
-        let s = Settings::parse("toy_box = true\ntoy_box_at = 12.0,34.0\n");
-        assert!(s.toy_box);
-        assert_eq!(s.toy_box_at, Some((12.0, 34.0)));
-        assert_eq!(s.toy_box_style, 0);
-        assert_eq!(s.toy_box_colour, 0);
-        let kept = Settings::parse("toy_box_style = 3\ntoy_box_colour = 7EC8E8\n");
-        assert_eq!(kept.toy_box_style, 3);
-        assert_eq!(kept.toy_box_colour, 0x7EC8E8);
-        assert_eq!(Settings::parse(&kept.render()).toy_box_style, 3);
-        assert_eq!(Settings::parse("toy_box_style = 99\n").toy_box_style, 4);
-        assert_eq!(Settings::parse("toy_box_colour = default\n").toy_box_colour, 0);
+    fn an_old_settings_file_with_a_toy_chest_still_loads() {
+        let s = Settings::parse("toy_box = true\ntoy_box_at = 12.0,34.0\ntoy_box_style = 3\n");
+        assert!(!s.render().contains("toy_box"));
+        assert_eq!(s.toys_out, 1);
     }
 
     #[test]
@@ -802,7 +772,7 @@ mod tests {
         let loaded = Settings::load();
         assert_eq!(loaded.look.species, pitterpat_core::animals::Species::MaineCoon);
         assert_eq!(loaded.look, Look::default());
-        assert!(!loaded.show_home && !loaded.show_bowls && !loaded.toy_box);
+        assert!(!loaded.show_home && !loaded.show_bowls);
         let kept = Settings::parse("look = cat.ginger\nname = Pip\n");
         assert_eq!(kept.look.species, pitterpat_core::animals::Species::Cat);
         assert_eq!(kept.name, "Pip");
@@ -1000,29 +970,25 @@ mod tests {
     #[test]
     fn desktop_items_are_opt_in_and_keep_their_saved_preferences() {
         let fresh = Settings::parse("look = cat.ginger\n");
-        assert!(!fresh.show_home && !fresh.show_bowls && !fresh.toy_box);
+        assert!(!fresh.show_home && !fresh.show_bowls);
         let hidden = Settings::parse(
             "home = 10.0,20.0\nfood = 12.0,22.0\nwater = 14.0,24.0\ntoy_box_at = 16.0,26.0\n",
         );
         assert_eq!(hidden.shown_home(), None);
         assert_eq!(hidden.shown_food(), None);
         assert_eq!(hidden.shown_water(), None);
-        assert!(!hidden.toy_box);
-        let visible = hidden.with("show_home = true\nshow_bowls = true\ntoy_box = true\n");
+        let visible = hidden.with("show_home = true\nshow_bowls = true\n");
         assert_eq!(visible.shown_home(), Some((10.0, 20.0)));
         assert_eq!(visible.shown_food(), Some((12.0, 22.0)));
         assert_eq!(visible.shown_water(), Some((14.0, 24.0)));
-        assert!(visible.toy_box);
-        assert_eq!(visible.toy_box_at, Some((16.0, 26.0)));
         assert_eq!(Settings::parse(&visible.render()), visible);
-        let again = visible.with("show_home = false\nshow_bowls = false\ntoy_box = false\n");
+        let again = visible.with("show_home = false\nshow_bowls = false\n");
         assert_eq!(again, hidden);
         assert_eq!(Settings::parse(&again.render()), hidden);
         let bad = Settings::parse("home = NaN,4\nfood = inf,1\nwater = 3,NaN\ntoy_box_at = -inf,2\n");
         assert_eq!(bad.home, None);
         assert_eq!(bad.food, None);
         assert_eq!(bad.water, None);
-        assert_eq!(bad.toy_box_at, None);
     }
 
     #[test]

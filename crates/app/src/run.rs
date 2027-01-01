@@ -95,7 +95,7 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
     let mut fetch = Fetch::new();
     let mut carry = crate::carry::Carry::default();
     let mut yard: Vec<Layer> = Vec::new();
-    let mut yard_key = String::new();
+    let mut yard_key: Vec<String> = Vec::new();
     let mut yard_bytes = 0usize;
     let mut bed_lip = Layer::new(8, 8);
 
@@ -357,7 +357,6 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
                 1 if settings.show_home => kept.home = Some(p),
                 2 if settings.show_bowls => kept.food = Some(p),
                 3 if settings.show_bowls => kept.water = Some(p),
-                4 => kept.toy_box_at = Some(p),
                 _ => {}
             }
             kept.placing = 0;
@@ -449,8 +448,6 @@ pub fn run(stage: &mut dyn Stage) -> Result<Ending, Failure> {
             || kept.food != settings.food
             || kept.water != settings.water
             || kept.placing != settings.placing
-            || kept.toy_box != settings.toy_box
-            || kept.toy_box_at != settings.toy_box_at
             || kept.outfit != settings.outfit
             || kept.gacha != settings.gacha
             || play.acted()
@@ -798,7 +795,7 @@ fn report_memory(canvas: &Canvas, yard: &[Layer], lip: &Layer, filmed: bool, for
 fn show_yard(
     stage: &mut dyn Stage,
     settings: &Settings,
-    pet: &Pet,
+    _pet: &Pet,
     pet_at: (f64, f64),
     _draw_at: (f64, f64),
     _canvas: &Canvas,
@@ -812,7 +809,7 @@ fn show_yard(
     screen: crate::desk::Screen,
     desk: &crate::desk::Desk,
     layers: &mut Vec<Layer>,
-    yard_key: &mut String,
+    yard_key: &mut Vec<String>,
     yard_bytes: &mut usize,
 ) -> Result<(), Failure> {
     let surfaces = yard_surfaces(settings, pet_at, prints, play, fetch, desk, screen, pet_px, dpi);
@@ -822,80 +819,84 @@ fn show_yard(
         layers.clear();
         return Ok(());
     }
-    let key = surfaces
-        .iter()
-        .map(|surface| format!("{}:{}:{}:{}", surface.left, surface.top, surface.width, surface.height))
-        .collect::<Vec<_>>()
-        .join("|")
-        + &yard_mark(settings, pet, pet_at, prints, &[], dpi, pet_px);
-    if key == *yard_key && layers.len() == surfaces.len() {
-        return Ok(());
-    }
-    *yard_key = key;
     layers.resize_with(surfaces.len(), || Layer::new(8, 8));
     layers.truncate(surfaces.len());
+    yard_key.resize(surfaces.len(), String::new());
     let mut views = Vec::new();
     *yard_bytes = 0;
     for (index, surface) in surfaces.iter().enumerate() {
         let layer = &mut layers[index];
-        if layer.width != surface.width || layer.height != surface.height {
-            layer.fit(surface.width, surface.height);
-        } else {
-            layer.clear();
+        if yard_key[index] != surface.key || layer.width != surface.width || layer.height != surface.height {
+            if layer.width != surface.width || layer.height != surface.height {
+                layer.fit(surface.width, surface.height);
+            } else {
+                layer.clear();
+            }
+            let at = |p: (f64, f64)| vec2((p.0 - surface.left) as f32, (p.1 - surface.top) as f32);
+            match surface.role {
+                "bed" => {
+                    if let Some(home) = settings.shown_home() {
+                        let home_scale = pitterpat_core::homes::bed_scale_for(pet_px) * dpi;
+                        yard::home(layer, at(home), home_scale, settings.home_style);
+                    }
+                    for (i, print) in prints.iter().enumerate() {
+                        if !inside(surface, (print.0, print.1)) {
+                            continue;
+                        }
+                        let fade = (1.0 - print.4 / PRINT_LIFE).clamp(0.0, 1.0) * (i + 1) as f32
+                            / prints.len().max(1) as f32;
+                        yard::track_turned(
+                            layer,
+                            at((print.0, print.1)),
+                            dpi * (pet_px / 96.0).max(0.45),
+                            fade,
+                            print.2,
+                            settings.print_ink,
+                            print.3,
+                        );
+                    }
+                    YARD_FULL_REDRAWS.fetch_add(1, Ordering::Relaxed);
+                }
+                "food" => {
+                    if let Some(food) = settings.shown_food() {
+                        yard::bowl_look(
+                            layer,
+                            at(food),
+                            dpi,
+                            settings.food_fill,
+                            false,
+                            settings.bowl_skin,
+                            settings.bowl_colour,
+                        );
+                    }
+                }
+                "water" => {
+                    if let Some(water) = settings.shown_water() {
+                        yard::bowl_look(
+                            layer,
+                            at(water),
+                            dpi,
+                            settings.water_fill,
+                            true,
+                            settings.bowl_skin,
+                            settings.bowl_colour,
+                        );
+                    }
+                }
+                "coins" | "chest" | "drop" => {
+                    play.draw(layer, settings, pet_at, (surface.left, surface.top));
+                }
+                _ => fetch.draw_toys(layer, settings, (surface.left, surface.top)),
+            }
+            if settings.see_through > 0.0 {
+                see_through(&mut layer.pixels, settings.see_through);
+            }
+            yard_key[index] = surface.key.clone();
+            YARD_REDRAWS.fetch_add(1, Ordering::Relaxed);
         }
-        let at = |p: (f64, f64)| vec2((p.0 - surface.left) as f32, (p.1 - surface.top) as f32);
-        if surface.home {
-            if let Some(home) = settings.shown_home() {
-                let home_scale = pitterpat_core::homes::bed_scale_for(pet_px) * dpi;
-                yard::home(layer, at(home), home_scale, settings.home_style);
-            }
-            if let Some(food) = settings.shown_food() {
-                yard::bowl_look(
-                    layer,
-                    at(food),
-                    dpi,
-                    settings.food_fill,
-                    false,
-                    settings.bowl_skin,
-                    settings.bowl_colour,
-                );
-            }
-            if let Some(water) = settings.shown_water() {
-                yard::bowl_look(
-                    layer,
-                    at(water),
-                    dpi,
-                    settings.water_fill,
-                    true,
-                    settings.bowl_skin,
-                    settings.bowl_colour,
-                );
-            }
-            for (i, print) in prints.iter().enumerate() {
-                let fade = (1.0 - print.4 / PRINT_LIFE).clamp(0.0, 1.0) * (i + 1) as f32
-                    / prints.len().max(1) as f32;
-                yard::track_turned(
-                    layer,
-                    at((print.0, print.1)),
-                    dpi * (pet_px / 96.0).max(0.45),
-                    fade,
-                    print.2,
-                    settings.print_ink,
-                    print.3,
-                );
-            }
-            play.draw(layer, settings, pet_at, (surface.left, surface.top));
-            fetch.draw_chest(layer, settings, (surface.left, surface.top));
-            YARD_FULL_REDRAWS.fetch_add(1, Ordering::Relaxed);
-        } else {
-            fetch.draw_toys(layer, settings, (surface.left, surface.top));
-        }
-        if settings.see_through > 0.0 {
-            see_through(&mut layer.pixels, settings.see_through);
-        }
-        YARD_REDRAWS.fetch_add(1, Ordering::Relaxed);
         *yard_bytes += layer.pixels.len() * 4;
     }
+    yard_key.truncate(surfaces.len());
     for (index, surface) in surfaces.iter().enumerate() {
         let layer = &layers[index];
         views.push(YardView {
@@ -908,28 +909,49 @@ fn show_yard(
     }
     stage.show_yards(&views)?;
     if std::env::var_os("PITTERPAT_STATS").is_some() {
+        eprintln!("pitterpat: pet {}x{}", _canvas.width, _canvas.height);
         for surface in &surfaces {
-            let role = if surface.home { "home" } else { "toys" };
-            eprintln!("pitterpat: {role} {}x{}", surface.width, surface.height);
+            eprintln!("pitterpat: {} {}x{}", surface.role, surface.width, surface.height);
         }
     }
     Ok(())
 }
 
 struct YardSurface {
+    role: &'static str,
     left: f64,
     top: f64,
     width: usize,
     height: usize,
-    home: bool,
+    key: String,
+}
+
+fn inside(surface: &YardSurface, spot: (f64, f64)) -> bool {
+    spot.0 >= surface.left
+        && spot.1 >= surface.top
+        && spot.0 < surface.left + surface.width as f64
+        && spot.1 < surface.top + surface.height as f64
+}
+
+fn item_window(
+    role: &'static str,
+    spot: (f64, f64),
+    pad: f64,
+    desk: &crate::desk::Desk,
+    fallback: crate::desk::Screen,
+    key: String,
+) -> YardSurface {
+    let screen = desk.at(spot.0, spot.1).map(|i| desk.screens[i]).unwrap_or(fallback);
+    let (left, top, width, height) = clip_yard(yard_layout(&[spot], pad), screen);
+    YardSurface { role, left, top, width, height, key }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn yard_surfaces(
     settings: &Settings,
     pet_at: (f64, f64),
-    _prints: &[(f64, f64, u8, f32, f32)],
-    _play: &Play,
+    prints: &[(f64, f64, u8, f32, f32)],
+    play: &Play,
     fetch: &Fetch,
     desk: &crate::desk::Desk,
     fallback: crate::desk::Screen,
@@ -937,33 +959,84 @@ fn yard_surfaces(
     dpi: f32,
 ) -> Vec<YardSurface> {
     let mut surfaces = Vec::new();
-    let mut home_spots = Vec::new();
-    home_spots.extend(settings.shown_home());
-    home_spots.extend(settings.shown_food());
-    home_spots.extend(settings.shown_water());
-    if settings.toy_box
-        && let Some(chest) = settings.toy_box_at.or(settings.shown_home())
-    {
-        home_spots.push(chest);
-    }
-    let home_screen = home_spots
-        .first()
-        .and_then(|spot| desk.at(spot.0, spot.1).map(|i| desk.screens[i]))
-        .unwrap_or(fallback);
-    if !home_spots.is_empty() {
+    if let Some(home) = settings.shown_home() {
         let pad = yard_pad(settings, pet_px, dpi);
-        let (left, top, width, height) = clip_yard(yard_layout(&home_spots, pad), home_screen);
-        surfaces.push(YardSurface { left, top, width, height, home: true });
+        let print_key = prints
+            .iter()
+            .map(|print| format!("{:.0},{:.0},{:.1}", print.0, print.1, print.4))
+            .collect::<Vec<_>>()
+            .join(";");
+        surfaces.push(item_window(
+            "bed",
+            home,
+            pad,
+            desk,
+            fallback,
+            format!("bed:{home:?}:{}:{pet_px}:{print_key}", settings.home_style),
+        ));
+    }
+    if let Some(food) = settings.shown_food() {
+        surfaces.push(item_window(
+            "food",
+            food,
+            48.0 * f64::from(dpi),
+            desk,
+            fallback,
+            format!("food:{food:?}:{}:{}", settings.food_fill, settings.bowl_skin),
+        ));
+    }
+    if let Some(water) = settings.shown_water() {
+        surfaces.push(item_window(
+            "water",
+            water,
+            48.0 * f64::from(dpi),
+            desk,
+            fallback,
+            format!("water:{water:?}:{}:{}", settings.water_fill, settings.bowl_skin),
+        ));
+    }
+    if settings.gacha
+        && let Some(coins) = play.coins_at(settings, pet_at)
+    {
+        surfaces.push(item_window(
+            "coins",
+            coins,
+            56.0 * f64::from(dpi),
+            desk,
+            fallback,
+            format!("coins:{coins:?}:{}", settings.hoard.coins),
+        ));
+    }
+    if let Some(chest) = play.chest_at() {
+        surfaces.push(item_window(
+            "chest",
+            chest,
+            48.0 * f64::from(dpi),
+            desk,
+            fallback,
+            format!("chest:{chest:?}"),
+        ));
+    }
+    for (index, drop) in play.drop_spots().into_iter().enumerate() {
+        surfaces.push(item_window(
+            "drop",
+            drop,
+            20.0 * f64::from(dpi),
+            desk,
+            fallback,
+            format!("drop:{index}:{drop:?}"),
+        ));
     }
     if fetch.toys_out()
         && let Some(toy) = fetch.toy_monitor(desk, settings, pet_at).copied().or(Some(fallback))
     {
         surfaces.push(YardSurface {
+            role: "toys",
             left: toy.x,
             top: toy.y,
             width: toy.w.ceil().max(8.0) as usize,
             height: toy.h.ceil().max(8.0) as usize,
-            home: false,
+            key: format!("toys:{}", fetch.toy_mark()),
         });
     }
     surfaces
@@ -992,31 +1065,6 @@ fn yard_pad(settings: &Settings, pet_px: f32, dpi: f32) -> f64 {
         48.0 * dpi
     };
     f64::from((tall + 72.0 * dpi).max(160.0 * dpi))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn yard_mark(
-    settings: &Settings,
-    _pet: &Pet,
-    pet_at: (f64, f64),
-    prints: &[(f64, f64, u8, f32, f32)],
-    spots: &[(f64, f64)],
-    dpi: f32,
-    pet_px: f32,
-) -> String {
-    let fade = prints.iter().map(|p| (p.4 * 4.0) as i32).sum::<i32>();
-    let pet_px_at = (pet_at.0.round() as i32, pet_at.1.round() as i32);
-    let spot_px: Vec<(i32, i32)> = spots.iter().map(|p| (p.0.round() as i32, p.1.round() as i32)).collect();
-    format!(
-        "{pet_px_at:?}|{spot_px:?}|{fade}|{}|{}|{}|{}|{dpi}|{pet_px}|{}|{}|{}",
-        settings.name,
-        settings.home_style,
-        settings.see_through,
-        settings.print_ink,
-        settings.food_fill,
-        settings.water_fill,
-        settings.outfit.border,
-    )
 }
 
 fn latest(fresh: &Settings, settings: &Settings) -> Settings {
@@ -1247,8 +1295,6 @@ mod tests {
         let mut settings = crate::settings::Settings {
             home: Some((240.0, 720.0)),
             show_home: true,
-            toy_box: true,
-            toy_box_at: Some((180.0, 760.0)),
             gacha: false,
             toys_out: 2,
             ..crate::settings::Settings::default()
@@ -1295,23 +1341,63 @@ mod tests {
         let play = crate::play::Play::new(1);
         let surfaces =
             super::yard_surfaces(&settings, (240.0, 720.0), &[], &play, &fetch, &desk, screen, 96.0, 1.0);
-        assert_eq!(surfaces.len(), 2, "expected a home window and one toy layer");
-        assert!(surfaces[0].home);
-        assert!(!surfaces[1].home);
+        assert_eq!(surfaces.len(), 2, "expected a bed window and one toy layer");
+        assert_eq!(surfaces[0].role, "bed");
+        assert_eq!(surfaces[1].role, "toys");
         assert_eq!((surfaces[1].width, surfaces[1].height), (1920, 1080));
         assert!(surfaces[0].width < 900 && surfaces[0].height < 700, "{:?}", surfaces[0].width);
-        assert!(surfaces.len() < 3);
         settings.toys_out = 0;
         fetch.tick(&mut settings, &mut pet, (240.0, 720.0), None, false, 0.05, 96.0, Some(&desk));
         let hidden =
             super::yard_surfaces(&settings, (240.0, 720.0), &[], &play, &fetch, &desk, screen, 96.0, 1.0);
         assert_eq!(hidden.len(), 1);
-        assert!(hidden[0].home);
+        assert_eq!(hidden[0].role, "bed");
         let far = [(1500.0, 240.0, 1, 0.0, 0.0), (200.0, 900.0, 1, 0.0, 1.0)];
         let walked =
             super::yard_surfaces(&settings, (240.0, 720.0), &far, &play, &fetch, &desk, screen, 96.0, 1.0);
         assert_eq!((walked[0].width, walked[0].height), (hidden[0].width, hidden[0].height));
         assert!(walked[0].width < 900 && walked[0].height < 700);
+    }
+
+    #[test]
+    fn bowls_on_separate_monitors_get_small_separate_windows() {
+        let screens = [
+            crate::desk::Screen { x: 0.0, y: 0.0, w: 1920.0, h: 1080.0, scale: 1.0, density: 1.0 },
+            crate::desk::Screen { x: 1920.0, y: 0.0, w: 1080.0, h: 1920.0, scale: 1.0, density: 1.0 },
+        ];
+        let desk = crate::desk::Desk::new(screens.to_vec());
+        let settings = crate::settings::Settings {
+            home: Some((240.0, 720.0)),
+            show_home: true,
+            food: Some((400.0, 760.0)),
+            water: Some((2100.0, 800.0)),
+            show_bowls: true,
+            gacha: false,
+            toys_out: 0,
+            ..crate::settings::Settings::default()
+        };
+        let fetch = crate::fetch::Fetch::new();
+        let play = crate::play::Play::new(1);
+        let surfaces =
+            super::yard_surfaces(&settings, (240.0, 720.0), &[], &play, &fetch, &desk, screens[0], 96.0, 1.0);
+        assert_eq!(surfaces.iter().map(|surface| surface.role).collect::<Vec<_>>(), ["bed", "food", "water"]);
+        for surface in &surfaces {
+            assert!(
+                surface.width < 700 && surface.height < 700,
+                "{} {}x{}",
+                surface.role,
+                surface.width,
+                surface.height
+            );
+        }
+        assert!(surfaces[1].left < 1920.0);
+        assert!(surfaces[2].left >= 1920.0);
+        let src = include_str!("platform/windows.rs");
+        let order =
+            src.split("fn order_pet_over_yard").nth(1).unwrap().split("fn ensure_yards").next().unwrap();
+        assert!(order.contains("self.yards.iter().rev()"), "{order}");
+        let show = src.split("fn show_yards").nth(1).unwrap().split("fn hide_yard").next().unwrap();
+        assert!(show.contains("if restack"), "{show}");
     }
 
     #[test]
@@ -1321,8 +1407,6 @@ mod tests {
         let mut settings = crate::settings::Settings {
             home: Some((420.0, 640.0)),
             show_home: true,
-            toy_box: true,
-            toy_box_at: Some((300.0, 700.0)),
             gacha: false,
             toys_out: 2,
             playtime: false,
@@ -1363,11 +1447,9 @@ mod tests {
             home.fit(640, 420);
             let bed = pitterpat_core::glam::vec2(220.0, 180.0);
             pitterpat_core::yard::home(&mut home, bed, 96.0, settings.home_style);
-            fetch.draw_chest(&mut home, &settings, (200.0, 460.0));
             let mut home_again = pitterpat_core::yard::Layer::new(8, 8);
             home_again.fit(640, 420);
             pitterpat_core::yard::home(&mut home_again, bed, 96.0, settings.home_style);
-            fetch.draw_chest(&mut home_again, &settings, (200.0, 460.0));
             assert_eq!(home.pixels, home_again.pixels, "the home window drew the toy");
             let mut toys = pitterpat_core::yard::Layer::new(8, 8);
             toys.fit(1920, 1080);

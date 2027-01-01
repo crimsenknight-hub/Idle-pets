@@ -1,6 +1,6 @@
 # Hot: what's in progress
 
-As of 2027-01-01 (log.md to 2027-01-01). v1.2.17 is released. v1.2.18-test5 keeps the pet, a small home window, and one toy layer sized to the toy screen. Follow throws and Playtime use bat, hard hit, carry home and carry to the cursor. Waiting for Dylin to test. The bed, bowls and the toy chest stay in the home window under the pet. Paw prints are drawn there only while they fall inside that window. Mood bubbles are gone. Sleep still shows zzz and petting still shows hearts, on the pet window only. A nap at home settles on the bed.
+As of 2027-01-01 (log.md to 2027-01-01). v1.2.17 is released. v1.2.18-test6 removes the toy chest. Toys rest on the bed, and the bed, each bowl and the coins each have their own small window under one toy layer and the pet. Follow throws and Playtime use bat, hard hit, carry home and carry to the cursor. Waiting for Dylin to test. Mood bubbles are gone. Sleep still shows zzz and petting still shows hearts, on the pet window only. A nap at home settles on the bed.
 
 ## In progress
 
